@@ -242,13 +242,24 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<concat_export::PreviewSources, String> {
         let started = Instant::now();
+        let cache_before = self.pool.stats();
         let plan = self.plan_for(clips, settings, spec);
         let result = concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading());
         let elapsed = started.elapsed();
         if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
+            let cache = self.pool.stats().since(cache_before);
             log::warn!(
-                "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_s={:.6} moving={}",
-                elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving
+                "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} treated_hits={} treated={} cached_bytes={}",
+                elapsed.as_micros(),
+                spec.width,
+                spec.height,
+                spec.time,
+                spec.moving,
+                cache.decoded,
+                cache.source_hits,
+                cache.treated_hits,
+                cache.treated,
+                self.pool.cached_bytes()
             );
         }
         if let Err(error) = &result {
@@ -388,6 +399,7 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<Vec<u8>, String> {
         let started = Instant::now();
+        let cache_before = self.pool.stats();
         let plan = self.plan_for(clips, settings, spec);
         let result = (|| {
             let sources =
@@ -396,9 +408,19 @@ impl Monitor {
         })();
         let elapsed = started.elapsed();
         if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
+            let cache = self.pool.stats().since(cache_before);
             log::warn!(
-                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} width={} height={} time_s={:.6} moving={}",
-                elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving
+                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} treated_hits={} treated={} cached_bytes={}",
+                elapsed.as_micros(),
+                spec.width,
+                spec.height,
+                spec.time,
+                spec.moving,
+                cache.decoded,
+                cache.source_hits,
+                cache.treated_hits,
+                cache.treated,
+                self.pool.cached_bytes()
             );
         }
         if let Err(error) = &result {

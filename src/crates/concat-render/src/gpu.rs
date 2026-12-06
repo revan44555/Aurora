@@ -31,6 +31,8 @@
 //! monitor with no copy anywhere.
 
 use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use concat_core::frame::Frame;
 use concat_core::mask::MaskUniform;
@@ -39,6 +41,21 @@ use concat_core::timeline::Blend;
 
 use crate::compositor::Compositor;
 use crate::plan::{FramePlan, Geometry, PlannedLayer, PlannedTreatment, Shading};
+
+static LAST_SLOW_GPU_READBACK_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+fn should_log_slow_gpu_readback() -> bool {
+    let slot = LAST_SLOW_GPU_READBACK_LOG.get_or_init(|| Mutex::new(None));
+    let mut last = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let allowed = match last.as_ref() {
+        Some(at) => at.elapsed() >= Duration::from_secs(5),
+        None => true,
+    };
+    if allowed {
+        *last = Some(Instant::now());
+    }
+    allowed
+}
 
 /// Bytes per row must be a multiple of this for a texture-to-buffer copy.
 const ROW_ALIGN: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
@@ -3605,7 +3622,19 @@ impl WgpuCompositor {
         });
         // Each way the readback fails is said: these are the lines behind
         // "the GPU device was lost", and there were none (#223).
-        if let Err(error) = self.wait() {
+        let wait_started = Instant::now();
+        let waited = self.wait();
+        let wait_elapsed = wait_started.elapsed();
+        if wait_elapsed >= Duration::from_millis(50) && should_log_slow_gpu_readback() {
+            log::warn!(
+                "DIAGNOSTIC event=gpu.readback_wait_slow elapsed_us={} width={} height={} hdr={}",
+                wait_elapsed.as_micros(),
+                width,
+                height,
+                deep
+            );
+        }
+        if let Err(error) = waited {
             log::error!(
                 "GPU readback: the device did not finish the frame within {DEVICE_WAIT:?}: \
                  {error}"

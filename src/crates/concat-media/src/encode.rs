@@ -4,7 +4,8 @@
 //! Writing RGBA frames back out to a file.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use concat_core::frame::{Depth, Frame, Signal};
 use concat_core::time::FrameRate;
@@ -17,6 +18,21 @@ use ffmpeg_the_third::util::frame::video::Video;
 use crate::decode::ColorRange;
 use crate::error::{Error, Result};
 use crate::ffi;
+
+static LAST_SLOW_ENCODER_FRAME_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+fn should_log_slow_encoder_frame() -> bool {
+    let slot = LAST_SLOW_ENCODER_FRAME_LOG.get_or_init(|| Mutex::new(None));
+    let mut last = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let allowed = match last.as_ref() {
+        Some(at) => at.elapsed() >= Duration::from_secs(5),
+        None => true,
+    };
+    if allowed {
+        *last = Some(Instant::now());
+    }
+    allowed
+}
 
 /// Anything that accepts finished frames.
 ///
@@ -1888,6 +1904,7 @@ impl FrameSink for Encoder {
         } else {
             (Pixel::RGBA, 4)
         };
+        let copy_started = Instant::now();
         let mut rgba = Video::new(pixel, self.width, self.height);
         {
             let stride = rgba.stride(0);
@@ -1897,13 +1914,16 @@ impl FrameSink for Encoder {
                 data[y * stride..y * stride + row].copy_from_slice(source);
             }
         }
+        let copy_elapsed = copy_started.elapsed();
         if let Some(light) = &mut self.light {
             light.measure(frame.pixels());
         }
+        let convert_started = Instant::now();
         let mut converted = Video::empty();
         self.scaler
             .run(&rgba, &mut converted)
             .map_err(|error| ffi::fail("convert", &self.path, error))?;
+        let convert_elapsed = convert_started.elapsed();
         converted.set_pts(Some(self.written as i64));
         // The frame says what its numbers span, the same as the stream
         // does: a hardware encoder reads it off the frame.
@@ -1913,9 +1933,27 @@ impl FrameSink for Encoder {
             (*converted.as_mut_ptr()).color_range = self.color_range.into();
         }
 
+        let send_started = Instant::now();
         self.send(Some(&converted))?;
         self.written += 1;
-        self.drain()
+        let result = self.drain();
+        let send_elapsed = send_started.elapsed();
+        if (copy_elapsed >= Duration::from_millis(50)
+            || convert_elapsed >= Duration::from_millis(50)
+            || send_elapsed >= Duration::from_millis(50))
+            && should_log_slow_encoder_frame()
+        {
+            log::warn!(
+                "DIAGNOSTIC event=encoder.frame_slow frame={} encoder={} hardware={} copy_us={} convert_us={} send_drain_us={}",
+                self.written.saturating_sub(1),
+                self.encoder_name,
+                self.hardware,
+                copy_elapsed.as_micros(),
+                convert_elapsed.as_micros(),
+                send_elapsed.as_micros()
+            );
+        }
+        result
     }
 
     fn finish(&mut self) -> Result<()> {
