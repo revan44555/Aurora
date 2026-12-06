@@ -205,7 +205,7 @@ pub fn diagnostic_event(event: String, details: String) {
         .collect();
     let details: String = details
         .chars()
-        .filter(|character| !matches!(character, '\n' | '\r'))
+        .filter(|character| !matches!(*character, '\n' | '\r'))
         .take(512)
         .collect();
     if event.is_empty() {
