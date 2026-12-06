@@ -1019,9 +1019,14 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         // stay on the same serialized dispatcher as edits and saves.
         if (s != null) {
             CoroutineScope(SupervisorJob() + Threads.commands).launch {
+                runCatching { pause() }
+                    .onFailure { android.util.Log.w("CapCraft", "could not pause editor during cleanup", it) }
                 runCatching { s.save() }
+                    .onFailure { android.util.Log.w("CapCraft", "could not save editor during cleanup", it) }
                 runCatching { clearPlayback() }
+                    .onFailure { android.util.Log.w("CapCraft", "could not clear playback during cleanup", it) }
                 runCatching { s.destroy() }
+                    .onFailure { android.util.Log.w("CapCraft", "could not destroy editor session during cleanup", it) }
             }
         }
     }
