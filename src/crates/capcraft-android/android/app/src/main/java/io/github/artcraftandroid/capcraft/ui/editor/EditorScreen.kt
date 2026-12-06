@@ -116,8 +116,7 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
         scope.launch {
             vm.stop()
             saveCover(vm)
-            vm.close()
-            close()
+            if (vm.close()) close()
         }
     }
 

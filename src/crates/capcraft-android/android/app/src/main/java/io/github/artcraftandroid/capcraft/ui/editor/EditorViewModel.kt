@@ -28,7 +28,10 @@ import io.github.artcraftandroid.capcraft.engine.toBitmap
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.editor.panels.autoAdjustments
 import io.github.artcraftandroid.capcraft.ui.editor.panels.layCollage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -976,29 +979,51 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         result.onFailure { fail(it) }
     }
 
-    /** Saves now and lets the player go; a project left with nothing on it is deleted. */
-    suspend fun close() {
-        saveJob?.cancel()
+    /**
+     * Saves and releases the project before the editor leaves. A failed save keeps the session
+     * alive so the user can retry instead of silently losing the last edits.
+     */
+    suspend fun close(): Boolean {
+        saveJob?.cancelAndJoin()
+        val s = session ?: return true
         val empty = timeline?.rows?.all { it.clips.isEmpty() } ?: false
         val result = withContext(Threads.commands) {
             runCatching {
                 runCatching { pause() }
-                runCatching { clearPlayback() }
                 if (empty) {
                     io.github.artcraftandroid.capcraft.core.deleteProject(path)
                 } else {
-                    session?.save()
+                    s.save()
                 }
+                runCatching { clearPlayback() }
+                s.destroy()
             }
         }
-        result.onFailure { fail(it) }
+        return result.fold(
+            onSuccess = {
+                session = null
+                true
+            },
+            onFailure = {
+                fail(it)
+                false
+            },
+        )
     }
 
     override fun onCleared() {
+        val s = session
+        session = null
         super.onCleared()
-        runCatching { session?.save() }
-        runCatching { clearPlayback() }
-        session?.destroy()
+        // ViewModel cleanup can run on the main thread. Native engine calls and project I/O must
+        // stay on the same serialized dispatcher as edits and saves.
+        if (s != null) {
+            CoroutineScope(SupervisorJob() + Threads.commands).launch {
+                runCatching { s.save() }
+                runCatching { clearPlayback() }
+                runCatching { s.destroy() }
+            }
+        }
     }
 
     class Factory(private val app: Application, private val path: String) : ViewModelProvider.Factory {
