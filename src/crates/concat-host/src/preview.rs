@@ -355,7 +355,7 @@ impl Monitor {
             sources.pixels()
         })();
         let elapsed = started.elapsed();
-        if elapsed >= Duration::from_millis(50) {
+        if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
             log::warn!(
                 "DIAGNOSTIC event=preview.frame_slow elapsed_us={} width={} height={} time_s={:.6} moving={}",
                 elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving

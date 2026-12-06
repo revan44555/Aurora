@@ -2,9 +2,11 @@ package io.github.artcraftandroid.capcraft.ui.home
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.core.content.FileProvider
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1129,6 +1131,39 @@ private fun LogsScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    fun shareLog(file: java.io.File) {
+        busy = true
+        scope.launch {
+            val shared = runCatching {
+                withContext(Threads.commands) {
+                    val folder = java.io.File(context.cacheDir, "logs-share")
+                    check(folder.isDirectory || folder.mkdirs()) { "Could not prepare log sharing." }
+                    val output = java.io.File(folder, file.nameWithoutExtension + "-redacted.log")
+                    output.writeText(redactLog(file.readText(Charsets.UTF_8)), Charsets.UTF_8)
+                    output
+                }
+            }.getOrElse {
+                notice = "The log could not be prepared for sharing."
+                busy = false
+                return@launch
+            }
+            try {
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".files", shared)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Aurora diagnostic log")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, "Share diagnostic log"))
+            } catch (_: Exception) {
+                notice = "The log could not be shared."
+            } finally {
+                busy = false
+            }
+        }
+    }
     LaunchedEffect(Unit) { refresh() }
     Page(if (selected == null) "Logs" else "Log details", onBack = {
         if (selected != null) { selected = null; content = null } else onBack()
@@ -1160,6 +1195,21 @@ private fun LogsScreen(onBack: () -> Unit) {
                     }
                 }
             } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Share redacted copy",
+                        style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+                        modifier = Modifier.clickable { selected?.let(::shareLog) }.padding(8.dp),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "Original stays private",
+                        style = ink(11f, color = Home.Muted),
+                    )
+                }
                 Text(
                     "Private paths, URIs, email addresses and credential-like values are hidden in this view. The original files remain local and are not uploaded.",
                     style = ink(12f, color = Home.Muted),

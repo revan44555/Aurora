@@ -32,6 +32,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use concat_core::SpeedCurve;
 use concat_core::animate::{Animation, Ease as AnimEase, Key as AnimKey, Track as AnimTrack};
@@ -50,6 +52,24 @@ use concat_render::{
 };
 use concat_vision::{Mapping, MaskStore};
 use serde::Deserialize;
+
+/// Slow export-frame diagnostics are sampled, not emitted for every frame.
+/// The logger writes synchronously to disk, so diagnostics must not become
+/// another source of render latency on slower mobile devices.
+static LAST_SLOW_EXPORT_FRAME_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+fn should_log_slow_export_frame() -> bool {
+    let slot = LAST_SLOW_EXPORT_FRAME_LOG.get_or_init(|| Mutex::new(None));
+    let mut last = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let allowed = match last.as_ref() {
+        Some(at) => at.elapsed() >= Duration::from_secs(5),
+        None => true,
+    };
+    if allowed {
+        *last = Some(Instant::now());
+    }
+    allowed
+}
 
 /// What a flattened clip is. Typed, so a kind check the compiler has not
 /// seen cannot exist - the document says "video"/"audio"/"image".
@@ -1859,6 +1879,8 @@ fn render_picture(
 
         for index in 0..total_frames {
             reporter.cancelled()?;
+            let frame_started = Instant::now();
+            let decode_started = frame_started;
 
             let time = rate.time_of_frame(index);
             let plan = plan_frame(&timeline, time);
@@ -1991,6 +2013,8 @@ fn render_picture(
                 treatments: Vec::new(),
                 output: output_of(request.color_space),
             };
+            let decode_elapsed = decode_started.elapsed();
+            let composite_started = Instant::now();
             // The plan is kept for a second drawing: a frame drawn on a device
             // that died under it is black, and is drawn again on the device
             // that takes over. Both drawings borrow it - the layers' pictures
@@ -2024,6 +2048,8 @@ fn render_picture(
                     &transitions,
                 );
             }
+            let composite_elapsed = composite_started.elapsed();
+            let encode_started = Instant::now();
             if let Err(error) = encoder.write_frame(&composed) {
                 // The stopped encoder is closed before the file is opened
                 // again, so the chip has its session back.
@@ -2031,6 +2057,24 @@ fn render_picture(
                 again_in_software(&error, &mut options, index, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
+            }
+            let encode_elapsed = encode_started.elapsed();
+            let frame_elapsed = frame_started.elapsed();
+            if frame_elapsed >= Duration::from_millis(100) && should_log_slow_export_frame() {
+                log::warn!(
+                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} decode_us={} composite_us={} encode_us={} layer_count={} width={} height={} software_encoder={}",
+                    index,
+                    total_frames,
+                    time.as_f64(),
+                    frame_elapsed.as_micros(),
+                    decode_elapsed.as_micros(),
+                    composite_elapsed.as_micros(),
+                    encode_elapsed.as_micros(),
+                    frame_plan.layers.len(),
+                    request.width,
+                    request.height,
+                    options.software_only
+                );
             }
 
             // Retire decoders whose clip has finished, so a long timeline does not

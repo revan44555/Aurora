@@ -3,4 +3,5 @@
     <cache-path name="exports" path="exports/" />
     <!-- what the phone's camera records for Shoot and record, before the project takes a copy -->
     <cache-path name="captures" path="captures/" />
+    <cache-path name="logs-share" path="logs-share/" />
 </paths>
