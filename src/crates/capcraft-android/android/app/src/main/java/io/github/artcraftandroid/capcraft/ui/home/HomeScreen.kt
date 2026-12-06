@@ -1207,12 +1207,22 @@ private fun LogsScreen(onBack: () -> Unit) {
 private fun redactLog(raw: String): String {
     var safe = raw
     val rules = listOf(
-        Regex("(?i)\\b(?:content|file)://[^\\s]+") to "[private URI]",
-        Regex("(?i)\\b(?:authorization|token|access_token|refresh_token|password|secret|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+") to "[credential redacted]",
-        Regex("(?i)\\b(?:path|uri|filename|directory)\\s*[:=]\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s,;]+)") to "[private file reference]",
-        Regex("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b") to "[email]",
-        Regex("/(?:data/(?:user|user_de|data)/[^\\s,;]+|storage/emulated/\\d+/[^\\s,;]+|sdcard/[^\\s,;]+)") to "[private path]",
-        Regex("(?:/home/|/Users/)[^/\\s]+") to "[user home]",
+        // Credentials: cover Authorization headers, Bearer/Basic schemes, quoted JSON values
+        // and common secret names without hiding ordinary diagnostic messages.
+        Regex("""(?i)\b(?:authorization|proxy-authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|Bearer\s+\S+|Basic\s+\S+|[^\s,;}]+)""") to "authorization: [credential redacted]",
+        Regex("""(?i)\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|client[_-]?secret|api[_-]?key|secret[_-]?key|private[_-]?key)\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)""") to "[credential redacted]",
+        // Sensitive URL parameters can appear inside otherwise useful endpoint diagnostics.
+        Regex("""(?i)([?&](?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|api[_-]?key|client[_-]?secret)=)[^&#\s]+""") to "$1[redacted]",
+        // JWT-shaped values are credentials even when the log does not label them.
+        Regex("""\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b""") to "[token redacted]",
+        // Content URIs and file URIs often contain provider IDs or private media names.
+        Regex("""(?i)\b(?:content|file)://[^\s"'<>]+""") to "[private URI]",
+        // User media locations are private; keep source/build paths such as /capcraft/... intact.
+        Regex("""(?i)/(?:storage/emulated/\d+|sdcard|mnt/media_rw)/[^\s"'<>),;]+""") to "[private media path]",
+        Regex("""(?i)/(?:data/user/\d+|data/user_de/\d+|data/data)/[^/\s"'<>),;]+(?:/[^\s"'<>),;]*)?""") to "[app-private path]",
+        Regex("""(?:/home/|/Users/)[^/\s"'<>]+""") to "[user home]",
+        // Personal contact information.
+        Regex("""(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b""") to "[email]",
     )
     rules.forEach { (pattern, replacement) -> safe = pattern.replace(safe, replacement) }
     return safe
