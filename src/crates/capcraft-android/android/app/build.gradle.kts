@@ -182,7 +182,7 @@ abstract class GraphicsPathNativeBuild : DefaultTask() {
                     "-DCMAKE_TOOLCHAIN_FILE=${ndkDir.get()}/build/cmake/android.toolchain.cmake",
                     "-DANDROID_ABI=$abi",
                     "-DANDROID_PLATFORM=android-${minApi.get()}",
-                    "-DANDROID_STL=none",
+                    "-DANDROID_STL=c++_static",
                     "-DCMAKE_BUILD_TYPE=Release",
                 )
             }
