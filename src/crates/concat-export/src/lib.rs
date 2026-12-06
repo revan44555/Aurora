@@ -31,7 +31,7 @@ use resolve::{
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -1182,8 +1182,7 @@ struct EncoderWriter {
     jobs: Option<std::sync::mpsc::SyncSender<(i64, Frame)>>,
     thread: Option<std::thread::JoinHandle<()>>,
     failure: Arc<Mutex<Option<EncoderFailure>>>,
-    name: String,
-    hardware: bool,
+    busy_nanos: Arc<AtomicU64>,
 }
 
 impl EncoderWriter {
@@ -1201,6 +1200,8 @@ impl EncoderWriter {
             std::sync::mpsc::sync_channel::<Result<(String, bool), String>>(1);
         let failure = Arc::new(Mutex::new(None));
         let worker_failure = Arc::clone(&failure);
+        let busy_nanos = Arc::new(AtomicU64::new(0));
+        let worker_busy_nanos = Arc::clone(&busy_nanos);
         let path = path.to_path_buf();
         let options = options.clone();
         let thread = std::thread::Builder::new()
@@ -1225,7 +1226,13 @@ impl EncoderWriter {
                 }
 
                 for (frame, picture) in taken {
-                    if let Err(error) = encoder.write_frame(&picture) {
+                    let begun = Instant::now();
+                    let result = encoder.write_frame(&picture);
+                    worker_busy_nanos.fetch_add(
+                        u64::try_from(begun.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                        Ordering::Relaxed,
+                    );
+                    if let Err(error) = result {
                         *worker_failure
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner()) =
@@ -1272,8 +1279,7 @@ impl EncoderWriter {
             jobs: Some(jobs),
             thread: Some(thread),
             failure,
-            name,
-            hardware,
+            busy_nanos,
         })
     }
 
@@ -1283,6 +1289,10 @@ impl EncoderWriter {
         };
         jobs.send((frame, picture))
             .map_err(|_| self.current_failure(frame))
+    }
+
+    fn busy_micros(&self) -> u64 {
+        self.busy_nanos.load(Ordering::Relaxed) / 1_000
     }
 
     fn current_failure(&self, frame: i64) -> EncoderFailure {
@@ -2225,18 +2235,19 @@ fn render_picture(
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
             }
-            let encode_elapsed = encode_started.elapsed();
+            let encode_queue_wait = encode_started.elapsed();
             let frame_elapsed = frame_started.elapsed();
             if frame_elapsed >= Duration::from_millis(100) && should_log_slow_export_frame() {
                 log::warn!(
-                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} prepare_decode_us={} composite_us={} encode_us={} layer_count={} width={} height={} software_encoder={}",
+                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} prepare_decode_us={} composite_us={} encoder_queue_wait_us={} encoder_busy_us_total={} layer_count={} width={} height={} software_encoder={}",
                     index,
                     total_frames,
                     time.as_f64(),
                     frame_elapsed.as_micros(),
                     prepare_elapsed.as_micros(),
                     composite_elapsed.as_micros(),
-                    encode_elapsed.as_micros(),
+                    encode_queue_wait.as_micros(),
+                    encoder.busy_micros(),
                     frame_plan.layers.len(),
                     request.width,
                     request.height,
