@@ -5,7 +5,7 @@
 <h1 align="center">Aurora for Android</h1>
 
 <p align="center">
-  <b>Aurora is a community rebrand of the open-source Aurora Android video editor.</b><br>
+  <b>Aurora is a community rebrand of the open-source CapCraft Android video editor.</b><br>
   Based on the work of the original maintainers, <a href="https://github.com/jub0t">jub0t</a> and the Concat contributors.
 </p>
 
