@@ -37,9 +37,6 @@ target_compile_options(
     -fdata-sections
 )
 
-find_library(ANDROID_LIBRARY android REQUIRED)
-target_link_libraries(androidx.graphics.path PRIVATE ${ANDROID_LIBRARY})
-
 target_link_options(
     androidx.graphics.path
     PRIVATE
