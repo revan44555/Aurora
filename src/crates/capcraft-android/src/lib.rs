@@ -178,7 +178,7 @@ fn start_logging(dirs: &AppDirs) {
     #[cfg(target_os = "android")]
     let extra: Option<Box<dyn log::Log>> = Some(Box::new(android_logger::AndroidLogger::new(
         android_logger::Config::default()
-            .with_max_level(log::LevelFilter::Info)
+            .with_max_level(log::LevelFilter::Trace)
             .with_tag("capcraft"),
     )));
     #[cfg(not(target_os = "android"))]
