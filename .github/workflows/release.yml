@@ -214,22 +214,66 @@ jobs:
             count=0
             while IFS= read -r -d '' so; do
               count=$((count + 1))
-              mapfile -t aligns < <("$readelf" -lW "$so" | awk '$1 == "LOAD" { print $NF }')
-              if [ "${#aligns[@]}" -eq 0 ]; then
+              # Android's 16 KB check includes both LOAD alignment and GNU_RELRO
+              # end alignment. A LOAD p_align of 0x4000 alone is not sufficient.
+              mapfile -t segments < <("$readelf" -lW "$so" | awk '
+                $1 == "LOAD"      { print "LOAD", $3, $6, $NF }
+                $1 == "GNU_RELRO" { print "RELRO", $3, $6, "-" }
+              ')
+              load_count=0
+              declare -a load_starts=()
+              declare -a load_ends=()
+              relro_found=0
+              relro_start=0
+              relro_end=0
+              for segment in "${segments[@]}"; do
+                read -r kind address mem_size align <<<"$segment"
+                if [[ ! "$address" =~ ^0x[0-9a-fA-F]+$ || ! "$mem_size" =~ ^0x[0-9a-fA-F]+$ ]]; then
+                  echo "::error::Unrecognized ELF program header in $so: $segment"
+                  exit 1
+                fi
+                start=$((16#${address#0x}))
+                size=$((16#${mem_size#0x}))
+                if [ "$kind" = "LOAD" ]; then
+                  load_count=$((load_count + 1))
+                  load_starts+=("$start")
+                  load_ends+=("$((start + size))")
+                  if [[ ! "$align" =~ ^0x[0-9a-fA-F]+$ ]]; then
+                    echo "::error::Unrecognized ELF LOAD alignment '$align' in $so"
+                    exit 1
+                  fi
+                  alignment=$((16#${align#0x}))
+                  if [ "$alignment" -lt 16384 ]; then
+                    echo "::error::16 KB ELF LOAD alignment failure: $so has alignment $align"
+                    exit 1
+                  fi
+                elif [ "$kind" = "RELRO" ]; then
+                  relro_found=1
+                  relro_start=$start
+                  relro_end=$((start + size))
+                fi
+              done
+              if [ "$load_count" -eq 0 ]; then
                 echo "::error::No ELF LOAD segments found in $so"
                 exit 1
               fi
-              for align in "${aligns[@]}"; do
-                if [[ ! "$align" =~ ^0x[0-9a-fA-F]+$ ]]; then
-                  echo "::error::Unrecognized ELF alignment '$align' in $so"
+              if [ "$relro_found" -eq 1 ]; then
+                relro_ok=0
+                if [ $((relro_end % 16384)) -eq 0 ]; then
+                  relro_ok=1
+                else
+                  for index in "${!load_starts[@]}"; do
+                    if [ "${load_starts[$index]}" -le "$relro_start" ] && [ "${load_ends[$index]}" -eq "$relro_end" ]; then
+                      relro_ok=1
+                      break
+                    fi
+                  done
+                fi
+                if [ "$relro_ok" -ne 1 ]; then
+                  printf '::error::16 KB GNU_RELRO failure: %s ends at 0x%x (not 16 KB aligned and writable LOAD data follows)\n' "$so" "$relro_end"
                   exit 1
                 fi
-                value=$((16#${align#0x}))
-                if [ "$value" -lt 16384 ]; then
-                  echo "::error::16 KB ELF alignment failure: $so has LOAD alignment $align"
-                  exit 1
-                fi
-              done
+              fi
               echo "ALIGNED: ${so#"$extracted"/}"
             done < <(find "$extracted/lib" -type f -name '*.so' -print0)
             if [ "$count" -eq 0 ]; then
