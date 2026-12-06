@@ -2306,6 +2306,113 @@ fn render_picture(
     }
 }
 
+/// At most two GPU frames are submitted ahead of the encoder.
+const EXPORT_GPU_IN_FLIGHT: usize = 2;
+
+/// Logs a device loss and replaces it with the next supported compositor.
+fn replace_lost_compositor(
+    compositor: &mut WgpuCompositor,
+    losses: &mut u32,
+    hdr: bool,
+) -> Result<(), String> {
+    *losses += 1;
+    let adapter = compositor.adapter_info();
+    log::error!(
+        "export: the GPU device on {} was lost after asynchronous rendering; queued frames will be redrawn",
+        adapter.name
+    );
+    *compositor = recovered(*losses, hdr)?;
+    Ok(())
+}
+
+/// Collects the oldest submitted frame. If its device was lost, every plan
+/// still queued on that device is redrawn in order on the replacement.
+fn collect_gpu_frames(
+    compositor: &mut WgpuCompositor,
+    offset: Rational,
+    in_flight: &mut VecDeque<(i64, FramePlan)>,
+    losses: &mut u32,
+    hdr: bool,
+    treatments: &[Treatment],
+    transitions: &[TransitionSpan],
+) -> Result<Vec<(i64, Frame)>, String> {
+    let Some((index, plan)) = in_flight.pop_front() else {
+        return Ok(Vec::new());
+    };
+    let drawn = EffectClock {
+        inner: compositor,
+        offset,
+    }
+    .collect();
+
+    if compositor.lost() {
+        replace_lost_compositor(compositor, losses, hdr)?;
+        let mut frames = vec![(
+            index,
+            composite_treated(
+                &mut EffectClock {
+                    inner: compositor,
+                    offset,
+                },
+                &plan,
+                treatments,
+                transitions,
+            ),
+        )];
+        while let Some((queued_index, queued_plan)) = in_flight.pop_front() {
+            frames.push((
+                queued_index,
+                composite_treated(
+                    &mut EffectClock {
+                        inner: compositor,
+                        offset,
+                    },
+                    &queued_plan,
+                    treatments,
+                    transitions,
+                ),
+            ));
+            if compositor.lost() {
+                replace_lost_compositor(compositor, losses, hdr)?;
+                let mut retry = Vec::with_capacity(frames.len() + in_flight.len());
+                for (retry_index, retry_plan) in frames.drain(..) {
+                    retry.push((
+                        retry_index,
+                        composite_treated(
+                            &mut EffectClock {
+                                inner: compositor,
+                                offset,
+                            },
+                            &retry_plan,
+                            treatments,
+                            transitions,
+                        ),
+                    ));
+                }
+                frames = retry;
+            }
+        }
+        return Ok(frames);
+    }
+
+    match drawn {
+        Some(Drawn::Rgba(frame)) => Ok(vec![(index, frame)]),
+        None => Err(format!(
+            "the GPU compositor had no completed readback for export frame {index}"
+        )),
+    }
+}
+
+/// Writes one completed frame and restarts the whole pass on the software
+/// encoder if the hardware encoder stopped accepting frames.
+fn write_export_frame(
+    encoder: &EncoderWriter,
+    index: i64,
+    frame: Frame,
+) -> Result<(), EncoderFailure> {
+    encoder.write_frame(index, frame)
+}
+
 /// The stage an export reports while it renders again on the CPU's
 /// encoder, its hardware one having stopped taking frames part way
 /// through: from the first frame, once, the count back at nothing.
