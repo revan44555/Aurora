@@ -1252,12 +1252,15 @@ impl ReaderPool {
         let mut reached = i64::MIN;
         loop {
             let started = std::time::Instant::now();
+            let uses_ahead_frame = reader.ahead.is_some();
             let next = reader.next_frame(rate);
-            self.counters.decode_calls.fetch_add(1, Ordering::Relaxed);
-            self.counters.decode_total_ns.fetch_add(
-                u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
-                Ordering::Relaxed,
-            );
+            if !uses_ahead_frame {
+                self.counters.decode_calls.fetch_add(1, Ordering::Relaxed);
+                self.counters.decode_total_ns.fetch_add(
+                    u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                    Ordering::Relaxed,
+                );
+            }
             let Some((index, frame, fresh)) = next? else {
                 break;
             };
@@ -1311,12 +1314,15 @@ impl ReaderPool {
                 seek_result?;
                 loop {
                     let decode_started = std::time::Instant::now();
+                    let uses_ahead_frame = reader.ahead.is_some();
                     let next = reader.next_frame(rate);
-                    self.counters.decode_calls.fetch_add(1, Ordering::Relaxed);
-                    self.counters.decode_total_ns.fetch_add(
-                        u64::try_from(decode_started.elapsed().as_nanos()).unwrap_or(u64::MAX),
-                        Ordering::Relaxed,
-                    );
+                    if !uses_ahead_frame {
+                        self.counters.decode_calls.fetch_add(1, Ordering::Relaxed);
+                        self.counters.decode_total_ns.fetch_add(
+                            u64::try_from(decode_started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                            Ordering::Relaxed,
+                        );
+                    }
                     let Some((index, frame, _)) = next? else {
                         break;
                     };
