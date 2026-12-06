@@ -418,24 +418,34 @@ private fun rememberFrames(
             var lastProcessCpuMs = android.os.Process.getElapsedCpuTime()
 
             suspend fun make(frame: Long): Bitmap? {
-                val engineStarted = System.nanoTime()
-                val result = withContext(Threads.preview) {
-                    runCatching { s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING) }
+                val rendered = withContext(Threads.preview) {
+                    val engineStarted = System.nanoTime()
+                    val result = runCatching {
+                        s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING)
+                    }
+                    val engineElapsed = System.nanoTime() - engineStarted
+                    val bitmapStarted = System.nanoTime()
+                    val bitmap = result.getOrNull()?.intoBitmap(buffers.take())
+                    val bitmapElapsed = System.nanoTime() - bitmapStarted
+                    bitmap?.let(buffers::put)
+                    Triple(result, engineElapsed, bitmap to bitmapElapsed)
                 }
-                val engineElapsed = System.nanoTime() - engineStarted
+                val result = rendered.first
+                val engineElapsed = rendered.second
+                val b = rendered.third.first
+                val bitmapElapsed = rendered.third.second
                 renderedFrames++
                 engineRequestNanos += engineElapsed
                 maxEngineRequestNanos = maxOf(maxEngineRequestNanos, engineElapsed)
-                val pic = result.getOrElse {
+                val failure = result.exceptionOrNull()
+                if (failure != null) {
                     diagnosticEvent(
                         "preview.frame_failed",
-                        "motion=playing frame=$frame width=$width height=$height engine_request_us=${engineElapsed / 1_000} error=${it.javaClass.simpleName}",
+                        "motion=playing frame=$frame width=$width height=$height engine_request_us=${engineElapsed / 1_000} error=${failure.javaClass.simpleName}",
                     )
                     return null
                 }
-                val bitmapStarted = System.nanoTime()
-                val b = pic.intoBitmap(buffers.take()) ?: run {
-                    val bitmapElapsed = System.nanoTime() - bitmapStarted
+                if (b == null) {
                     bitmapCopyNanos += bitmapElapsed
                     maxBitmapCopyNanos = maxOf(maxBitmapCopyNanos, bitmapElapsed)
                     diagnosticEvent(
@@ -444,11 +454,9 @@ private fun rememberFrames(
                     )
                     return null
                 }
-                val bitmapElapsed = System.nanoTime() - bitmapStarted
                 bitmapCopyNanos += bitmapElapsed
                 maxBitmapCopyNanos = maxOf(maxBitmapCopyNanos, bitmapElapsed)
                 if (engineElapsed + bitmapElapsed > frameBudgetNanos) renderOverBudget++
-                buffers.put(b)
                 return b
             }
             var shown = -1L
@@ -564,29 +572,36 @@ private fun rememberFrames(
         } else {
             suspend fun show(at: Long, motion: Motion) {
                 val started = System.nanoTime()
-                val result = withContext(Threads.preview) {
-                    runCatching { s.frame(at, width.toUInt(), height.toUInt(), motion) }
+                val rendered = withContext(Threads.preview) {
+                    val engineStarted = System.nanoTime()
+                    val result = runCatching { s.frame(at, width.toUInt(), height.toUInt(), motion) }
+                    val engineElapsed = System.nanoTime() - engineStarted
+                    val bitmapStarted = System.nanoTime()
+                    val bitmap = result.getOrNull()?.intoBitmap(buffers.take())
+                    val bitmapElapsed = System.nanoTime() - bitmapStarted
+                    bitmap?.let(buffers::put)
+                    Triple(result, engineElapsed, bitmap to bitmapElapsed)
                 }
-                val engineElapsed = System.nanoTime() - started
-                val pic = result.getOrElse {
+                val result = rendered.first
+                val engineElapsed = rendered.second
+                val b = rendered.third.first
+                val bitmapElapsed = rendered.third.second
+                val failure = result.exceptionOrNull()
+                if (failure != null) {
                     diagnosticEvent(
                         "preview.frame_failed",
-                        "motion=${motion.name.lowercase()} time_us=$at width=$width height=$height engine_request_us=${engineElapsed / 1_000} error=${it.javaClass.simpleName}",
+                        "motion=${motion.name.lowercase()} time_us=$at width=$width height=$height engine_request_us=${engineElapsed / 1_000} error=${failure.javaClass.simpleName}",
                     )
                     return
                 }
-                val bitmapStarted = System.nanoTime()
-                val b = pic.intoBitmap(buffers.take()) ?: run {
-                    val bitmapElapsed = System.nanoTime() - bitmapStarted
+                if (b == null) {
                     diagnosticEvent(
                         "preview.bitmap_conversion_failed",
                         "motion=${motion.name.lowercase()} time_us=$at width=$width height=$height engine_request_us=${engineElapsed / 1_000} bitmap_copy_us=${bitmapElapsed / 1_000}",
                     )
                     return
                 }
-                val bitmapElapsed = System.nanoTime() - bitmapStarted
                 if (motion == Motion.SCRUBBING) meter.add(started, engineElapsed, bitmapElapsed)
-                buffers.put(b)
                 vm.lastFrame = b
                 image = b.asImageBitmap()
             }
