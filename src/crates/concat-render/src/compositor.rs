@@ -15,6 +15,12 @@ use concat_core::shader::TransitionPass;
 
 use crate::plan::FramePlan;
 
+/// A completed frame returned by the compositor's asynchronous path.
+pub enum Drawn {
+    /// The rendered picture in its normal RGBA representation.
+    Rgba(Frame),
+}
+
 /// Draws a plan into a frame.
 pub trait Compositor {
     /// Draws `plan`'s layers bottom-most first over an opaque black
@@ -25,6 +31,17 @@ pub trait Compositor {
     /// The result is always fully opaque - it is what goes to screen or to an
     /// encoder, and neither has anything to show through.
     fn render(&mut self, plan: &FramePlan) -> Frame;
+
+    /// Starts a frame without waiting for its readback. Compositors that do
+    /// not support pipelining return false and leave the plan untouched.
+    fn submit(&mut self, _plan: &FramePlan) -> bool {
+        false
+    }
+
+    /// Collects the oldest frame submitted through `submit`.
+    fn collect(&mut self) -> Option<Drawn> {
+        None
+    }
 
     /// Combines two finished frames with a transition: the outgoing picture
     /// `from` and the incoming one `to`, at the pass's `progress`. The shader
