@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -226,6 +227,8 @@ fun HomeScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var licences by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var logsOpen by remember { mutableStateOf(false) }
     /** 0 Edit, 1 Projects, 2 Me. */
     var tab by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
@@ -338,8 +341,10 @@ fun HomeScreen(
         }
     }
 
-    androidx.activity.compose.BackHandler(enabled = tab != 0 || managing != null || searching) {
+    androidx.activity.compose.BackHandler(enabled = logsOpen || settingsOpen || tab != 0 || managing != null || searching) {
         when {
+            logsOpen -> logsOpen = false
+            settingsOpen -> settingsOpen = false
             managing != null -> managing = null
             searching -> searching = false
             else -> tab = 0
@@ -349,8 +354,16 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize().background(Home.Background)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    0 -> EditTab(
+                when {
+                    logsOpen -> LogsScreen(onBack = { logsOpen = false })
+                    settingsOpen -> SettingsScreen(
+                        onBack = { settingsOpen = false },
+                        onLogs = { logsOpen = true },
+                        onLicences = { licences = true },
+                        onAbout = { about = true },
+                        onCleared = { message = it },
+                    )
+                    tab == 0 -> EditTab(
                         projects = projects.orEmpty(),
                         onNewVideo = ::newVideo,
                         onCaptions = {
@@ -382,7 +395,7 @@ fun HomeScreen(
                         onAllProjects = { tab = 1 },
                         onSearch = { tab = 1; searching = true },
                     )
-                    1 -> ProjectsTab(
+                    tab == 1 -> ProjectsTab(
                         projects = projects,
                         searching = searching,
                         onSearching = { searching = it },
@@ -396,7 +409,7 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
+                    else -> MeTab(onSettings = { settingsOpen = true })
                 }
             }
             val picked = managing
@@ -407,7 +420,7 @@ fun HomeScreen(
                     onAll = { managing = if (picked.size == projects.orEmpty().size) emptySet() else projects.orEmpty().map { it.path }.toSet() },
                     onDelete = { deletingMany = true },
                 )
-            } else {
+            } else if (!settingsOpen && !logsOpen) {
                 BottomBar(tab, latest = projects?.firstOrNull { it.path == JustEdited.path }) {
                     tab = it
                     searching = false
@@ -1024,32 +1037,46 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
     }
 }
 
-// ── Me ──
+// ── Me and Settings ──
 
-/** The app's settings: one tall row a setting, its value or a chevron at the right. */
+/** Me stays independent; its settings destination is deliberately separate. */
 @Composable
-private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (String) -> Unit) {
+private fun MeTab(onSettings: () -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Me", style = ink(22f, FontWeight.Bold))
+        }
+        SettingRow("Settings", null, onSettings)
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    onBack: () -> Unit,
+    onLogs: () -> Unit,
+    onLicences: () -> Unit,
+    onAbout: () -> Unit,
+    onCleared: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
     var cache by remember { mutableStateOf<Long?>(null) }
     var clearing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings", style = ink(22f, FontWeight.Bold))
-        }
+    Page("Settings", onBack) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
+            SettingRow("Clear cache", cache?.let(::size) ?: "Calculating…") { clearing = true }
+            SettingRow("Logs", "Diagnostics and cleanup", onLogs)
             SettingRow("Licences", null, onLicences)
-            SettingRow("About CapCraft", null, onAbout)
+            SettingRow("About Aurora", null, onAbout)
             SettingRow("Version", version, null)
         }
     }
     if (clearing) {
         HomeConfirm(
-            text = "Clear the cache? Previews and waveforms are made again when needed; projects are kept.",
-            confirm = "Clear",
+            text = "Clear generated cache files? Projects and original media are kept.",
+            confirm = "Clear cache",
             onDismiss = { clearing = false },
         ) {
             clearing = false
@@ -1060,6 +1087,130 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
             }
         }
     }
+}
+
+/** A bounded, local-only view of engine logs. Potentially identifying values are redacted before display. */
+private data class LocalLogFile(val file: java.io.File, val bytes: Long)
+
+@Composable
+private fun LogsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val folder = remember { java.io.File(context.filesDir, "engine/logs") }
+    var files by remember { mutableStateOf<List<LocalLogFile>>(emptyList()) }
+    var selected by remember { mutableStateOf<java.io.File?>(null) }
+    var content by remember { mutableStateOf<String?>(null) }
+    var clearing by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        files = folder.listFiles().orEmpty()
+            .filter { it.isFile && it.name.startsWith("concat-") && it.name.endsWith(".log") }
+            .sortedByDescending { it.name }
+            .map { LocalLogFile(it, it.length()) }
+    }
+    fun openLog(file: java.io.File) {
+        selected = file
+        content = runCatching {
+            // Avoid loading an entire diagnostic file into Compose memory.
+            val length = file.length()
+            val start = (length - 2L * 1024L * 1024L).coerceAtLeast(0L)
+            java.io.RandomAccessFile(file, "r").use { input ->
+                input.seek(start)
+                val bytes = ByteArray((length - start).coerceAtMost(2L * 1024L * 1024L).toInt())
+                input.readFully(bytes)
+                String(bytes, Charsets.UTF_8)
+            }.let(::redactLog)
+        }.getOrElse { "This log could not be read." }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Page(if (selected == null) "Logs" else "Log details", onBack = {
+        if (selected != null) { selected = null; content = null } else onBack()
+    }) {
+        Column(Modifier.fillMaxSize()) {
+            if (selected == null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("${files.size} log files · stored only on this device", style = ink(12f, color = Home.Muted), modifier = Modifier.weight(1f))
+                    Text("Refresh", style = ink(13f, FontWeight.SemiBold, Palette.Accent), modifier = Modifier.clickable { refresh() }.padding(8.dp))
+                    Text("Clear all", style = ink(13f, FontWeight.SemiBold, if (files.isEmpty()) Home.Muted else Palette.Danger), modifier = Modifier.clickable(enabled = files.isNotEmpty()) { clearing = true }.padding(8.dp))
+                }
+                if (files.isEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No logs yet", style = ink(16f, FontWeight.SemiBold))
+                        Text("Diagnostic logs will appear here when the engine starts.", style = ink(13f, color = Home.Muted))
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(files, key = { it.file.name }) { item ->
+                            Column(Modifier.fillMaxWidth().clickable { openLog(item.file) }.padding(horizontal = 20.dp, vertical = 13.dp)) {
+                                Text(item.file.name.removeSuffix(".log"), style = ink(14f, FontWeight.Medium))
+                                Text(size(item.bytes), style = ink(12f, color = Home.Muted))
+                            }
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "Private paths, URIs, email addresses and credential-like values are hidden in this view. The original files remain local and are not uploaded.",
+                    style = ink(12f, color = Home.Muted),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+                SelectionContainer {
+                    Text(
+                        content.orEmpty(),
+                        style = ink(11f, color = Home.Ink).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    )
+                }
+            }
+        }
+    }
+    if (clearing) {
+        HomeConfirm(
+            text = "Delete all Aurora log files? This cannot be undone. Projects and media will not be affected.",
+            confirm = "Delete logs",
+            onDismiss = { clearing = false },
+        ) {
+            clearing = false
+            busy = true
+            scope.launch {
+                val removed = withContext(Threads.commands) {
+                    folder.listFiles().orEmpty().filter { it.isFile && it.name.startsWith("concat-") && it.name.endsWith(".log") }
+                        .count { it.delete() }
+                }
+                refresh()
+                selected = null
+                content = null
+                busy = false
+                notice = if (removed > 0) "$removed log files deleted" else "No log files were deleted"
+            }
+        }
+    }
+    if (busy) {
+        Box(Modifier.fillMaxSize().background(Color(0x55000000)), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    }
+    notice?.let { Toast(it) { notice = null } }
+}
+
+private fun redactLog(raw: String): String {
+    var safe = raw
+    val rules = listOf(
+        Regex("(?i)\\b(?:content|file)://[^\\s]+") to "[private URI]",
+        Regex("(?i)\\b(?:authorization|token|access_token|refresh_token|password|secret|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+") to "$1=[redacted]",
+        Regex("(?i)\\b(?:path|uri|filename|directory)\\s*[:=]\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s,;]+)") to "[private file reference]",
+        Regex("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b") to "[email]",
+        Regex("/(?:data/(?:user|user_de|data)/[^\\s,;]+|storage/emulated/\\d+/[^\\s,;]+|sdcard/[^\\s,;]+)") to "[private path]",
+        Regex("(?:/home/|/Users/)[^/\\s]+") to "[user home]",
+    )
+    rules.forEach { (pattern, replacement) -> safe = pattern.replace(safe, replacement) }
+    return safe
 }
 
 private fun appVersion(context: android.content.Context): String =
