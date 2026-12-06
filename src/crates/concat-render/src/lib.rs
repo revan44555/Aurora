@@ -28,7 +28,7 @@ mod reference;
 #[cfg(test)]
 mod transitions;
 
-pub use compositor::Compositor;
+pub use compositor::{Compositor, Drawn};
 pub use gpu::WgpuCompositor;
 pub use metrics::ssim;
 pub use plan::{
