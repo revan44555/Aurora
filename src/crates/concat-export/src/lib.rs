@@ -2376,6 +2376,7 @@ fn render_picture(
         reporter.cancelled()?;
         let mut encode_failure = None;
         while !in_flight.is_empty() {
+            reporter.cancelled()?;
             let completed = collect_gpu_frames(
                 &mut compositor,
                 effect_offset,
@@ -2397,6 +2398,19 @@ fn render_picture(
         }
         if let Some(error) = encode_failure {
             drop(encoder);
+            // If the encoder stopped while the final batch was being sent,
+            // retire the remaining GPU readbacks before restarting the pass.
+            while !in_flight.is_empty() {
+                let _ = collect_gpu_frames(
+                    &mut compositor,
+                    effect_offset,
+                    &mut in_flight,
+                    &mut losses,
+                    hdr,
+                    &treatments,
+                    &transitions,
+                )?;
+            }
             again_in_software(
                 &error.message,
                 error.stalled_on_hardware,
