@@ -204,8 +204,8 @@ abstract class GraphicsPathNativeBuild : DefaultTask() {
  * bytecode, manifest, resources, and metadata remain byte-for-byte sourced from AndroidX.
  */
 abstract class PatchGraphicsPathAar : DefaultTask() {
-    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
-    abstract val originalAar: RegularFileProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NONE)
+    abstract val originalAar: ConfigurableFileCollection
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val replacementLibraries: DirectoryProperty
     @get:Input abstract val abis: ListProperty<String>
@@ -215,12 +215,16 @@ abstract class PatchGraphicsPathAar : DefaultTask() {
     fun patch() {
         val selectedAbis = abis.get().toSet()
         val replacementRoot = replacementLibraries.get().asFile
+        val inputAars = originalAar.files
+        if (inputAars.size != 1) {
+            throw GradleException("Expected exactly one upstream graphics-path AAR, found ${inputAars.size}")
+        }
         val output = outputAar.get().asFile
         output.parentFile.mkdirs()
         output.delete()
 
         val replaced = mutableSetOf<String>()
-        ZipInputStream(originalAar.get().asFile.inputStream().buffered()).use { input ->
+        ZipInputStream(inputAars.single().inputStream().buffered()).use { input ->
             ZipOutputStream(output.outputStream().buffered()).use { archive ->
                 while (true) {
                     val entry = input.nextEntry ?: break
@@ -526,11 +530,12 @@ val graphicsPathNativeBuild = tasks.register<GraphicsPathNativeBuild>("buildGrap
     abis.set(rustAbis)
     minApi.set(29)
     sourceDir.set(rootProject.layout.projectDirectory.dir("graphics-path-native/src/main/cpp"))
+    outputDir.set(layout.buildDirectory.dir("generated/graphics-path/native"))
 }
 val patchedGraphicsPathAar = tasks.register<PatchGraphicsPathAar>("patchGraphicsPathAar") {
     group = "build"
     description = "Packages the rebuilt AndroidX Graphics Path JNI library into the upstream AAR"
-    originalAar.set(layout.file(providers.provider { graphicsPathOriginalAar.singleFile }))
+    originalAar.from(graphicsPathOriginalAar)
     replacementLibraries.set(graphicsPathNativeBuild.flatMap { it.outputDir })
     abis.set(rustAbis)
     outputAar.set(layout.buildDirectory.file("generated/graphics-path/graphics-path-1.1.0-16kb.aar"))
