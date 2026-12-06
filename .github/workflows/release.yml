@@ -63,8 +63,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # Cache Gradle distributions, dependency artifacts, transforms and build-cache entries.
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev
+
+      # Restore Rust artifacts before installing cargo-ndk and before the native build.
+      # Save on failure too: a later signing/package error must not discard a costly first compile.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: release-android-${{ env.NDK_VERSION }}
+          cache-on-failure: true
 
       # the Rust release src/rust-toolchain.toml names, with the phone's standard library
       - name: Install Rust
@@ -97,13 +108,32 @@ jobs:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
 
+      # sherpa version comes from Cargo.lock; NDK is part of the key because the
+      # runtime directory also contains that NDK's libc++_shared.so.
+      - id: sherpa-version
+        name: Resolve sherpa-onnx version
+        run: |
+          version="$(sed -n '/name = "sherpa-onnx-sys"/,/^$/s/^version = "\\(.*\\)"/\\1/p' src/Cargo.lock)"
+          test -n "$version"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: sherpa-onnx runtime (cache restore)
+        id: sherpa
+        uses: actions/cache/restore@v5
+        with:
+          path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
+          key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
+
       - name: sherpa-onnx for Android
+        if: steps.sherpa.outputs.cache-hit != 'true'
         run: src/scripts/sherpa-mobile.sh aarch64-linux-android
 
-      - uses: Swatinem/rust-cache@v2
+      - name: sherpa-onnx runtime (cache save)
+        if: steps.sherpa.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
         with:
-          workspaces: src
-          key: release-android
+          path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
+          key: ${{ steps.sherpa.outputs.cache-primary-key }}
 
       - name: Release key
         env:
