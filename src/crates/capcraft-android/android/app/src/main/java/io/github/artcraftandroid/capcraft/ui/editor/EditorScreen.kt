@@ -272,11 +272,19 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val boxH = with(density) { maxHeight.toPx() }
         val aspect = t.width.toFloat() / t.height.toFloat().coerceAtLeast(1f)
         val (shownW, shownH) = if (boxW / boxH > aspect) (boxH * aspect) to boxH else boxW to (boxW / aspect)
-        // the frame the engine draws: the shown size, at most 1080 on its short side
+        // The paused image keeps its full display size. Playback can lower only the preview
+        // render resolution when measured frame times miss the timeline deadline.
         val cap = min(1f, 1080f / min(shownW, shownH).coerceAtLeast(1f))
-        val frameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val frameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val image = rememberFrames(vm, frameW, frameH)
+        val baseFrameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
+        val baseFrameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
+        var playbackScale by remember(t.revision) { mutableStateOf(1f) }
+        LaunchedEffect(vm.playing) {
+            if (!vm.playing) playbackScale = 1f
+        }
+        val effectiveScale = if (vm.playing) playbackScale else 1f
+        val frameW = ((baseFrameW * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
+        val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
+        val image = rememberFrames(vm, frameW, frameH, effectiveScale) { playbackScale = it }
         Box(
             Modifier
                 .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })
@@ -368,7 +376,13 @@ private class FrameBuffers {
 }
 
 @Composable
-private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageBitmap? {
+private fun rememberFrames(
+    vm: EditorViewModel,
+    width: Int,
+    height: Int,
+    playbackScale: Float,
+    onPlaybackScaleChange: (Float) -> Unit,
+): ImageBitmap? {
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     val buffers = remember { FrameBuffers() }
     val meter = remember { ScrubMeter() }
@@ -469,7 +483,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                         val firstFrameMs = firstFrameLatencyMs
                         diagnosticEvent(
                             "preview.playback_summary",
-                            "displayed_frames=$frames rendered_frames=$renderedFrames fps=%.2f skipped_frames=$skipped engine_request_average_ms=%.2f engine_request_max_ms=%.2f bitmap_copy_average_ms=%.2f bitmap_copy_max_ms=%.2f render_over_budget=$renderOverBudget display_over_budget=$displayOverBudget prepared_frame_hits=$preparedFrameHits on_demand_frames=$onDemandFrames first_frame_ms=%.2f frame_budget_ms=%.2f width=$width height=$height".format(
+                            "displayed_frames=$frames rendered_frames=$renderedFrames fps=%.2f skipped_frames=$skipped engine_request_average_ms=%.2f engine_request_max_ms=%.2f bitmap_copy_average_ms=%.2f bitmap_copy_max_ms=%.2f render_over_budget=$renderOverBudget display_over_budget=$displayOverBudget prepared_frame_hits=$preparedFrameHits on_demand_frames=$onDemandFrames preview_scale=$playbackScale first_frame_ms=%.2f frame_budget_ms=%.2f width=$width height=$height".format(
                                 java.util.Locale.US,
                                 fps,
                                 averageEngineMs,
@@ -482,10 +496,29 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                         )
                         android.util.Log.d(
                             "CapCraft",
-                            "preview %.1f fps at %dx%d, skipped=%d engine=%.1f ms bitmap=%.1f ms".format(
-                                fps, width, height, skipped, averageEngineMs, averageBitmapMs,
+                            "preview %.1f fps at %dx%d, skipped=%d engine=%.1f ms bitmap=%.1f ms scale=%.2f".format(
+                                fps, width, height, skipped, averageEngineMs, averageBitmapMs, playbackScale,
                             ),
                         )
+                        val totalAverageMs = averageEngineMs + averageBitmapMs
+                        val budgetMs = frameBudgetNanos / 1e6
+                        val overBudgetRatio = if (renderedFrames == 0) 0.0 else renderOverBudget.toDouble() / renderedFrames
+                        val nextScale = when {
+                            renderedFrames > 0 && (overBudgetRatio >= 0.25 || totalAverageMs > budgetMs * 0.90) ->
+                                (playbackScale * 0.85f).coerceAtLeast(0.5f)
+                            renderedFrames > 0 && renderOverBudget == 0L &&
+                                totalAverageMs < budgetMs * 0.60 && displayOverBudget <= frames / 4 ->
+                                (playbackScale + 0.05f).coerceAtMost(1f)
+                            else -> playbackScale
+                        }
+                        if (nextScale != playbackScale) {
+                            val reason = if (nextScale < playbackScale) "frame_deadline_pressure" else "sustained_headroom"
+                            diagnosticEvent(
+                                "preview.adaptive_quality",
+                                "reason=$reason current_scale=$playbackScale next_scale=$nextScale average_render_ms=$totalAverageMs frame_budget_ms=$budgetMs",
+                            )
+                            onPlaybackScaleChange(nextScale)
+                        }
                         frames = 0
                         skipped = 0
                         renderedFrames = 0
