@@ -2,7 +2,7 @@
 
 Date: 2026-12-06
 Target: Aurora / Concat Android export
-Status: research decision; implementation is not yet complete
+Status: Phase A partially implemented; CI/device validation and later phases remain
 
 ## Executive decision
 
@@ -34,26 +34,23 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: 8997fd59b88fdc3cbcbaa8b57e4a99843e051c7e.
+Repository revision inspected: 8f16e1aa24609b4dfd3fd4cfc6e426d55fcb2394.
 
 ### Implementation status on main (2026-12-07)
 
-The encoder-worker portion has been implemented, but Phase A is not complete:
+The encoder worker and the first bounded asynchronous GPU readback pipeline are now present on `main`. This is not yet a validated performance release:
 
 - `concat-export/src/lib.rs` opens and uses the FFmpeg encoder on a dedicated `aurora-export-encoder` thread.
-- Rendered frames are transferred through a bounded synchronous channel with capacity 2. This allows encoding to overlap some subsequent decode/compositing work while applying backpressure.
-- Dropping the writer (including the export-cancellation path) signals the worker to discard frames still queued. A frame already dequeued or executing inside FFmpeg cannot be interrupted safely; the writer joins the worker before returning.
-- Slow-frame diagnostics distinguish `encoder_queue_wait_us` from the cumulative `encoder_busy_us_total`. The latter is the worker's completed `write_frame` time observed at log time; it is not a per-frame encode duration.
-- The GPU compositor still has one reusable readback target per SDR/HDR mode. `render_and_read()` submits a copy and `read_back()` waits for the map/device before returning. There is not yet a multi-slot asynchronous readback ring or an export-side submit/collect pipeline.
-- GPU-to-YUV conversion and Android MediaCodec Surface input are not implemented. The existing CPU frame handoff and FFmpeg pixel-format conversion remain in the path.
+- The encoder worker receives frames through a bounded synchronous channel with capacity 2. Slow-frame diagnostics distinguish `encoder_queue_wait_us` from cumulative `encoder_busy_us_total`; the latter is the worker's completed `write_frame` time observed at log time, not a per-frame duration.
+- `concat-render/src/compositor.rs` now exposes `submit` and ordered `collect` operations. The GPU implementation gives each submitted frame its own staging buffer and map callback, retaining the submission index, dimensions, padded row stride, SDR/HDR depth, signal and alpha policy until collection.
+- The GPU readback ring is capped at 3 slots. The export loop currently keeps at most 2 frames in flight, collects in submission order, and applies backpressure before submitting more work.
+- Normal export frames use the asynchronous path. Packaged transitions remain synchronous because their two-stage composition is not yet part of the submit/collect interface.
+- A GPU readback or submission failure marks the compositor unusable. The export replaces it and redraws queued plans in order. HDR readback remains RGBA16 and uses the same ordered path; it has not been converted to 8-bit YUV.
+- Cancellation abandons the compositor's pending readback buffers by dropping the compositor and tells the encoder worker to discard frames still queued. A frame already executing inside FFmpeg is allowed to finish before the worker joins.
+- The GPU's original synchronous `render_and_read()/read_back()` path remains for preview and synchronous composition. GPU-side NV12/I420 conversion and Android MediaCodec Surface input are not implemented.
 
-This is a scheduling improvement, not evidence of a measured speedup. The Release workflow and a same-device benchmark must pass before performance or correctness acceptance can be claimed.
+A GPU test now covers three simultaneous submissions, row padding on odd output dimensions, ordered collection, and backpressure on a fourth submission. The test has been added but has not yet completed in CI. Recent Release workflow attempts were cancelled before the Rust build step; there is no successful build result for this revision yet. No physical-device benchmark has been run, so no speedup is claimed.
 
-- concat-render/src/gpu.rs: render_and_read() renders and resolves the frame, copies the output texture to a staging buffer, submits, then calls read_back().
-- read_back() calls map_async(MapMode::Read), then self.wait(); self.wait() uses device.poll(PollType::Wait { submission_index: None, ... }). The render path therefore waits for GPU work before returning an owned Frame.
-- concat-export/src/lib.rs: the main export loop composites one frame and immediately calls encoder.write_frame(&composed). This serializes compositing/readback and encoding.
-- concat-media/src/encode.rs: Encoder::write_frame() allocates an RGBA video frame, copies every row from the engine Frame, runs the FFmpeg scaler to the encoder's pixel format (NV12 for hardware encoders), then sends/drains the encoder.
-- Android chooses FFmpeg's h264_mediacodec / hevc_mediacodec encoders, but the current FrameSink contract supplies CPU Frame data. Hardware encoding alone does not mean the GPU compositor and encoder are connected without a CPU round-trip.
 
 ## Recommended implementation sequence
 
