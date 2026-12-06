@@ -16,7 +16,7 @@ val rustAbis: List<String> =
     providers.gradleProperty("capcraft.abis").getOrElse("arm64-v8a").split(',').map { it.trim() }.filter { it.isNotEmpty() }
 require(rustAbis.isNotEmpty()) { "capcraft.abis must name at least one Android ABI" }
 require(rustAbis.distinct().size == rustAbis.size) { "capcraft.abis contains duplicate ABI names: $rustAbis" }
-val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86_64")
+val supportedAbis = setOf("arm64-v8a", "x86_64")
 require(rustAbis.all { it in supportedAbis }) {
     "Unsupported capcraft.abis=$rustAbis; supported Android ABIs are $supportedAbis"
 }
@@ -384,7 +384,7 @@ androidComponents {
 // Debug builds remain unaffected; unsigned release builds require the deliberate opt-in above.
 gradle.taskGraph.whenReady {
     val createsReleaseArtifact = allTasks.any { task ->
-        task.project == project && Regex("^(assemble|bundle|package).*Release$").matches(task.name)
+        task.project == project && Regex("^(assemble|bundle|package).*Release.*$").matches(task.name)
     }
     if (createsReleaseArtifact && !unsignedRelease) {
         val keystore = releaseKeystore?.let(::File)
