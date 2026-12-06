@@ -220,7 +220,26 @@ pub fn diagnostic_event(event: String, details: String) {
 #[uniffi::export]
 pub fn trim_memory() {
     if let Ok(context) = context() {
+        let scheduler = concat_host::scheduler();
+        let before = scheduler.pool().cache_memory();
+        let held_before = scheduler.held_ahead();
+        let pending_before = scheduler.pending(concat_media::Priority::Playback);
+        let started = std::time::Instant::now();
         context.monitor.clear();
+        let after = scheduler.pool().cache_memory();
+        log::info!(
+            "DIAGNOSTIC event=memory.trim elapsed_us={} source_before={} treated_before={} budget={} held_before={} pending_before={} source_after={} treated_after={} held_after={} pending_after={}",
+            started.elapsed().as_micros(),
+            before.source_bytes,
+            before.treated_bytes,
+            before.budget_bytes(),
+            held_before,
+            pending_before,
+            after.source_bytes,
+            after.treated_bytes,
+            scheduler.held_ahead(),
+            scheduler.pending(concat_media::Priority::Playback),
+        );
     }
 }
 
