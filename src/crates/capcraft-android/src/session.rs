@@ -1212,8 +1212,20 @@ impl MobileSession {
             Motion::Scrubbing => 0,
         };
         if ahead > 0 {
-            let monitor = context.monitor.clone();
-            std::thread::spawn(move || monitor.prefetch(clips, &settings, spec, ahead));
+            // Prefetch only updates the shared scheduler queue; decoding remains on its
+            // bounded workers. Do not create a new OS thread for every preview frame.
+            let prefetch_started = std::time::Instant::now();
+            context.monitor.prefetch(clips, &settings, spec, ahead);
+            let prefetch_elapsed = prefetch_started.elapsed();
+            if prefetch_elapsed >= std::time::Duration::from_millis(5) {
+                log::warn!(
+                    "DIAGNOSTIC event=preview.prefetch_schedule_slow elapsed_us={} ahead={} time_s={:.6} moving={}",
+                    prefetch_elapsed.as_micros(),
+                    ahead,
+                    spec.time,
+                    spec.moving
+                );
+            }
         }
         Ok(Picture {
             width,
