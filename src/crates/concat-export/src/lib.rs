@@ -2339,19 +2339,6 @@ fn again_in_software(
     Ok(())
 }
 
-/// What an export says when its encoder failed with `error`: the reason,
-/// and on the CPU's encoder, that this was the second try.
-fn failed_encoding(error: &concat_media::Error, options: &EncodeOptions) -> String {
-    if options.software_only {
-        format!(
-            "the hardware encoder stopped taking frames part way through, and the slower \
-             software encoder the export went on with failed too: {error}"
-        )
-    } else {
-        error.to_string()
-    }
-}
-
 /// How many frames apart an export says how far it has got, at most.
 const PROGRESS_FRAMES: i64 = 15;
 
