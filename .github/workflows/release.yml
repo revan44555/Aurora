@@ -217,17 +217,22 @@ jobs:
               # Android's 16 KB check includes both LOAD alignment and GNU_RELRO
               # end alignment. A LOAD p_align of 0x4000 alone is not sufficient.
               mapfile -t segments < <("$readelf" -lW "$so" | awk '
-                $1 == "LOAD"      { print "LOAD", $3, $6, $NF }
-                $1 == "GNU_RELRO" { print "RELRO", $3, $6, "-" }
+                $1 == "LOAD" {
+                  flags = ""
+                  for (i = 7; i < NF; i++) flags = flags $i
+                  print "LOAD", $3, $6, flags, $NF
+                }
+                $1 == "GNU_RELRO" { print "RELRO", $3, $6, "-", "-" }
               ')
               load_count=0
               declare -a load_starts=()
               declare -a load_ends=()
+              declare -a load_flags=()
               relro_found=0
               relro_start=0
               relro_end=0
               for segment in "${segments[@]}"; do
-                read -r kind address mem_size align <<<"$segment"
+                read -r kind address mem_size flags align <<<"$segment"
                 if [[ ! "$address" =~ ^0x[0-9a-fA-F]+$ || ! "$mem_size" =~ ^0x[0-9a-fA-F]+$ ]]; then
                   echo "::error::Unrecognized ELF program header in $so: $segment"
                   exit 1
@@ -238,6 +243,7 @@ jobs:
                   load_count=$((load_count + 1))
                   load_starts+=("$start")
                   load_ends+=("$((start + size))")
+                  load_flags+=("$flags")
                   if [[ ! "$align" =~ ^0x[0-9a-fA-F]+$ ]]; then
                     echo "::error::Unrecognized ELF LOAD alignment '$align' in $so"
                     exit 1
@@ -265,6 +271,17 @@ jobs:
                   for index in "${!load_starts[@]}"; do
                     if [ "${load_starts[$index]}" -le "$relro_start" ] && [ "${load_ends[$index]}" -eq "$relro_end" ]; then
                       relro_ok=1
+                      # A following writable LOAD must start on or after the next
+                      # 16 KB boundary; otherwise RELRO page protection can cover it.
+                      next_page=$(( ((relro_end + 16383) / 16384) * 16384 ))
+                      for later_index in "${!load_starts[@]}"; do
+                        if [[ "${load_flags[$later_index]}" == *W* ]] &&
+                           [ "${load_starts[$later_index]}" -lt "$next_page" ] &&
+                           [ "${load_ends[$later_index]}" -gt "$relro_end" ]; then
+                          relro_ok=0
+                          break
+                        fi
+                      done
                       break
                     fi
                   done
