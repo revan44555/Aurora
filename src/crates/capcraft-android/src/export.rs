@@ -202,8 +202,11 @@ pub fn start_export(
 /// Asks the running export to stop.
 #[uniffi::export]
 pub fn cancel_export() {
+    log::info!("DIAGNOSTIC event=export.cancel_requested");
     if let Ok(context) = context() {
         context.exporter.cancel();
+    } else {
+        log::warn!("DIAGNOSTIC event=export.cancel_ignored reason=engine_not_started");
     }
 }
 
