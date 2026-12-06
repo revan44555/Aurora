@@ -1880,7 +1880,7 @@ fn render_picture(
         for index in 0..total_frames {
             reporter.cancelled()?;
             let frame_started = Instant::now();
-            let decode_started = frame_started;
+            let prepare_started = frame_started;
 
             let time = rate.time_of_frame(index);
             let plan = plan_frame(&timeline, time);
@@ -2013,7 +2013,7 @@ fn render_picture(
                 treatments: Vec::new(),
                 output: output_of(request.color_space),
             };
-            let decode_elapsed = decode_started.elapsed();
+            let prepare_elapsed = prepare_started.elapsed();
             let composite_started = Instant::now();
             // The plan is kept for a second drawing: a frame drawn on a device
             // that died under it is black, and is drawn again on the device
@@ -2062,12 +2062,12 @@ fn render_picture(
             let frame_elapsed = frame_started.elapsed();
             if frame_elapsed >= Duration::from_millis(100) && should_log_slow_export_frame() {
                 log::warn!(
-                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} decode_us={} composite_us={} encode_us={} layer_count={} width={} height={} software_encoder={}",
+                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} prepare_decode_us={} composite_us={} encode_us={} layer_count={} width={} height={} software_encoder={}",
                     index,
                     total_frames,
                     time.as_f64(),
                     frame_elapsed.as_micros(),
-                    decode_elapsed.as_micros(),
+                    prepare_elapsed.as_micros(),
                     composite_elapsed.as_micros(),
                     encode_elapsed.as_micros(),
                     frame_plan.layers.len(),

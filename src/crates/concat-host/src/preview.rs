@@ -47,6 +47,23 @@ fn should_log_slow_preview() -> bool {
     allowed
 }
 
+/// GPU preview compositing has its own throttle so source-decode warnings
+/// cannot hide a slow device submission.
+static LAST_SLOW_PREVIEW_COMPOSITE_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+fn should_log_slow_preview_composite() -> bool {
+    let slot = LAST_SLOW_PREVIEW_COMPOSITE_LOG.get_or_init(|| Mutex::new(None));
+    let mut last = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let allowed = match last.as_ref() {
+        Some(at) => at.elapsed() >= Duration::from_secs(5),
+        None => true,
+    };
+    if allowed {
+        *last = Some(Instant::now());
+    }
+    allowed
+}
+
 /// A frame request: the instant and the size, with the clips coming from
 /// the session that owns them.
 #[derive(Clone, Copy, Debug)]
@@ -264,34 +281,57 @@ impl Monitor {
         sources: &concat_export::PreviewSources,
         spec: FrameSpec,
     ) -> Result<wgpu::Texture, String> {
-        let gpu = self
-            .gpu
-            .as_ref()
-            .ok_or_else(|| "the monitor has no GPU device".to_owned())?;
-        let mut gpu = gpu.lock().map_err(|_| "compositor poisoned".to_owned())?;
-        if sources.needs_cpu() {
-            // A packaged transition, and nothing else in the way, is drawn
-            // whole on the device with no round trip through memory.
-            if let Some(texture) = sources.transition_texture(&mut gpu) {
-                return Ok(texture);
+        let started = Instant::now();
+        let result = (|| {
+            let gpu = self
+                .gpu
+                .as_ref()
+                .ok_or_else(|| "the monitor has no GPU device".to_owned())?;
+            let mut gpu = gpu.lock().map_err(|_| "compositor poisoned".to_owned())?;
+            if sources.needs_cpu() {
+                // A packaged transition, and nothing else in the way, is drawn
+                // whole on the device with no round trip through memory.
+                if let Some(texture) = sources.transition_texture(&mut gpu) {
+                    return Ok(texture);
+                }
+                // A layer that needs FFmpeg for a package with no shader takes
+                // the frame through the CPU; the picture then goes up as one
+                // layer of its own.
+                let frame = sources.composite(&mut *gpu);
+                let mut plan = concat_render::FramePlan::empty(spec.width, spec.height);
+                plan.canvas = spec.canvas;
+                plan.layers.push(concat_render::PlannedLayer::picture(
+                    concat_render::detached_clip(),
+                    Arc::new(frame),
+                ));
+                plan.output = sources.plan().output;
+                return gpu
+                    .render_texture(&plan)
+                    .ok_or_else(|| "the GPU device was lost".to_owned());
             }
-            // A layer that needs FFmpeg for a package with no shader takes
-            // the frame through the CPU; the picture then goes up as one
-            // layer of its own.
-            let frame = sources.composite(&mut *gpu);
-            let mut plan = concat_render::FramePlan::empty(spec.width, spec.height);
-            plan.canvas = spec.canvas;
-            plan.layers.push(concat_render::PlannedLayer::picture(
-                concat_render::detached_clip(),
-                Arc::new(frame),
-            ));
-            plan.output = sources.plan().output;
-            return gpu
-                .render_texture(&plan)
-                .ok_or_else(|| "the GPU device was lost".to_owned());
+            gpu.render_texture(sources.plan())
+                .ok_or_else(|| "the GPU device was lost".to_owned())
+        })();
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_millis(50) && should_log_slow_preview_composite() {
+            log::warn!(
+                "DIAGNOSTIC event=preview.composite_slow elapsed_us={} width={} height={} moving={} needs_cpu={}",
+                elapsed.as_micros(),
+                spec.width,
+                spec.height,
+                spec.moving,
+                sources.needs_cpu()
+            );
         }
-        gpu.render_texture(sources.plan())
-            .ok_or_else(|| "the GPU device was lost".to_owned())
+        if let Err(error) = &result {
+            log::error!(
+                "DIAGNOSTIC event=preview.composite_failed elapsed_us={} width={} height={} error={error}",
+                elapsed.as_micros(),
+                spec.width,
+                spec.height
+            );
+        }
+        result
     }
 
     /// The plan for this clip list at this size and rate: the kept one

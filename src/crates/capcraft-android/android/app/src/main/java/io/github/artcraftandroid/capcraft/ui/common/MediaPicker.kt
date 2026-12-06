@@ -116,6 +116,8 @@ object MediaPick {
 /** A video or picture on the phone. */
 private class Item(val uri: Uri, val video: Boolean, val durationMs: Long, val bucketId: Long, val bucket: String)
 
+private data class MediaLoad(val items: List<Item>, val failed: Boolean = false)
+
 /** An album: its id (null for all of them), name, how many it holds, and its newest item. */
 private class Album(val id: Long?, val name: String, val count: Int, val cover: Item)
 
@@ -167,13 +169,14 @@ private fun loadMedia(context: Context): List<Item> {
         MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
         MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
     )
-    context.contentResolver.query(
+    val cursor = context.contentResolver.query(
         MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
         projection,
         selection,
         args,
         "${MediaStore.MediaColumns.DATE_ADDED} DESC",
-    )?.use { c ->
+    ) ?: throw IllegalStateException("MediaStore returned no cursor")
+    cursor.use { c ->
         val id = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
         val type = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
         val duration = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
@@ -264,16 +267,17 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
         partial = limited(context)
         reads++
     }
-    val all by produceState<List<Item>?>(null, reads) {
+    val loaded by produceState<MediaLoad?>(null, reads) {
         value = withContext(Dispatchers.IO) {
-            runCatching { loadMedia(context) }
-                .onFailure {
+            runCatching { MediaLoad(loadMedia(context)) }
+                .getOrElse {
                     diagnosticEvent("media_picker.query_failed", "error=${it.javaClass.simpleName}")
-                    Log.e("CapCraftMediaPicker", "event=media_picker.query_failed error=${it.javaClass.simpleName}", it)
+                    Log.e("CapCraftMediaPicker", "event=media_picker.query_failed error=${it.javaClass.simpleName}")
+                    MediaLoad(emptyList(), failed = true)
                 }
-                .getOrDefault(emptyList())
         }
     }
+    val all = loaded?.items
     val chosen = remember { mutableStateListOf<Item>() }
     // what the open project holds already, marked on its tiles
     val imported = remember { MediaPick.project?.let { io.github.artcraftandroid.capcraft.engine.Media.imported(it) }.orEmpty() }
@@ -347,6 +351,21 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
                 all == null -> CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 2.dp)
+                loaded?.failed == true -> Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Couldn't load media. Check access and try again.",
+                        style = Type.Small.copy(color = Palette.TextSecondary),
+                    )
+                    Text(
+                        "Retry",
+                        style = Type.Small.copy(color = Palette.Accent, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.clickable { reads++ }.padding(8.dp),
+                    )
+                }
                 shown.isEmpty() -> Text(
                     if (videos) "No videos" else "No photos",
                     style = Type.Small.copy(color = Palette.TextSecondary),

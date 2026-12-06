@@ -18,16 +18,19 @@ object Media {
     fun importUri(context: Context, projectPath: String, uri: Uri): File {
         val started = SystemClock.elapsedRealtimeNanos()
         val resolver = context.contentResolver
-        val dir = File(mediaFolder(projectPath))
-        val name = safeName(displayName(resolver, uri))
-        val out = uniqueFile(dir, name)
-        val mime = resolver.getType(uri) ?: "unknown"
-        val extension = out.extension.ifBlank { "unknown" }
-        diagnosticEvent("media_import.start", "mime=$mime extension=$extension")
-        Log.i(TAG, "event=media_import.start mime=$mime extension=$extension")
+        var out: File? = null
+        diagnosticEvent("media_import.start", "source=content_resolver")
+        Log.i(TAG, "event=media_import.start source=content_resolver")
         try {
+            val dir = File(mediaFolder(projectPath))
+            val name = safeName(displayName(resolver, uri))
+            val destination = uniqueFile(dir, name)
+            out = destination
+            val mime = resolver.getType(uri) ?: "unknown"
+            val extension = destination.extension.ifBlank { "unknown" }
+            diagnosticEvent("media_import.metadata", "mime=$mime extension=$extension")
             val copiedBytes = resolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(out).use { output -> input.copyTo(output, 1 shl 16) }
+                FileOutputStream(destination).use { output -> input.copyTo(output, 1 shl 16) }
             } ?: throw IllegalStateException("Could not read the file.")
             // kept so the picker can mark what is in this project already
             runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
@@ -36,12 +39,12 @@ object Media {
             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
             diagnosticEvent("media_import.completed", "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput")
             Log.i(TAG, "event=media_import.completed bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput")
-            return out
+            return destination
         } catch (error: Exception) {
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             diagnosticEvent("media_import.failed", "elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
-            Log.e(TAG, "event=media_import.failed elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}", error)
-            out.delete()
+            Log.e(TAG, "event=media_import.failed elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
+            out?.delete()
             throw error
         }
     }
