@@ -19,7 +19,7 @@
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use concat_export::ExportClip;
 use concat_project::DocumentSettings;
@@ -28,6 +28,24 @@ use concat_project::model::ColorSpace;
 /// How far ahead of the playhead playback opens the file a cut leads to;
 /// see [`Monitor::prefetch`].
 const NEXT_CUT: f64 = 1.0;
+
+/// Slow preview diagnostics share one five-second throttle: a device that
+/// cannot sustain the frame budget must not be made slower by logging every
+/// late frame to disk.
+static LAST_SLOW_PREVIEW_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+fn should_log_slow_preview() -> bool {
+    let slot = LAST_SLOW_PREVIEW_LOG.get_or_init(|| Mutex::new(None));
+    let mut last = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let allowed = match last.as_ref() {
+        Some(at) => at.elapsed() >= Duration::from_secs(5),
+        None => true,
+    };
+    if allowed {
+        *last = Some(Instant::now());
+    }
+    allowed
+}
 
 /// A frame request: the instant and the size, with the clips coming from
 /// the session that owns them.
@@ -210,7 +228,7 @@ impl Monitor {
         let plan = self.plan_for(clips, settings, spec);
         let result = concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading());
         let elapsed = started.elapsed();
-        if elapsed >= Duration::from_millis(50) {
+        if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
             log::warn!(
                 "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_s={:.6} moving={}",
                 elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving
