@@ -8,10 +8,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
-import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.LruCache
-import android.util.Log
 import android.util.Log
 import android.util.Size
 import androidx.activity.compose.BackHandler
@@ -192,8 +190,6 @@ private fun loadMedia(context: Context): List<Item> {
             )
         }
     }
-    val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
-    Log.i("CapCraftMediaPicker", "event=media_picker.query_completed item_count=${out.size} elapsed_ms=$elapsedMs")
     val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
     Log.i("CapCraftMediaPicker", "event=media_picker.query_completed item_count=${out.size} elapsed_ms=$elapsedMs")
     return out
