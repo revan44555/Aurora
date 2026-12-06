@@ -206,9 +206,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    val media = uris.take(9).map { uri -> s.import(Media.importUri(getApplication(), path, uri).absolutePath) }
+            val result = runCatching {
+                val files = withContext(Threads.mediaIo) {
+                    uris.take(9).map { uri -> Media.importUri(getApplication(), path, uri) }
+                }
+                withContext(Threads.commands) {
+                    val media = files.map { file -> s.import(file.absolutePath) }
                     var view = s.addToMain(listOf(media.first().id), 0L)
                     val ids = mutableListOf(view.rows.first { it.kind == RowKind.MAIN }.clips.first().id)
                     // square once the first is in: an empty project takes its first clip's shape
@@ -249,9 +252,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Making your video"
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    val ids = uris.take(20).map { uri -> s.import(Media.importUri(getApplication(), path, uri).absolutePath).id }
+            val result = runCatching {
+                val files = withContext(Threads.mediaIo) {
+                    uris.take(20).map { uri -> Media.importUri(getApplication(), path, uri) }
+                }
+                withContext(Threads.commands) {
+                    val ids = files.map { file -> s.import(file.absolutePath).id }
                     var view = s.addToMain(ids, 0L)
                     val order = view.rows.first { it.kind == RowKind.MAIN }.clips.map { it.id }
                     order.forEachIndexed { i, id ->
@@ -414,9 +420,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun importFont(uri: Uri, then: (String) -> Unit) {
         val s = session ?: return
         viewModelScope.launch {
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    val file = Media.importUri(getApplication(), path, uri)
+            val result = runCatching {
+                val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
+                withContext(Threads.commands) {
                     s.addFont(file.absolutePath).first().family to s.view()
                 }
             }
@@ -441,12 +447,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    val ids = uris.map { uri ->
-                        val file = Media.importUri(getApplication(), path, uri)
-                        s.import(file.absolutePath).id
-                    }
+            val result = runCatching {
+                val files = withContext(Threads.mediaIo) {
+                    uris.map { uri -> Media.importUri(getApplication(), path, uri) }
+                }
+                withContext(Threads.commands) {
+                    val ids = files.map { file -> s.import(file.absolutePath).id }
                     val at = if (atEnd) (timeline?.durationUs ?: 0L) else playhead
                     s.addToMain(ids, at)
                 }
@@ -495,9 +501,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    val file = Media.importUri(getApplication(), path, uri)
+            val result = runCatching {
+                val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
+                withContext(Threads.commands) {
                     if (asAudio) s.addAudio(s.importSound(file.absolutePath).id, playhead)
                     else s.addOverlay(s.import(file.absolutePath).id, playhead)
                 }
@@ -761,11 +767,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    val file = Media.importUri(getApplication(), path, uri)
-                    s.replaceMedia(clip.id, file.absolutePath)
-                }
+            val result = runCatching {
+                val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
+                withContext(Threads.commands) { s.replaceMedia(clip.id, file.absolutePath) }
             }
             busy = null
             result.onSuccess { timeline = it; scheduleSave() }.onFailure { fail(it) }
@@ -796,9 +800,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun setBackgroundImage(uri: Uri, clipId: String?) {
         val s = session ?: return
         viewModelScope.launch {
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    val file = Media.importUri(getApplication(), path, uri)
+            val result = runCatching {
+                val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
+                withContext(Threads.commands) {
                     val json = JSONObject().put("kind", "image").put("path", file.absolutePath).toString()
                     if (clipId != null) s.setClipBackground(clipId, json) else s.setBackground(json)
                 }
@@ -834,7 +838,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** A picture of the user's own, copied into the project and placed as a sticker. */
     fun addStickerFrom(uri: Uri) {
         viewModelScope.launch {
-            val file = withContext(Threads.commands) { runCatching { Media.importUri(getApplication(), path, uri) }.getOrNull() }
+            val file = withContext(Threads.mediaIo) { runCatching { Media.importUri(getApplication(), path, uri) }.getOrNull() }
             if (file == null) message = "Could not add that picture" else addSticker(file)
         }
     }

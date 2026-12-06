@@ -12,6 +12,9 @@ object Threads {
     /** Edits run one at a time, in the order the UI issued them. */
     val commands: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
+    /** Blocking ContentResolver and project-file copies, kept off the serialized engine queue. */
+    val mediaIo: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     /** The preview: one picture at a time, the newest wins. */
     val preview: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
