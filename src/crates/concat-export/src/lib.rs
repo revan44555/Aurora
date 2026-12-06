@@ -2071,6 +2071,7 @@ fn render_picture(
         // output frame keeps each of them in step with the plan's source times
         // without any seeking - including retimed clips.
         let mut decoders: HashMap<ClipId, Decoder> = HashMap::new();
+        let mut in_flight: VecDeque<(i64, FramePlan)> = VecDeque::new();
 
         for index in 0..total_frames {
             reporter.cancelled()?;
@@ -2210,42 +2211,96 @@ fn render_picture(
             };
             let prepare_elapsed = prepare_started.elapsed();
             let composite_started = Instant::now();
-            // The plan is kept for a second drawing: a frame drawn on a device
-            // that died under it is black, and is drawn again on the device
-            // that takes over. Both drawings borrow it - the layers' pictures
-            // were never copied, and now their passes are not either.
-            let mut composed = composite_treated(
-                &mut EffectClock {
+            let mut completed = Vec::new();
+            let has_transition = transitions.iter().any(|span| span.covers(time));
+
+            // A transition needs two finished pictures and therefore stays on
+            // the synchronous path. Drain older GPU work first to preserve PTS.
+            if has_transition {
+                while !in_flight.is_empty() {
+                    completed.extend(collect_gpu_frames(
+                        &mut compositor,
+                        effect_offset,
+                        &mut in_flight,
+                        &mut losses,
+                        hdr,
+                        &treatments,
+                        &transitions,
+                    )?);
+                }
+                completed.push((
+                    index,
+                    render_with_recovery(
+                        &mut compositor,
+                        effect_offset,
+                        &frame_plan,
+                        &mut losses,
+                        hdr,
+                        &treatments,
+                        &transitions,
+                    )?,
+                ));
+            } else {
+                if in_flight.len() >= EXPORT_GPU_IN_FLIGHT {
+                    completed.extend(collect_gpu_frames(
+                        &mut compositor,
+                        effect_offset,
+                        &mut in_flight,
+                        &mut losses,
+                        hdr,
+                        &treatments,
+                        &transitions,
+                    )?);
+                }
+
+                let prepared = treated_plan(&frame_plan, &treatments);
+                let submitted = EffectClock {
                     inner: &mut compositor,
                     offset: effect_offset,
-                },
-                &frame_plan,
-                &treatments,
-                &transitions,
-            );
-            while compositor.lost() {
-                losses += 1;
-                let adapter = compositor.adapter_info();
-                log::error!(
-                    "export: the GPU device on {} was lost drawing frame {index} of {total_frames} \
-                 ({:.3}s into the cut); the frame is drawn again on the next device",
-                    adapter.name,
-                    time.as_f64(),
-                );
-                compositor = recovered(losses, hdr)?;
-                composed = composite_treated(
-                    &mut EffectClock {
-                        inner: &mut compositor,
-                        offset: effect_offset,
-                    },
-                    &frame_plan,
-                    &treatments,
-                    &transitions,
-                );
+                }
+                .submit(&prepared);
+                if submitted {
+                    in_flight.push_back((index, prepared));
+                } else {
+                    // Unsupported or unavailable async path: retire pending
+                    // work before falling back to the established sync path.
+                    while !in_flight.is_empty() {
+                        completed.extend(collect_gpu_frames(
+                            &mut compositor,
+                            effect_offset,
+                            &mut in_flight,
+                            &mut losses,
+                            hdr,
+                            &treatments,
+                            &transitions,
+                        )?);
+                    }
+                    completed.push((
+                        index,
+                        render_with_recovery(
+                            &mut compositor,
+                            effect_offset,
+                            &frame_plan,
+                            &mut losses,
+                            hdr,
+                            &treatments,
+                            &transitions,
+                        )?,
+                    ));
+                }
             }
             let composite_elapsed = composite_started.elapsed();
+
             let encode_started = Instant::now();
-            if let Err(error) = encoder.write_frame(index, composed) {
+            let mut encode_failure = None;
+            for (completed_index, completed_frame) in completed {
+                if let Err(error) = encoder.write_frame(completed_index, completed_frame) {
+                    encode_failure = Some(error);
+                    break;
+                }
+            }
+            let encode_queue_wait = encode_started.elapsed();
+            if let Some(error) = encode_failure {
                 // The worker has stopped and released its codec before the
                 // export is restarted on the software encoder.
                 drop(encoder);
@@ -2259,11 +2314,11 @@ fn render_picture(
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
             }
-            let encode_queue_wait = encode_started.elapsed();
+
             let frame_elapsed = frame_started.elapsed();
             if frame_elapsed >= Duration::from_millis(100) && should_log_slow_export_frame() {
                 log::warn!(
-                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} prepare_decode_us={} composite_us={} encoder_queue_wait_us={} encoder_busy_us_total={} layer_count={} width={} height={} software_encoder={}",
+                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} prepare_decode_us={} gpu_submit_us={} encoder_queue_wait_us={} encoder_busy_us_total={} gpu_in_flight={} layer_count={} width={} height={} software_encoder={}",
                     index,
                     total_frames,
                     time.as_f64(),
@@ -2272,6 +2327,7 @@ fn render_picture(
                     composite_elapsed.as_micros(),
                     encode_queue_wait.as_micros(),
                     encoder.busy_micros(),
+                    in_flight.len(),
                     frame_plan.layers.len(),
                     request.width,
                     request.height,
@@ -2288,6 +2344,43 @@ fn render_picture(
                 reporter.emit(index, total_frames, stage);
                 said = std::time::Instant::now();
             }
+        }
+
+        // The final two frames may still be in flight after decoding ends.
+        // Drain them in order before asking the encoder to write its trailer.
+        reporter.cancelled()?;
+        let mut encode_failure = None;
+        while !in_flight.is_empty() {
+            let completed = collect_gpu_frames(
+                &mut compositor,
+                effect_offset,
+                &mut in_flight,
+                &mut losses,
+                hdr,
+                &treatments,
+                &transitions,
+            )?;
+            for (completed_index, completed_frame) in completed {
+                if let Err(error) = encoder.write_frame(completed_index, completed_frame) {
+                    encode_failure = Some(error);
+                    break;
+                }
+            }
+            if encode_failure.is_some() {
+                break;
+            }
+        }
+        if let Some(error) = encode_failure {
+            drop(encoder);
+            again_in_software(
+                &error.message,
+                error.stalled_on_hardware,
+                &mut options,
+                error.frame,
+                total_frames,
+            )?;
+            reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
+            continue 'pass;
         }
 
         match encoder.finish(total_frames) {
