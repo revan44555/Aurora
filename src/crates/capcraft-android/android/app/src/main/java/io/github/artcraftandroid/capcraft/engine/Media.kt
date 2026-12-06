@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
+import android.os.SystemClock
+import android.util.Log
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.github.artcraftandroid.capcraft.core.mediaFolder
