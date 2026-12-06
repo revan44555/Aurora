@@ -3,8 +3,8 @@
 # tag, with an empty "What's Changed" section. Fill that in on GitHub and publish the draft: it
 # becomes the latest release (betas too: while the app is in beta, every release is one).
 #
-# A manual run (Actions › Release › Run workflow) is a dry run: it builds the APK at the version in
-# gradle.properties and keeps it as the run's artifact, and releases nothing.
+# A manual run on main builds with the production release key but publishes no release; its APK
+# remains a workflow artifact. Manual runs on other branches use a disposable test-only key.
 #
 # The engine needs two native libraries a phone build cannot fetch from crates.io: FFmpeg, built
 # from source by src/scripts/ffmpeg-mobile.sh (cached, keyed by the script and the NDK), and the
