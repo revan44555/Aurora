@@ -96,3 +96,78 @@ From `src/crates/capcraft-android/android/`:
 Run on a physical device (not an emulator) with adequate battery and a stable thermal state. The target app's release build invokes the Rust/NDK build, so prepare the same mobile build environment documented by `src/scripts/mobile-env.sh`. Macrobenchmark output includes startup timing distributions and Perfetto traces. The current tests deliberately use only Android's launch-start measurement; they do not claim to measure the asynchronous Rust engine becoming ready. Do not compare results across different devices, OS builds, power modes, or media/project states.
 
 The release-only manifest at `app/src/release/AndroidManifest.xml` declares `<profileable android:shell="true" />`, permitting shell profiling for the benchmark target while keeping the release app `debuggable=false`. The debug manifest remains unchanged. This is required for representative Macrobenchmark traces and does not turn on app debugging. Baseline Profile generation remains disabled to preserve the repository's explicit reproducible-build policy.
+
+## Follow-up hardening and acceptance criteria
+
+This section records the source-level fixes made after the initial audit and the remaining work that requires a device or media fixture. It deliberately separates build-safety fixes from performance hypotheses.
+
+### Build and packaging hardening (implemented)
+
+- Android ABI input is now validated: empty, duplicate, and unsupported ABI lists fail during configuration instead of producing a partial APK.
+- sherpa-onnx runtime libraries are resolved per requested ABI. A build fails with an actionable error when an ABI's runtime directory or its shared libraries are missing; it no longer silently packages only arm64 while claiming another ABI.
+- SHERPA_ONNX_LIB_DIR remains compatible with the mobile script's single-ABI output (the ABI directory). A multi-ABI build can point it at the jniLibs root containing arm64-v8a/, x86_64/, etc.
+- src/scripts/sherpa-mobile.sh keeps its disk-saving single-ABI behavior by default. Set SHERPA_KEEP_ALL_ABIS=1 when preparing more than one Android ABI, then build with -Pcapcraft.abis=arm64-v8a,x86_64 and point SHERPA_ONNX_LIB_DIR at the shared jniLibs root. Generate each ABI's native runtime with the matching Android target.
+- Release artifacts no longer fall back to the debug signing key. A release artifact requires a real keystore plus all four CAPCRAFT_* signing environment values, or an explicit -Pcapcraft.unsigned=true. This prevents accidental debug-signed release APKs and preserves deliberate unsigned distribution workflows.
+- For a local unsigned Macrobenchmark build, use:
+  ./gradlew -Pcapcraft.unsigned=true :macrobenchmark:connectedCheck
+  A release pipeline should provide the release keystore and credentials instead; do not store those secrets in the repository.
+
+### Memory policy: next implementation, not yet changed
+
+The current Rust frame-cache budget is based on physical RAM (RAM / 16, clamped to 256 MiB–1 GiB). Android physical RAM is not the same as the memory budget available to this app process. On a low-memory phone, a 256 MiB minimum for decoded frames can compete with decoder buffers, Compose/Java heap, native allocations, GPU textures, export buffers, and the operating system.
+
+The safe next design is a coordinated process working-set budget, not an arbitrary smaller cache:
+1. Read Android ActivityManager.MemoryClass / largeMemoryClass and current process PSS alongside physical RAM.
+2. Reserve measured headroom for Java/Kotlin, decoder working buffers, GPU resources, and export. Count only reclaimable preview caches against the remaining budget.
+3. Give source-frame and treated-frame caches explicit sub-budgets; expose current bytes, budget, high-water mark, hit/miss, and eviction counters.
+4. On TRIM_MEMORY_RUNNING_LOW and stronger pressure, trim reclaimable preview caches first; do not interrupt export or discard project state.
+5. Validate with repeated editor open/close, 4K media, large stills, concurrent export, and injected trim callbacks on low-memory physical devices.
+6. Keep the current budget until measurements establish a safe replacement. A smaller cache can cause decoder reopen/seek churn and worsen tail latency.
+
+Acceptance: no OOM or process kill in the test matrix; no project/media loss; cache stays within its declared budget; p95/p99 preview latency and export time do not regress beyond an agreed tolerance.
+
+### Startup, editor and native-engine observability
+
+The existing Macrobenchmark's startActivityAndWait() measures the first rendered Activity frame. It does not prove that asynchronous Rust initialization or NativeContext.start() has completed. Android's startup metric distinguishes initial display from full display; the app must signal full display only when the user-visible editor state is genuinely ready.
+
+Add stable, test-only synchronization points for:
+- application first frame;
+- Rust library loaded and engine initialization completed;
+- project metadata and timeline model ready;
+- first correct preview frame rendered;
+- first scrub request completed;
+- export started and completed.
+
+Use trace sections/counters rather than high-frequency release logging. Add journeys for cold/warm startup, project open, rapid forward/backward scrubbing, playback, long timelines, many overlays, waveform/filmstrip generation, and export. Persist device model, Android build, ABI, media codec/properties, project complexity, resolution/FPS, cache state, compilation mode, and thermal state with each run.
+
+Report median plus p90/p95/p99 and sample count. For frame delivery, track requested-vs-presented frame age, stale-frame drops, decode time, composition time, queue wait, cache hit/miss/eviction, and UI frame overrun. Keep UI recomposition/layout separate from Rust decode/composition so an optimization targets the actual bottleneck.
+
+### Thermal policy: measurement gate
+
+Thermal status is currently observational, which is the correct default. Do not reduce the user's export resolution, frame rate, or quality automatically. First correlate thermal transitions with sustained export duration, preview frame time, CPU/GPU load, battery drain, and background queue delay on representative devices. Only then consider pausing/reducing nonessential proxy, artwork, or thumbnail work. Playback and explicit user actions retain priority. Restore background scheduling after recovery and test cancellation/background transitions.
+
+### Preview pixel format, HDR and zero-copy
+
+- The current Android Bitmap bridge reuses a same-sized mutable bitmap, which avoids repeated bitmap allocation, but still copies RGBA bytes into Android-managed pixel memory.
+- The Rust Picture.of path reduces 16-bit channel samples to 8-bit RGBA. This is not an end-to-end 10-bit/HDR preview path.
+- Keep SDR rendering as a verified fallback. Before advertising HDR/10-bit, test decoder pixel formats, transfer functions, primaries, range, tone mapping, Android surface/texture formats, display capability, export metadata, and representative HDR test clips.
+- Treat AHardwareBuffer/GPU interop as a separate prototype. Validate stride, format, plane layout, color space, fence ownership, lifetime, device/driver support, and fallback behavior. Do not remove the current Bitmap path until correctness and end-to-end performance improve on multiple devices.
+
+### CI and regression gates
+
+- Run Rust unit tests, formatting, clippy, Android debug/release compilation, and ABI packaging checks in CI.
+- Ensure media-dependent tests do not silently skip in the primary media test job: provision CAPCRAFT_TESTMEDIA, report skipped tests, and keep a separate no-media job if useful.
+- Run Macrobenchmark on physical devices for performance claims; emulator results are functional diagnostics only.
+- Store Macrobenchmark JSON and Perfetto traces as CI artifacts. Compare against the same device/OS/media baseline and flag statistically meaningful regressions rather than single noisy runs.
+- Add a release artifact inspection step that verifies expected libcapcraft_android.so and sherpa runtime libraries exist under every packaged ABI, and verifies release signing identity or the explicit unsigned mode.
+
+### Change discipline
+
+Do not combine cache-policy changes, renderer changes, and scheduler changes in one patch. Keep each optimization independently revertible. Preserve the application ID, UniFFI contracts, project serialization, timeline semantics, undo/redo, export output, and existing playback/scrub priority. A change is accepted only after functional correctness, memory stability, and before/after measurements on the same physical device and test media.
+
+
+### Review follow-up corrections
+
+- The Android app currently prepares sherpa-onnx only for arm64-v8a and x86_64. The Gradle ABI allowlist therefore excludes armeabi-v7a rather than advertising an ABI for which the preparation script has no target.
+- The release-artifact task-graph guard also matches Android's package task suffixes (for example, packageReleaseBundle), not only task names ending exactly in Release.
+- When preparing multiple ABIs, the upstream archive is extracted on each script invocation. Optional sherpa JNI/C++ wrapper libraries are therefore removed from every extracted ABI directory on every invocation, not only the ABI selected by that invocation.

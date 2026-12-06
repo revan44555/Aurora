@@ -14,6 +14,12 @@ val crateDir: File = rootDir.parentFile
 val cargoWorkspaceDir: File = crateDir.parentFile.parentFile
 val rustAbis: List<String> =
     providers.gradleProperty("capcraft.abis").getOrElse("arm64-v8a").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+require(rustAbis.isNotEmpty()) { "capcraft.abis must name at least one Android ABI" }
+require(rustAbis.distinct().size == rustAbis.size) { "capcraft.abis contains duplicate ABI names: $rustAbis" }
+val supportedAbis = setOf("arm64-v8a", "x86_64")
+require(rustAbis.all { it in supportedAbis }) {
+    "Unsupported capcraft.abis=$rustAbis; supported Android ABIs are $supportedAbis"
+}
 val minApi = 29
 
 // The app's version: gradle.properties' capcraft.version. The version code follows from it
@@ -44,9 +50,9 @@ val appVersionCode: Int = run {
     base * 10 + abi
 }
 
-// The release key, when the build is given one (the release workflow passes it from the
-// repository's secrets). Without one a release build is signed with the debug key; with
-// -Pcapcraft.unsigned=true (F-Droid's build) it is not signed at all.
+// Release artifacts must never silently inherit the debug signing identity. Supply the
+// repository's release keystore and credentials, or explicitly request an unsigned artifact
+// (for example, an F-Droid or local Macrobenchmark build) with -Pcapcraft.unsigned=true.
 val releaseKeystore: String? = providers.environmentVariable("CAPCRAFT_KEYSTORE").orNull
 val unsignedRelease: Boolean = providers.gradleProperty("capcraft.unsigned").orNull == "true"
 
@@ -57,10 +63,10 @@ val cargoExecutable: String = run {
     providers.environmentVariable("CARGO").orNull ?: if (rustup.isFile) rustup.absolutePath else exe
 }
 
-/** Where sherpa-onnx's runtime libraries for arm64 are (src/scripts/sherpa-mobile.sh). */
+/** A sherpa ABI directory, or a jniLibs root containing one directory per ABI. */
 val sherpaLibDir: String =
     providers.environmentVariable("SHERPA_ONNX_LIB_DIR").orNull
-        ?: File(cargoWorkspaceDir, "vendor/sherpa-onnx/jniLibs/arm64-v8a").absolutePath
+        ?: File(cargoWorkspaceDir, "vendor/sherpa-onnx/jniLibs").absolutePath
 
 /** Builds `libcapcraft_android.so` (release profile) for each ABI with cargo-ndk. */
 abstract class CargoNdkBuild : DefaultTask() {
@@ -96,11 +102,26 @@ abstract class CargoNdkBuild : DefaultTask() {
         // and the runtime libraries sherpa-onnx needs (its C API, ONNX Runtime, libc++).
         val keep = setOf("libcapcraft_android.so")
         File(out).walk().filter { it.isFile && it.name !in keep }.forEach { it.delete() }
+        // sherpa-mobile.sh exports SHERPA_ONNX_LIB_DIR as the selected ABI directory.
+        // For a multi-ABI build, accept a jniLibs root with one directory per ABI instead.
+        // Never silently produce an APK whose native engine cannot load sherpa at runtime.
         val runtime = File(runtimeLibs.get())
-        if (runtime.isDirectory && "arm64-v8a" in abis.get()) {
-            runtime.listFiles { f -> f.extension == "so" }.orEmpty().forEach { lib ->
-                lib.copyTo(File(out, "arm64-v8a/${lib.name}"), overwrite = true)
+        for (abi in abis.get()) {
+            val abiRuntime = when {
+                File(runtime, abi).isDirectory -> File(runtime, abi)
+                runtime.name == abi && abis.get().size == 1 -> runtime
+                else -> throw GradleException(
+                    "Missing sherpa-onnx runtime directory for ABI $abi under ${runtime.absolutePath}. " +
+                        "Run src/scripts/sherpa-mobile.sh for this ABI and set SHERPA_ONNX_LIB_DIR " +
+                        "to its ABI directory (single-ABI build) or the jniLibs root (multi-ABI build).",
+                )
             }
+            val libraries = abiRuntime.listFiles { file -> file.isFile && file.extension == "so" }.orEmpty()
+            if (libraries.isEmpty()) {
+                throw GradleException("No sherpa-onnx .so runtime libraries found for ABI $abi in ${abiRuntime.absolutePath}")
+            }
+            val destination = File(out, abi).apply { mkdirs() }
+            libraries.forEach { library -> library.copyTo(File(destination, library.name), overwrite = true) }
         }
     }
 }
@@ -280,7 +301,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release")
             // reproducible builds: no record of the checkout in the APK
             vcsInfo { include = false }
         }
@@ -355,6 +376,30 @@ androidComponents {
         variant.sources.java?.addGeneratedSourceDirectory(materialIcons, MaterialIconsTask::outputDir)
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoBuild, CargoNdkBuild::outputDir)
         variant.sources.java?.addGeneratedSourceDirectory(bindgen, UniffiBindgen::outputDir)
+    }
+}
+
+
+// Fail closed when a release artifact is requested without an explicit release identity.
+// Debug builds remain unaffected; unsigned release builds require the deliberate opt-in above.
+gradle.taskGraph.whenReady {
+    val createsReleaseArtifact = allTasks.any { task ->
+        task.project == project && Regex("^(assemble|bundle|package).*Release.*$").matches(task.name)
+    }
+    if (createsReleaseArtifact && !unsignedRelease) {
+        val keystore = releaseKeystore?.let(::File)
+        val missing = buildList {
+            if (keystore == null || !keystore.isFile) add("CAPCRAFT_KEYSTORE (existing keystore file)")
+            if (providers.environmentVariable("CAPCRAFT_KEYSTORE_PASSWORD").orNull.isNullOrBlank()) add("CAPCRAFT_KEYSTORE_PASSWORD")
+            if (providers.environmentVariable("CAPCRAFT_KEY_ALIAS").orNull.isNullOrBlank()) add("CAPCRAFT_KEY_ALIAS")
+            if (providers.environmentVariable("CAPCRAFT_KEY_PASSWORD").orNull.isNullOrBlank()) add("CAPCRAFT_KEY_PASSWORD")
+        }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Refusing to create a release artifact signed with the debug key. " +
+                    "Configure ${missing.joinToString()} or explicitly pass -Pcapcraft.unsigned=true.",
+            )
+        }
     }
 }
 
