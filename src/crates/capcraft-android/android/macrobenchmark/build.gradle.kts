@@ -19,7 +19,11 @@ android {
     // AGP's TestBuildType container may not pre-register release. Create it explicitly
     // before variant selection; this avoids the named() lookup performed by release {}.
     buildTypes {
-        maybeCreate("release")
+        maybeCreate("release").apply {
+            // The tested app is minified; the benchmark APK must also enable R8
+            // so AGP's checkTestedAppObfuscationRelease accepts this pairing.
+            isMinifyEnabled = true
+        }
     }
 }
 
