@@ -16,10 +16,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // AGP 9's public TestExtension no longer exposes targetVariant. Declare and select
-    // the release test build type instead of relying on the removed/deprecated property.
+    // AGP's TestBuildType container may not pre-register release. Create it explicitly
+    // before variant selection; this avoids the named() lookup performed by release {}.
     buildTypes {
-        release {}
+        maybeCreate("release")
     }
 }
 
