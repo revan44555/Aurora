@@ -6,7 +6,7 @@
     <!-- voice-overs -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- the media picker's grid of the phone's videos and photos, and files other apps open with
-         CapCraft by path; refused, the system's picker is used instead -->
+         Aurora by path; refused, the system's picker is used instead -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -19,14 +19,14 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:name=".CapCraftApplication"
+        android:name=".AuroraApplication"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.CapCraft">
+        android:theme="@style/Theme.Aurora">
 
         <activity
             android:name=".MainActivity"
@@ -39,7 +39,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- videos and photos shared to CapCraft start a new project -->
+            <!-- videos and photos shared to Aurora start a new project -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
