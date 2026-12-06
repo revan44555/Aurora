@@ -84,7 +84,7 @@ Build a repeatable baseline before changing decode, rendering, or cache policies
 
 ### Macrobenchmark module usage
 
-The benchmark module is isolated from the production app's source set and dependencies. It targets the app's existing optimized `release` variant; no extra app build type, Baseline Profile plugin, or Baseline Profile packaging has been enabled.
+The benchmark module is isolated from the production app's source set and dependencies. It targets the app's existing optimized `release` variant. The app includes AndroidX ProfileInstaller 1.4.1 so Macrobenchmark can manage profiling state and shader-cache operations; this does not add a Baseline Profile or enable profile packaging. No extra app build type or Baseline Profile plugin has been enabled.
 
 From `src/crates/capcraft-android/android/`:
 
