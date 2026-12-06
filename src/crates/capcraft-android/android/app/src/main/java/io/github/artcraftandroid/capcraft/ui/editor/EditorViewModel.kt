@@ -960,7 +960,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     /** Keeps coroutine cancellation from being mistaken for an ordinary operation failure. */
-    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+    private suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> =
         try {
             Result.success(block())
         } catch (cancelled: CancellationException) {
