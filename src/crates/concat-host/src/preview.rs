@@ -576,7 +576,7 @@ impl Monitor {
         if let Some(gpu) = self.gpu.as_ref() {
             gpu.lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .shrink_pool(0.0);
+                .trim_memory();
         }
         *self
             .plan

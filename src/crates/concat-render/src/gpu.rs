@@ -2300,6 +2300,26 @@ impl WgpuCompositor {
         }
     }
 
+    /// Releases size-dependent GPU resources while keeping compiled pipelines and the device.
+    /// The next frame recreates targets, staging textures and layer pools on demand.
+    pub fn trim_memory(&mut self) {
+        self.pool.clear();
+        self.pool_bytes = 0;
+        self.pool_textures = 0;
+        self.used.clear();
+        self.idle.clear();
+        self.staging.clear();
+        self.deep_staging.clear();
+        self.luts.clear();
+        self.luts_drawn.clear();
+        self.reveals.clear();
+        self.reveals_drawn.clear();
+        self.deep_target = None;
+        self.target = None;
+        self.presentable = None;
+        self.stages = None;
+    }
+
     /// The most the layer pool holds, in bytes; see [`pool_budget_for`].
     pub fn pool_budget(&self) -> u64 {
         self.pool_budget
