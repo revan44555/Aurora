@@ -1,25 +1,37 @@
 plugins {
-    // AGP is already loaded by the root application plugin; avoid requesting a second,
-    // versioned copy whose classpath version Gradle cannot identify.
-    id(libs.plugins.android.test.get().pluginId)
+    // The root build declares the AGP test plugin version; apply it statically here so
+    // Kotlin DSL generates the Android Test extension and dependency accessors.
+    id("com.android.test")
 }
 
 android {
     namespace = "io.github.artcraftandroid.capcraft.macrobenchmark"
     compileSdk = 37
 
-    // Benchmark the actual optimized release variant; the test APK is separate from Aurora.
+    // Benchmark the app module, with a matching release test variant.
     targetProjectPath = ":app"
-    targetVariant = "release"
 
     defaultConfig {
         minSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    // AGP 9's public TestExtension no longer exposes targetVariant. Declare and select
+    // the release test build type instead of relying on the removed/deprecated property.
+    buildTypes {
+        release {}
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        variant.enable = variant.buildType == "release"
+    }
 }
 
 dependencies {
-    androidTestImplementation(libs.androidx.benchmark.macro)
-    androidTestImplementation(libs.androidx.test.ext.junit)
-    androidTestImplementation(libs.androidx.test.runner)
+    // com.android.test compiles benchmark sources from its main source set.
+    implementation(libs.androidx.benchmark.macro)
+    implementation(libs.androidx.test.ext.junit)
+    implementation(libs.androidx.test.runner)
 }
