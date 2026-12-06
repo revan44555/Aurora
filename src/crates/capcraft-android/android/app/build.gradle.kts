@@ -524,7 +524,7 @@ val graphicsPathNativeBuild = tasks.register<GraphicsPathNativeBuild>("buildGrap
     description = "Rebuilds AndroidX Graphics Path with 16 KB GNU_RELRO alignment"
     ndkDir.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
     abis.set(rustAbis)
-    minApi.set(minApi)
+    minApi.set(29)
     sourceDir.set(layout.projectDirectory.dir("graphics-path-native/src/main/cpp"))
 }
 val patchedGraphicsPathAar = tasks.register<PatchGraphicsPathAar>("patchGraphicsPathAar") {
