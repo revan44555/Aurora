@@ -69,6 +69,13 @@ jobs:
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev
 
+      # the Rust release src/rust-toolchain.toml names, with the phone's standard library
+      - name: Install Rust
+        working-directory: src
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+
       # Restore Rust artifacts before installing cargo-ndk and before the native build.
       # Save on failure too: a later signing/package error must not discard a costly first compile.
       - uses: Swatinem/rust-cache@v2
@@ -76,13 +83,6 @@ jobs:
           workspaces: src
           key: release-android-${{ env.NDK_VERSION }}
           cache-on-failure: true
-
-      # the Rust release src/rust-toolchain.toml names, with the phone's standard library
-      - name: Install Rust
-        working-directory: src
-        run: |
-          rustup toolchain install
-          rustup target add aarch64-linux-android
 
       - name: Install cargo-ndk and the Android NDK
         run: |
@@ -113,7 +113,7 @@ jobs:
       - id: sherpa-version
         name: Resolve sherpa-onnx version
         run: |
-          version="$(sed -n '/name = "sherpa-onnx-sys"/,/^$/s/^version = "\\(.*\\)"/\\1/p' src/Cargo.lock)"
+          version="$(sed -n '/name = "sherpa-onnx-sys"/,/^$/s/^version = "\(.*\)"/\1/p' src/Cargo.lock)"
           test -n "$version"
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
