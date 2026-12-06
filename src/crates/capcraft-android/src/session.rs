@@ -570,10 +570,21 @@ impl MobileSession {
                 return Err(error.into());
             }
         };
+        let video = summary.video.as_ref();
+        let audio = summary.audio.as_ref();
         log::info!(
-            "DIAGNOSTIC event=media_probe.completed elapsed_us={} input_bytes={}",
+            "DIAGNOSTIC event=media_probe.completed elapsed_us={} input_bytes={} kind={:?} duration_s={:?} video_codec={} width={} height={} fps={} fps_fraction={} audio_codec={} audio_stream_count={}",
             started.elapsed().as_micros(),
-            bytes.unwrap_or(0)
+            bytes.unwrap_or(0),
+            summary.kind,
+            summary.duration,
+            video.map_or("none", |stream| stream.codec.as_str()),
+            video.map_or(0, |stream| stream.width),
+            video.map_or(0, |stream| stream.height),
+            video.map_or(0.0, |stream| stream.frame_rate),
+            video.map_or("none", |stream| stream.frame_rate_fraction.as_str()),
+            audio.map_or("none", |stream| stream.codec.as_str()),
+            summary.audio_tracks.len()
         );
         let inserted = self.add_to_bin(path, summary.to_new_media());
         match &inserted {
