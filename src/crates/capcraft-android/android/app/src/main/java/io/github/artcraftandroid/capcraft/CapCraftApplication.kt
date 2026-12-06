@@ -28,6 +28,14 @@ class CapCraftApplication : Application() {
                 // it before the library first reads them.
                 Os.setenv("TMPDIR", cacheDir.absolutePath, true)
                 Os.setenv("HOME", filesDir.absolutePath, true)
+                val memoryClassBytes = getSystemService(ActivityManager::class.java)
+                    ?.memoryClass
+                    ?.takeIf { it > 0 }
+                    ?.toLong()
+                    ?.times(1024L * 1024L)
+                if (memoryClassBytes != null) {
+                    Os.setenv("AURORA_APP_MEMORY_LIMIT_BYTES", memoryClassBytes.toString(), true)
+                }
                 File(cacheDir, "exports").mkdirs()
                 init(filesDir.absolutePath, cacheDir.absolutePath)
                 NativeContext.start(this@CapCraftApplication)

@@ -13,6 +13,18 @@ pub fn total() -> Option<u64> {
     *TOTAL.get_or_init(read)
 }
 
+/// Android's per-process memory class, in bytes, when the application supplies it.
+/// Other platforms and older integrations keep the physical-memory-only policy.
+pub fn app_memory_limit() -> Option<u64> {
+    static LIMIT: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        std::env::var("AURORA_APP_MEMORY_LIMIT_BYTES")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|bytes| *bytes > 0)
+    })
+}
+
 /// Linux, Android, macOS and the other Unixes: the count of physical pages
 /// times their size, which every one of them answers through `sysconf`.
 #[cfg(unix)]

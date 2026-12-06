@@ -418,8 +418,8 @@ private fun rememberFrames(
             var lastProcessCpuMs = android.os.Process.getElapsedCpuTime()
 
             suspend fun make(frame: Long): Bitmap? {
+                val engineStarted = System.nanoTime()
                 val rendered = withContext(Threads.preview) {
-                    val engineStarted = System.nanoTime()
                     val result = runCatching {
                         s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING)
                     }
@@ -573,9 +573,8 @@ private fun rememberFrames(
             suspend fun show(at: Long, motion: Motion) {
                 val started = System.nanoTime()
                 val rendered = withContext(Threads.preview) {
-                    val engineStarted = System.nanoTime()
                     val result = runCatching { s.frame(at, width.toUInt(), height.toUInt(), motion) }
-                    val engineElapsed = System.nanoTime() - engineStarted
+                    val engineElapsed = System.nanoTime() - started
                     val bitmapStarted = System.nanoTime()
                     val bitmap = result.getOrNull()?.intoBitmap(buffers.take())
                     val bitmapElapsed = System.nanoTime() - bitmapStarted

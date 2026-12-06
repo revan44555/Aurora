@@ -74,7 +74,10 @@ pub fn scheduler() -> &'static std::sync::Arc<concat_media::Prefetcher> {
         std::sync::Arc::new(concat_media::Prefetcher::with_defaults(
             // The frame cache is a share of the machine's memory, not one
             // size for a small laptop and a workstation alike.
-            std::sync::Arc::new(concat_media::ReaderPool::sized_for(memory::total())),
+            std::sync::Arc::new(concat_media::ReaderPool::new(
+                concat_media::ReaderPool::frame_budget_for(memory::total(), memory::app_memory_limit()),
+                8,
+            )),
         ))
     })
 }

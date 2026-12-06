@@ -775,11 +775,22 @@ impl ReaderPool {
     /// a small laptop's memory and a thirtieth of an editing workstation's.
     /// Unknown memory gets the 512 MB the pool always had.
     pub fn frame_budget(total_memory: Option<u64>) -> usize {
+        Self::frame_budget_for(total_memory, None)
+    }
+
+    /// Bounds the machine-sized cache by a quarter of Android's application memory class.
+    /// This leaves room for decoder buffers, the JVM, audio, GPU textures and the editor itself.
+    /// When no app limit is supplied, desktop and existing callers retain the physical-RAM policy.
+    pub fn frame_budget_for(total_memory: Option<u64>, app_memory_limit: Option<u64>) -> usize {
         const MB: u64 = 1024 * 1024;
-        let bytes = match total_memory {
+        let machine_budget = match total_memory {
             Some(total) => (total / 16).clamp(256 * MB, 1024 * MB),
             None => 512 * MB,
         };
+        let bytes = app_memory_limit
+            .filter(|limit| *limit > 0)
+            .map(|limit| machine_budget.min((limit / 4).clamp(32 * MB, 256 * MB)))
+            .unwrap_or(machine_budget);
         usize::try_from(bytes).unwrap_or(usize::MAX)
     }
 
@@ -1796,6 +1807,10 @@ pub(crate) mod tests {
         assert_eq!(mb(ReaderPool::frame_budget(Some(16 * GB))), 1024);
         assert_eq!(mb(ReaderPool::frame_budget(Some(128 * GB))), 1024);
         assert_eq!(mb(ReaderPool::frame_budget(None)), 512);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(256 * MB))), 64);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(512 * MB))), 128);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(1024 * MB))), 256);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(128 * MB))), 32);
     }
 
     /// A reader nobody has asked for in a while is closed; one asked for
