@@ -1173,6 +1173,8 @@ struct EncoderWriter {
     thread: Option<std::thread::JoinHandle<()>>,
     failure: Arc<Mutex<Option<EncoderFailure>>>,
     busy_nanos: Arc<AtomicU64>,
+    /// Set when the writer is dropped before a successful finish (for example, cancellation).
+    stop: Arc<AtomicBool>,
 }
 
 impl EncoderWriter {
@@ -1192,6 +1194,8 @@ impl EncoderWriter {
         let worker_failure = Arc::clone(&failure);
         let busy_nanos = Arc::new(AtomicU64::new(0));
         let worker_busy_nanos = Arc::clone(&busy_nanos);
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop);
         let path = path.to_path_buf();
         let options = options.clone();
         let thread = std::thread::Builder::new()
@@ -1216,6 +1220,11 @@ impl EncoderWriter {
                 }
 
                 for job in taken {
+                    // Cancellation closes the writer; discard queued frames instead of
+                    // spending time encoding frames that can no longer be exported.
+                    if worker_stop.load(Ordering::Relaxed) {
+                        return;
+                    }
                     match job {
                         EncoderJob::Frame(frame, picture) => {
                             let begun = Instant::now();
@@ -1276,6 +1285,7 @@ impl EncoderWriter {
             thread: Some(thread),
             failure,
             busy_nanos,
+            stop,
         })
     }
 
@@ -1334,6 +1344,9 @@ impl EncoderWriter {
 
 impl Drop for EncoderWriter {
     fn drop(&mut self) {
+        // A frame already inside FFmpeg cannot be interrupted safely, but any
+        // frames still waiting in the bounded queue should be discarded.
+        self.stop.store(true, Ordering::Relaxed);
         self.jobs.take();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
