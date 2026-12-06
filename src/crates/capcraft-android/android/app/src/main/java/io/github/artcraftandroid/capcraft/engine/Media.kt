@@ -8,6 +8,7 @@ import android.util.Log
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.github.artcraftandroid.capcraft.core.mediaFolder
+import io.github.artcraftandroid.capcraft.core.diagnosticEvent
 import java.io.File
 import java.io.FileOutputStream
 
@@ -21,7 +22,9 @@ object Media {
         val name = safeName(displayName(resolver, uri))
         val out = uniqueFile(dir, name)
         val mime = resolver.getType(uri) ?: "unknown"
-        Log.i(TAG, "event=media_import.start mime=$mime extension=${out.extension.ifBlank { "unknown" }}")
+        val extension = out.extension.ifBlank { "unknown" }
+        diagnosticEvent("media_import.start", "mime=$mime extension=$extension")
+        Log.i(TAG, "event=media_import.start mime=$mime extension=$extension")
         try {
             val copiedBytes = resolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(out).use { output -> input.copyTo(output, 1 shl 16) }
@@ -30,10 +33,13 @@ object Media {
             runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             val throughputMbps = if (elapsedMs > 0) copiedBytes * 8.0 / (elapsedMs * 1000.0) else 0.0
-            Log.i(TAG, "event=media_import.completed bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=${"%.2f".format(java.util.Locale.US, throughputMbps)}")
+            val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
+            diagnosticEvent("media_import.completed", "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput")
+            Log.i(TAG, "event=media_import.completed bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput")
             return out
         } catch (error: Exception) {
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+            diagnosticEvent("media_import.failed", "elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
             Log.e(TAG, "event=media_import.failed elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}", error)
             out.delete()
             throw error
