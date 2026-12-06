@@ -34,7 +34,7 @@ Build a repeatable baseline before changing decode, rendering, or cache policies
 
 ### 2. Memory pressure and cache budgets
 
-- The first safe step is implemented: release preview cache state on Android's early `TRIM_MEMORY_RUNNING_LOW` callback, not only when the UI is hidden.
+- Implemented: release preview cache state on Android's early `TRIM_MEMORY_RUNNING_LOW` callback, not only when the UI is hidden. A compact snapshot records Java heap, native heap, available system memory, and the trim level.
 - Next, expose read-only CPU frame-cache and GPU texture-cache current/budget/high-water metrics.
 - Derive a coordinated budget from Android's app memory class and measured process headroom, with conservative defaults and a hard ceiling.
 - Keep export working memory separate from evictable preview cache accounting.
@@ -43,8 +43,9 @@ Build a repeatable baseline before changing decode, rendering, or cache policies
 
 ### 3. Thermal and sustained-export policy
 
-- Observe Android thermal status through `PowerManager` on supported API levels and record status transitions during long exports.
-- First make the policy observational. Then, only after device tests, consider reducing nonessential background proxy/thumbnail work and preview refresh frequency while export is active and the device is thermally constrained.
+- Implemented: the Application registers an Android `PowerManager` thermal-status listener (minSdk 29) and records status transitions under `AuroraThermal`. This is observational only; it does not change export or preview scheduling.
+- Next, correlate thermal transitions with export duration, preview frame time, CPU/GPU load, and battery state on physical devices.
+- Only after that correlation, Then, only after device tests, consider reducing nonessential background proxy/thumbnail work and preview refresh frequency while export is active and the device is thermally constrained.
 - Never silently lower the user's requested export resolution, frame rate, or quality. Any export-quality change must be explicit.
 - Restore normal background scheduling after export and thermal recovery; test cancellation and app background/foreground transitions.
 
