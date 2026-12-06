@@ -140,13 +140,54 @@ fn begin(dirs: &AppDirs) -> Result<(PathBuf, std::fs::File), String> {
     std::fs::create_dir_all(&folder)
         .map_err(|error| format!("could not create {}: {error}", folder.display()))?;
     prune(&folder);
-    let path = folder.join(format!("concat-{}.log", stamp(now(), Stamp::File)));
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|error| format!("could not open {}: {error}", path.display()))?;
-    Ok((path, file))
+    open_run_file(&folder, &stamp(now(), Stamp::File))
+}
+
+/// Opens a new file for this run without ever appending to another process's log.
+/// Multiple app instances can start within the same second, so the timestamp
+/// alone is not a unique name. create_new makes the name reservation atomic.
+fn open_run_file(folder: &Path, timestamp: &str) -> Result<(PathBuf, std::fs::File), String> {
+    for suffix in 0..1000_u16 {
+        let name = if suffix == 0 {
+            format!("concat-{timestamp}.log")
+        } else {
+            format!("concat-{timestamp}-{suffix:03}.log")
+        };
+        let path = folder.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .append(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("could not open {}: {error}", path.display())),
+        }
+    }
+    Err(format!("could not allocate a unique log name for {timestamp}"))
+}
+
+/// A line that fits the remaining file allowance. A final oversized line is
+/// shortened at a UTF-8 boundary and marked; the file never crosses [`CAP`].
+fn line_within_cap(line: &str, remaining: u64) -> Option<(String, bool)> {
+    const MARKER: &str = " [log truncated at 16 MiB]";
+    let line_bytes = line.len() as u64 + 1;
+    if line_bytes <= remaining {
+        return Some((line.to_owned(), false));
+    }
+    let marker_bytes = MARKER.len() as u64 + 1;
+    if remaining < marker_bytes {
+        return None;
+    }
+    let max_prefix = remaining.saturating_sub(marker_bytes) as usize;
+    let mut end = max_prefix.min(line.len());
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut bounded = line[..end].to_owned();
+    bounded.push_str(MARKER);
+    Some((bounded, true))
 }
 
 /// Deletes all but the newest [`KEEP`] runs.
@@ -247,7 +288,7 @@ fn own(target: &str) -> bool {
 struct Sink {
     file: std::fs::File,
     written: u64,
-    /// Set once the cap is reached; the line that says so is written once.
+    /// Set once the cap is reached or a final line has been truncated.
     stopped: bool,
 }
 
@@ -286,16 +327,16 @@ impl log::Log for Logger {
             if sink.stopped {
                 return;
             }
-            if sink.written >= CAP {
+            let remaining = CAP.saturating_sub(sink.written);
+            let Some((bounded, truncated)) = line_within_cap(&line, remaining) else {
                 sink.stopped = true;
-                let _ = writeln!(
-                    sink.file,
-                    "[this run passed {CAP} bytes of log; the rest is not written down]"
-                );
                 return;
-            }
-            if writeln!(sink.file, "{line}").is_ok() {
-                sink.written += line.len() as u64 + 1;
+            };
+            if writeln!(sink.file, "{bounded}").is_ok() {
+                sink.written += bounded.len() as u64 + 1;
+                if truncated {
+                    sink.stopped = true;
+                }
             }
         }
         if let Some(extra) = &self.extra {
@@ -482,6 +523,41 @@ mod tests {
         // rather than pretending.
         assert!(open(&dirs, None).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn simultaneous_runs_get_distinct_files() {
+        let folder = std::env::temp_dir().join(format!("concat-unique-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a temp dir");
+
+        let (first, first_file) = open_run_file(&folder, "20261206-120000").expect("first log");
+        let (second, second_file) = open_run_file(&folder, "20261206-120000").expect("second log");
+        assert_ne!(first, second);
+        assert!(first.file_name().unwrap().to_string_lossy().starts_with("concat-20261206-120000"));
+        assert!(second.file_name().unwrap().to_string_lossy().starts_with("concat-20261206-120000"));
+        drop((first_file, second_file));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn log_lines_never_exceed_the_remaining_cap() {
+        let (line, truncated) = line_within_cap("short", 6).expect("fits");
+        assert_eq!(line, "short");
+        assert!(!truncated);
+
+        let (line, truncated) = line_within_cap("a very long line that cannot fit in the remaining space", 32).expect("marked truncation");
+        assert!(truncated);
+        assert!(line.len() as u64 + 1 <= 32);
+        assert!(line.ends_with("[log truncated at 16 MiB]"));
+
+        let unicode = "ééééé";
+        let (line, truncated) = line_within_cap(unicode, 28).expect("unicode truncation");
+        assert!(truncated);
+        assert_eq!(line, " [log truncated at 16 MiB]");
+        assert!(line.len() as u64 + 1 <= 28);
+
+        assert!(line_within_cap("too long", 4).is_none());
     }
 
     #[test]
