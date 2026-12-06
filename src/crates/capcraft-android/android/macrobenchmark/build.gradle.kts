@@ -39,4 +39,12 @@ dependencies {
     implementation(libs.androidx.benchmark.macro)
     implementation(libs.androidx.test.ext.junit)
     implementation(libs.androidx.test.runner)
+
+    // The com.android.test APK is minified independently from the target app.
+    // Put all classes referenced by Lifecycle, Macrobenchmark, and AndroidX Test
+    // directly on this APK's R8 classpath.
+    implementation(libs.androidx.arch.core.runtime)
+    implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.startup.runtime)
+    implementation(libs.errorprone.annotations)
 }
