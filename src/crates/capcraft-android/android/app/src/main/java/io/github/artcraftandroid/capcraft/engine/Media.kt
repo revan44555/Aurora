@@ -11,11 +11,14 @@ import io.github.artcraftandroid.capcraft.core.mediaFolder
 import io.github.artcraftandroid.capcraft.core.diagnosticEvent
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Picked files copied into a project, so the project keeps working whatever happens to the originals. */
 object Media {
     /** Copies [uri] into the project's media folder and returns the copy. */
-    fun importUri(context: Context, projectPath: String, uri: Uri): File {
+    suspend fun importUri(context: Context, projectPath: String, uri: Uri): File {
+        val coroutineContext = currentCoroutineContext()
         val started = SystemClock.elapsedRealtimeNanos()
         val resolver = context.contentResolver
         var out: File? = null
@@ -50,7 +53,9 @@ object Media {
                 FileOutputStream(destination).use { output ->
                     val buffer = ByteArray(1 shl 16)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val count = source.read(buffer)
+                        coroutineContext.ensureActive()
                         if (count < 0) break
                         if (count == 0) continue
                         output.write(buffer, 0, count)

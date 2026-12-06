@@ -30,6 +30,7 @@ import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.editor.panels.autoAdjustments
 import io.github.artcraftandroid.capcraft.ui.editor.panels.layCollage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -206,7 +207,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
                     uris.take(9).map { uri -> Media.importUri(getApplication(), path, uri) }
                 }
@@ -252,7 +253,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Making your video"
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
                     uris.take(20).map { uri -> Media.importUri(getApplication(), path, uri) }
                 }
@@ -420,7 +421,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun importFont(uri: Uri, then: (String) -> Unit) {
         val s = session ?: return
         viewModelScope.launch {
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) {
                     s.addFont(file.absolutePath).first().family to s.view()
@@ -447,7 +448,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
                     uris.map { uri -> Media.importUri(getApplication(), path, uri) }
                 }
@@ -501,7 +502,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) {
                     if (asAudio) s.addAudio(s.importSound(file.absolutePath).id, playhead)
@@ -767,7 +768,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) { s.replaceMedia(clip.id, file.absolutePath) }
             }
@@ -800,7 +801,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun setBackgroundImage(uri: Uri, clipId: String?) {
         val s = session ?: return
         viewModelScope.launch {
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) {
                     val json = JSONObject().put("kind", "image").put("path", file.absolutePath).toString()
@@ -838,7 +839,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** A picture of the user's own, copied into the project and placed as a sticker. */
     fun addStickerFrom(uri: Uri) {
         viewModelScope.launch {
-            val file = withContext(Threads.mediaIo) { runCatching { Media.importUri(getApplication(), path, uri) }.getOrNull() }
+            val file = withContext(Threads.mediaIo) { runCatchingCancellable { Media.importUri(getApplication(), path, uri) }.getOrNull() }
             if (file == null) message = "Could not add that picture" else addSticker(file)
         }
     }
@@ -957,6 +958,16 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         if (select != null) selected = select
         scheduleSave()
     }
+
+    /** Keeps coroutine cancellation from being mistaken for an ordinary operation failure. */
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
 
     /** Shows a failure and logs it. */
     private fun fail(error: Throwable) {
