@@ -284,7 +284,8 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val effectiveScale = if (vm.playing) playbackScale else 1f
         val frameW = ((baseFrameW * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val image = rememberFrames(vm, frameW, frameH, effectiveScale) { playbackScale = it }
+        val appContext = LocalContext.current.applicationContext
+        val image = rememberFrames(vm, frameW, frameH, effectiveScale, appContext) { playbackScale = it }
         Box(
             Modifier
                 .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })
@@ -381,6 +382,7 @@ private fun rememberFrames(
     width: Int,
     height: Int,
     playbackScale: Float,
+    context: android.content.Context,
     onPlaybackScaleChange: (Float) -> Unit,
 ): ImageBitmap? {
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -408,9 +410,12 @@ private fun rememberFrames(
             var preparedFrameHits = 0L
             var onDemandFrames = 0L
             var lastPresentedAt = 0L
+            var lastFrameClockAt = 0L
+            var frameClockOverBudget = 0L
             var firstFrameLatencyMs = -1.0
             val frameBudgetNanos = (den.toDouble() * 1_000_000_000.0 / num.toDouble()).toLong().coerceAtLeast(1L)
             val playbackStartedAt = System.nanoTime()
+            var lastProcessCpuMs = android.os.Process.getElapsedCpuTime()
 
             suspend fun make(frame: Long): Bitmap? {
                 val engineStarted = System.nanoTime()
@@ -457,7 +462,11 @@ private fun rememberFrames(
                     // each frame of the timeline is made once, while the one before it is on screen, and shown on the
                     // display frame the playhead reaches it; one the engine was too slow for is skipped, not caught up
                     // on, so the picture keeps time with the sound
-                    androidx.compose.runtime.withFrameNanos { }
+                    val frameClockAt = androidx.compose.runtime.withFrameNanos { it }
+                    if (lastFrameClockAt != 0L && frameClockAt - lastFrameClockAt > frameBudgetNanos) {
+                        frameClockOverBudget++
+                    }
+                    lastFrameClockAt = frameClockAt
                     val frame = frameAt(vm.playhead)
                     if (frame == shown) continue
                     if (shown >= 0 && frame > shown + 1) skipped += frame - shown - 1
@@ -481,15 +490,30 @@ private fun rememberFrames(
                         val averageEngineMs = if (renderedFrames > 0) engineRequestNanos / 1e6 / renderedFrames else 0.0
                         val averageBitmapMs = if (renderedFrames > 0) bitmapCopyNanos / 1e6 / renderedFrames else 0.0
                         val firstFrameMs = firstFrameLatencyMs
+                        val intervalMs = (now - since).coerceAtLeast(1L) / 1e6
+                        val processCpuNowMs = android.os.Process.getElapsedCpuTime()
+                        val processCpuMs = (processCpuNowMs - lastProcessCpuMs).coerceAtLeast(0L)
+                        lastProcessCpuMs = processCpuNowMs
+                        val processCpuPercent = processCpuMs * 100.0 / intervalMs
+                        val runtime = Runtime.getRuntime()
+                        val javaHeapUsedBytes = runtime.totalMemory() - runtime.freeMemory()
+                        val javaHeapMaxBytes = runtime.maxMemory()
+                        val nativeHeapBytes = android.os.Debug.getNativeHeapAllocatedSize()
+                        val processPssKb = android.os.Debug.getPss()
+                        val gcCount = android.os.Debug.getRuntimeStat("art.gc.gc-count") ?: "unknown"
+                        val gcTimeMs = android.os.Debug.getRuntimeStat("art.gc.gc-time") ?: "unknown"
+                        val thermalStatus = context.getSystemService(android.os.PowerManager::class.java)
+                            ?.currentThermalStatus ?: -1
                         diagnosticEvent(
                             "preview.playback_summary",
-                            "displayed_frames=$frames rendered_frames=$renderedFrames fps=%.2f skipped_frames=$skipped engine_request_average_ms=%.2f engine_request_max_ms=%.2f bitmap_copy_average_ms=%.2f bitmap_copy_max_ms=%.2f render_over_budget=$renderOverBudget display_over_budget=$displayOverBudget prepared_frame_hits=$preparedFrameHits on_demand_frames=$onDemandFrames preview_scale=$playbackScale first_frame_ms=%.2f frame_budget_ms=%.2f width=$width height=$height".format(
+                            "displayed_frames=$frames rendered_frames=$renderedFrames fps=%.2f skipped_frames=$skipped engine_request_average_ms=%.2f engine_request_max_ms=%.2f bitmap_copy_average_ms=%.2f bitmap_copy_max_ms=%.2f process_cpu_percent=%.1f process_cpu_ms=$processCpuMs process_pss_kb=$processPssKb java_heap_used_bytes=$javaHeapUsedBytes java_heap_max_bytes=$javaHeapMaxBytes native_heap_allocated_bytes=$nativeHeapBytes gc_count=$gcCount gc_time_ms=$gcTimeMs thermal_status=$thermalStatus render_over_budget=$renderOverBudget display_over_budget=$displayOverBudget frame_clock_over_budget=$frameClockOverBudget prepared_frame_hits=$preparedFrameHits on_demand_frames=$onDemandFrames preview_scale=$playbackScale first_frame_ms=%.2f frame_budget_ms=%.2f width=$width height=$height".format(
                                 java.util.Locale.US,
                                 fps,
                                 averageEngineMs,
                                 maxEngineRequestNanos / 1e6,
                                 averageBitmapMs,
                                 maxBitmapCopyNanos / 1e6,
+                                processCpuPercent,
                                 firstFrameMs,
                                 frameBudgetNanos / 1e6,
                             ),
@@ -528,6 +552,7 @@ private fun rememberFrames(
                         maxBitmapCopyNanos = 0L
                         renderOverBudget = 0L
                         displayOverBudget = 0L
+                        frameClockOverBudget = 0L
                         preparedFrameHits = 0L
                         onDemandFrames = 0L
                         since = now
