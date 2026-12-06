@@ -2325,6 +2325,34 @@ fn replace_lost_compositor(
     Ok(())
 }
 
+/// Renders a plan synchronously, replacing a failed device and retrying
+/// the same plan until it succeeds or the device-loss limit is reached.
+fn render_with_recovery(
+    compositor: &mut WgpuCompositor,
+    offset: Rational,
+    plan: &FramePlan,
+    losses: &mut u32,
+    hdr: bool,
+    treatments: &[Treatment],
+    transitions: &[TransitionSpan],
+) -> Result<Frame, String> {
+    loop {
+        let frame = composite_treated(
+            &mut EffectClock {
+                inner: compositor,
+                offset,
+            },
+            plan,
+            treatments,
+            transitions,
+        );
+        if !compositor.lost() {
+            return Ok(frame);
+        }
+        replace_lost_compositor(compositor, losses, hdr)?;
+    }
+}
+
 /// Collects the oldest submitted frame. If its device was lost, every plan
 /// still queued on that device is redrawn in order on the replacement.
 fn collect_gpu_frames(
@@ -2349,48 +2377,29 @@ fn collect_gpu_frames(
         replace_lost_compositor(compositor, losses, hdr)?;
         let mut frames = vec![(
             index,
-            composite_treated(
-                &mut EffectClock {
-                    inner: compositor,
-                    offset,
-                },
+            render_with_recovery(
+                compositor,
+                offset,
                 &plan,
+                losses,
+                hdr,
                 treatments,
                 transitions,
-            ),
+            )?,
         )];
         while let Some((queued_index, queued_plan)) = in_flight.pop_front() {
             frames.push((
                 queued_index,
-                composite_treated(
-                    &mut EffectClock {
-                        inner: compositor,
-                        offset,
-                    },
+                render_with_recovery(
+                    compositor,
+                    offset,
                     &queued_plan,
+                    losses,
+                    hdr,
                     treatments,
                     transitions,
-                ),
+                )?,
             ));
-            if compositor.lost() {
-                replace_lost_compositor(compositor, losses, hdr)?;
-                let mut retry = Vec::with_capacity(frames.len() + in_flight.len());
-                for (retry_index, retry_plan) in frames.drain(..) {
-                    retry.push((
-                        retry_index,
-                        composite_treated(
-                            &mut EffectClock {
-                                inner: compositor,
-                                offset,
-                            },
-                            &retry_plan,
-                            treatments,
-                            transitions,
-                        ),
-                    ));
-                }
-                frames = retry;
-            }
         }
         return Ok(frames);
     }
