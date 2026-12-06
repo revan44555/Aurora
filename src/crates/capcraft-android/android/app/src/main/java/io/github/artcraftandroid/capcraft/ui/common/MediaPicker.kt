@@ -8,8 +8,10 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.LruCache
+import android.util.Log
 import android.util.Log
 import android.util.Size
 import androidx.activity.compose.BackHandler
@@ -192,6 +194,8 @@ private fun loadMedia(context: Context): List<Item> {
     }
     val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
     Log.i("CapCraftMediaPicker", "event=media_picker.query_completed item_count=${out.size} elapsed_ms=$elapsedMs")
+    val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+    Log.i("CapCraftMediaPicker", "event=media_picker.query_completed item_count=${out.size} elapsed_ms=$elapsedMs")
     return out
 }
 
@@ -259,7 +263,13 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
         partial = limited(context)
         reads++
     }
-    val all by produceState<List<Item>?>(null, reads) { value = withContext(Dispatchers.IO) { runCatching { loadMedia(context) }.getOrDefault(emptyList()) } }
+    val all by produceState<List<Item>?>(null, reads) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { loadMedia(context) }
+                .onFailure { Log.e("CapCraftMediaPicker", "event=media_picker.query_failed error=${it.javaClass.simpleName}", it) }
+                .getOrDefault(emptyList())
+        }
+    }
     val chosen = remember { mutableStateListOf<Item>() }
     // what the open project holds already, marked on its tiles
     val imported = remember { MediaPick.project?.let { io.github.artcraftandroid.capcraft.engine.Media.imported(it) }.orEmpty() }
