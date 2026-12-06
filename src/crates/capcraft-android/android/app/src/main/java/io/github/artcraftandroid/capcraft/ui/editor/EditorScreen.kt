@@ -497,7 +497,6 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                         displayOverBudget = 0L
                         preparedFrameHits = 0L
                         onDemandFrames = 0L
-                        firstFrameLatencyMs = -1.0
                         since = now
                     }
                     readyFrame = frame + 1
