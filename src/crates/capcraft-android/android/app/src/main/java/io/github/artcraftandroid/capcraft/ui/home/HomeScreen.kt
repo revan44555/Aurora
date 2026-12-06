@@ -1112,17 +1112,22 @@ private fun LogsScreen(onBack: () -> Unit) {
     }
     fun openLog(file: java.io.File) {
         selected = file
-        content = runCatching {
-            // Avoid loading an entire diagnostic file into Compose memory.
-            val length = file.length()
-            val start = (length - 2L * 1024L * 1024L).coerceAtLeast(0L)
-            java.io.RandomAccessFile(file, "r").use { input ->
-                input.seek(start)
-                val bytes = ByteArray((length - start).coerceAtMost(2L * 1024L * 1024L).toInt())
-                input.readFully(bytes)
-                String(bytes, Charsets.UTF_8)
-            }.let(::redactLog)
-        }.getOrElse { "This log could not be read." }
+        content = "Loading log…"
+        scope.launch {
+            content = withContext(Threads.thumbnails) {
+                runCatching {
+                    // Avoid loading an entire diagnostic file into Compose memory.
+                    val length = file.length()
+                    val start = (length - 2L * 1024L * 1024L).coerceAtLeast(0L)
+                    java.io.RandomAccessFile(file, "r").use { input ->
+                        input.seek(start)
+                        val bytes = ByteArray((length - start).coerceAtMost(2L * 1024L * 1024L).toInt())
+                        input.readFully(bytes)
+                        String(bytes, Charsets.UTF_8)
+                    }.let(::redactLog)
+                }.getOrElse { "This log could not be read." }
+            }
+        }
     }
     LaunchedEffect(Unit) { refresh() }
     Page(if (selected == null) "Logs" else "Log details", onBack = {
@@ -1203,7 +1208,7 @@ private fun redactLog(raw: String): String {
     var safe = raw
     val rules = listOf(
         Regex("(?i)\\b(?:content|file)://[^\\s]+") to "[private URI]",
-        Regex("(?i)\\b(?:authorization|token|access_token|refresh_token|password|secret|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+") to "$1=[redacted]",
+        Regex("(?i)\\b(?:authorization|token|access_token|refresh_token|password|secret|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+") to "[credential redacted]",
         Regex("(?i)\\b(?:path|uri|filename|directory)\\s*[:=]\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s,;]+)") to "[private file reference]",
         Regex("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b") to "[email]",
         Regex("/(?:data/(?:user|user_de|data)/[^\\s,;]+|storage/emulated/\\d+/[^\\s,;]+|sdcard/[^\\s,;]+)") to "[private path]",
@@ -1223,7 +1228,7 @@ private fun SettingRow(label: String, value: String?, onClick: (() -> Unit)?) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = ink(16f), modifier = Modifier.weight(1f))
             if (!value.isNullOrEmpty()) Text(value, style = ink(15f, color = Home.Muted))
-            if (onClick != null && value == null) Glyph(LucideIcons.ChevronRight, Home.Muted, size = 20.dp)
+            if (onClick != null) Glyph(LucideIcons.ChevronRight, Home.Muted, size = 20.dp)
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
     }
@@ -1252,10 +1257,10 @@ private const val SOURCE_URL = "https://github.com/artcraft-android/capcraft-and
 private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val version = remember { appVersion(context) }
-    Page("About CapCraft", onBack) {
+    Page("About Aurora", onBack) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(24.dp))
-            Text("CapCraft", style = ink(26f, FontWeight.Bold))
+            Text("Aurora", style = ink(26f, FontWeight.Bold))
             Spacer(Modifier.height(6.dp))
             Text("Version $version", style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(28.dp))
