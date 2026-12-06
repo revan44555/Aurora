@@ -7,8 +7,10 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.LruCache
+import android.util.Log
 import android.util.Size
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -147,7 +149,9 @@ private fun limited(context: Context): Boolean {
 
 /** The phone's videos and pictures, newest first. */
 private fun loadMedia(context: Context): List<Item> {
+    val started = SystemClock.elapsedRealtimeNanos()
     val out = ArrayList<Item>()
+    Log.i("CapCraftMediaPicker", "event=media_picker.query_started")
     val projection = arrayOf(
         MediaStore.Files.FileColumns._ID,
         MediaStore.Files.FileColumns.MEDIA_TYPE,
@@ -186,6 +190,8 @@ private fun loadMedia(context: Context): List<Item> {
             )
         }
     }
+    val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+    Log.i("CapCraftMediaPicker", "event=media_picker.query_completed item_count=${out.size} elapsed_ms=$elapsedMs")
     return out
 }
 
@@ -202,6 +208,7 @@ fun MediaPickerHost() {
     val context = LocalContext.current
     var allowed by remember(req) { mutableStateOf(canRead(context)) }
     fun finish(uris: List<Uri>) {
+        Log.i("CapCraftMediaPicker", "event=media_picker.selection_finished selected_count=${uris.size} cancelled=${uris.isEmpty()}")
         MediaPick.request = null
         if (uris.isEmpty()) req.onCancel() else req.onPicked(uris)
     }
