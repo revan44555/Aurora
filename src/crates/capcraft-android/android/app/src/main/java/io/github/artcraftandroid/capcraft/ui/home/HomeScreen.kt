@@ -1106,6 +1106,26 @@ private fun LogsScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
+    var exportSource by remember { mutableStateOf<java.io.File?>(null) }
+    val saveLogLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val source = exportSource
+        exportSource = null
+        if (uri != null && source != null) {
+            busy = true
+            scope.launch {
+                val saved = runCatching {
+                    withContext(Threads.commands) {
+                        val safeCopy = redactLog(source.readText(Charsets.UTF_8))
+                        context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
+                            it.write(safeCopy)
+                        } ?: error("Could not open the selected destination.")
+                    }
+                }.isSuccess
+                notice = if (saved) "Redacted log saved" else "The log could not be saved."
+                busy = false
+            }
+        }
+    }
     fun refresh() {
         files = folder.listFiles().orEmpty()
             .filter { it.isFile && it.name.startsWith("concat-") && it.name.endsWith(".log") }
@@ -1199,6 +1219,16 @@ private fun LogsScreen(onBack: () -> Unit) {
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text(
+                        "Save redacted copy",
+                        style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+                        modifier = Modifier.clickable {
+                            selected?.let { file ->
+                                exportSource = file
+                                saveLogLauncher.launch(file.nameWithoutExtension + "-redacted.log")
+                            }
+                        }.padding(8.dp),
+                    )
                     Text(
                         "Share redacted copy",
                         style = ink(13f, FontWeight.SemiBold, Palette.Accent),

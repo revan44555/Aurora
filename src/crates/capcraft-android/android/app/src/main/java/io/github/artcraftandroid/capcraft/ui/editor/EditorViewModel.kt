@@ -1021,14 +1021,31 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         // stay on the same serialized dispatcher as edits and saves.
         if (s != null) {
             CoroutineScope(SupervisorJob() + Threads.commands).launch {
-                runCatching { pause() }
-                    .onFailure { android.util.Log.w("CapCraft", "could not pause editor during cleanup", it) }
-                runCatching { s.save() }
-                    .onFailure { android.util.Log.w("CapCraft", "could not save editor during cleanup", it) }
-                runCatching { clearPlayback() }
-                    .onFailure { android.util.Log.w("CapCraft", "could not clear playback during cleanup", it) }
-                runCatching { s.destroy() }
-                    .onFailure { android.util.Log.w("CapCraft", "could not destroy editor session during cleanup", it) }
+                diagnosticEvent("editor.cleanup_started", "session_present=true")
+                suspend fun cleanupStep(name: String, action: suspend () -> Unit) {
+                    val started = System.nanoTime()
+                    try {
+                        action()
+                        diagnosticEvent(
+                            "editor.cleanup_step_completed",
+                            "step=$name elapsed_ms=${(System.nanoTime() - started) / 1_000_000}",
+                        )
+                    } catch (error: Exception) {
+                        diagnosticEvent(
+                            "editor.cleanup_step_failed",
+                            "step=$name elapsed_ms=${(System.nanoTime() - started) / 1_000_000} error=${error.javaClass.simpleName}",
+                        )
+                        android.util.Log.w(
+                            "CapCraft",
+                            "event=editor.cleanup_step_failed step=$name error=${error.javaClass.simpleName}",
+                        )
+                    }
+                }
+                cleanupStep("pause") { pause() }
+                cleanupStep("save") { s.save() }
+                cleanupStep("clear_playback") { clearPlayback() }
+                cleanupStep("destroy") { s.destroy() }
+                diagnosticEvent("editor.cleanup_finished", "session_present=true")
             }
         }
     }
