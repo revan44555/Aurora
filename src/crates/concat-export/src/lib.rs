@@ -2681,12 +2681,17 @@ fn composite_treated(
     treatments: &[Treatment],
     transitions: &[TransitionSpan],
 ) -> Frame {
-    let prepared = treated_plan(plan, treatments);
+    let planned = planned_treatments(plan, treatments);
     if let Some(span) = transitions.iter().find(|span| span.covers(plan.time))
-        && let Some(frame) = combine_transition(compositor, plan, span, &prepared.treatments)
+        && let Some(frame) = combine_transition(compositor, plan, span, &planned)
     {
         return frame;
     }
+    if planned.is_empty() && plan.treatments.is_empty() {
+        return compositor.render(plan);
+    }
+    let mut prepared = plan.clone();
+    prepared.treatments = planned;
     compositor.render(&prepared)
 }
 
