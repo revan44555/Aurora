@@ -164,3 +164,10 @@ Thermal status is currently observational, which is the correct default. Do not 
 ### Change discipline
 
 Do not combine cache-policy changes, renderer changes, and scheduler changes in one patch. Keep each optimization independently revertible. Preserve the application ID, UniFFI contracts, project serialization, timeline semantics, undo/redo, export output, and existing playback/scrub priority. A change is accepted only after functional correctness, memory stability, and before/after measurements on the same physical device and test media.
+
+
+### Review follow-up corrections
+
+- The Android app currently prepares sherpa-onnx only for arm64-v8a and x86_64. The Gradle ABI allowlist therefore excludes armeabi-v7a rather than advertising an ABI for which the preparation script has no target.
+- The release-artifact task-graph guard also matches Android's package task suffixes (for example, packageReleaseBundle), not only task names ending exactly in Release.
+- When preparing multiple ABIs, the upstream archive is extracted on each script invocation. Optional sherpa JNI/C++ wrapper libraries are therefore removed from every extracted ABI directory on every invocation, not only the ABI selected by that invocation.
