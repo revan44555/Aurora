@@ -15,6 +15,10 @@ name: Release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -135,26 +139,50 @@ jobs:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: ${{ steps.sherpa.outputs.cache-primary-key }}
 
+      # Only a version-tag release may access the long-lived signing secret.
       - name: Release key
+        if: github.ref_type == 'tag'
         env:
           KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
-            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::No release key: a release is never signed with the debug key"
-            exit 1
-          else
-            echo "::warning::No release key: this dry run is signed with the debug key"
-          fi
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing release signing secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "CAPCRAFT_KEY_ALIAS=$KEY_ALIAS"
+            echo "CAPCRAFT_KEY_PASSWORD=$KEY_PASSWORD"
+          } >>"$GITHUB_ENV"
+
+      # PRs and manual dry runs use a disposable CI identity, never the debug key
+      # and never the long-lived production signing secret.
+      - name: Ephemeral CI signing key
+        if: github.ref_type != 'tag'
+        run: |
+          password="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -v -storetype PKCS12 \
+            -keystore "$RUNNER_TEMP/ci-dry-run.p12" \
+            -storepass "$password" -keypass "$password" \
+            -alias aurora-ci-dry-run -dname "CN=Aurora CI Dry Run" \
+            -keyalg RSA -keysize 3072 -validity 2
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/ci-dry-run.p12"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$password"
+            echo "CAPCRAFT_KEY_ALIAS=aurora-ci-dry-run"
+            echo "CAPCRAFT_KEY_PASSWORD=$password"
+          } >>"$GITHUB_ENV"
 
       - name: Build
         env:
           VERSION: ${{ steps.v.outputs.version }}
-          CAPCRAFT_KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
-          CAPCRAFT_KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
-          CAPCRAFT_KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
           cd src
           eval "$(scripts/mobile-env.sh aarch64-linux-android)"
@@ -163,9 +191,12 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/aurora-$VERSION.apk"
 
-      - name: APK
+      - name: Verify APK signature and 16 KB compatibility
         run: |
-          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          apksigner="${build_tools}apksigner"
+          zipalign="${build_tools}zipalign"
+          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           echo >>"$GITHUB_STEP_SUMMARY"
           for apk in dist/*.apk; do
             certs="$("$apksigner" verify --print-certs "$apk")"
@@ -173,9 +204,41 @@ jobs:
               echo "::error::$apk is signed with the debug key"
               exit 1
             fi
+
+            # APK ZIP alignment and ELF segment alignment are separate requirements.
+            "$zipalign" -v -c -P 16 4 "$apk"
+            extracted="$(mktemp -d)"
+            unzip -q "$apk" 'lib/*/*.so' -d "$extracted"
+            count=0
+            while IFS= read -r -d '' so; do
+              count=$((count + 1))
+              mapfile -t aligns < <("$readelf" -lW "$so" | awk '$1 == "LOAD" { print $NF }')
+              if [ "${#aligns[@]}" -eq 0 ]; then
+                echo "::error::No ELF LOAD segments found in $so"
+                exit 1
+              fi
+              for align in "${aligns[@]}"; do
+                if [[ ! "$align" =~ ^0x[0-9a-fA-F]+$ ]]; then
+                  echo "::error::Unrecognized ELF alignment '$align' in $so"
+                  exit 1
+                fi
+                value=$((16#${align#0x}))
+                if [ "$value" -lt 16384 ]; then
+                  echo "::error::16 KB ELF alignment failure: $so has LOAD alignment $align"
+                  exit 1
+                fi
+              done
+              echo "ALIGNED: ${so#"$extracted"/}"
+            done < <(find "$extracted/lib" -type f -name '*.so' -print0)
+            if [ "$count" -eq 0 ]; then
+              echo "::error::No native shared libraries found in $apk"
+              exit 1
+            fi
+            rm -rf "$extracted"
             {
               echo "    $(basename "$apk")"
               grep "certificate SHA-256" <<<"$certs" | sed 's/^/      /'
+              echo "      16 KB ZIP and ELF alignment: verified ($count shared libraries)"
             } >>"$GITHUB_STEP_SUMMARY"
           done
 
@@ -187,7 +250,7 @@ jobs:
 
       - name: Remove the release key
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.p12"
+        run: rm -f "$RUNNER_TEMP/release.p12" "$RUNNER_TEMP/ci-dry-run.p12"
 
   release:
     name: GitHub Release
