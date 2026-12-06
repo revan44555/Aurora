@@ -30,7 +30,7 @@
 //! the window's own device with [`WgpuCompositor::with_device`], that is the
 //! monitor with no copy anywhere.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -726,6 +726,22 @@ struct Target {
 
 /// Presentable output textures, in a ring: the window may still be
 /// sampling the last one while the next is drawn.
+struct Readback {
+    width: u32,
+    height: u32,
+    padded_row: usize,
+    deep: bool,
+    see_through: bool,
+    output: concat_core::frame::Signal,
+    staging: wgpu::Buffer,
+    submission: wgpu::SubmissionIndex,
+    mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+    failed: bool,
+}
+
+/// At most three frames may be waiting for GPU readback.
+const READBACKS: usize = 3;
+
 struct Presentable {
     width: u32,
     height: u32,
@@ -872,6 +888,10 @@ pub struct WgpuCompositor {
     used: HashMap<(u32, u32), usize>,
     idle: HashMap<(u32, u32), u32>,
     target: Option<Target>,
+    /// Readbacks own their buffers until their map callbacks have completed.
+    in_flight: VecDeque<Readback>,
+    /// Unmapped buffers retained for reuse at the same size.
+    spare: Vec<wgpu::Buffer>,
     presentable: Option<Presentable>,
     /// The two pictures a packaged transition combines, drawn and kept on
     /// the GPU for [`WgpuCompositor::render_transition_texture`]: their own
@@ -1530,6 +1550,8 @@ impl WgpuCompositor {
             uploads: 0,
             used: HashMap::new(),
             target: None,
+            in_flight: VecDeque::new(),
+            spare: Vec::new(),
             presentable: None,
             stages: None,
             idle: HashMap::new(),
@@ -3773,6 +3795,188 @@ impl Compositor for WgpuCompositor {
             _ => {
                 self.dead = true;
                 Frame::black(plan.width, plan.height)
+            }
+        }
+    }
+
+    fn submit(&mut self, plan: &FramePlan) -> bool {
+        if self.dead || self.in_flight.len() >= READBACKS {
+            return false;
+        }
+
+        let uncaught = self.uncaught.load(std::sync::atomic::Ordering::Relaxed);
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let (draws, vertices) = self.prepare(plan);
+        self.write_vertices(&vertices);
+
+        self.target(plan.width, plan.height);
+        let (texture, padded_row) = {
+            let target = self.current_target();
+            (target.texture.clone(), target.padded_row)
+        };
+        let deep = self.delivering_hdr();
+        let size = (padded_row * plan.height as usize) as u64;
+        let staging = match self.spare.iter().position(|buffer| buffer.size() == size) {
+            Some(index) => self.spare.swap_remove(index),
+            None => self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("aurora async readback"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            }),
+        };
+
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self.encode(&self.canvas(plan.width, plan.height).2, &self.canvas(plan.width, plan.height).1, &draws, clear_of(plan.canvas));
+        self.resolve(&mut encoder, (plan.width, plan.height), false, &view);
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row as u32),
+                    rows_per_image: Some(plan.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: plan.width,
+                height: plan.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = self.queue.submit([encoder.finish()]);
+        let (mapped_tx, mapped) = std::sync::mpsc::channel();
+        staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            let _ = mapped_tx.send(result);
+        });
+
+        let refused = pollster::block_on(validation.pop());
+        let exhausted = pollster::block_on(memory.pop());
+        let mut failed = false;
+        for error in [exhausted, refused].into_iter().flatten() {
+            log::error!("GPU composite at {:.3}s failed: {error}", plan.time.as_f64());
+            failed = true;
+        }
+        if self.uncaught.load(std::sync::atomic::Ordering::Relaxed) != uncaught {
+            log::error!(
+                "GPU composite at {:.3}s was drawn while the device reported an error",
+                plan.time.as_f64()
+            );
+            failed = true;
+        }
+        self.in_flight.push_back(Readback {
+            width: plan.width,
+            height: plan.height,
+            padded_row,
+            deep,
+            see_through: self.see_through,
+            output: self.output,
+            staging,
+            submission,
+            mapped,
+            failed,
+        });
+        self.retire();
+        true
+    }
+
+    fn collect(&mut self) -> Option<crate::compositor::Drawn> {
+        let readback = self.in_flight.pop_front()?;
+        let Readback {
+            width,
+            height,
+            padded_row,
+            deep,
+            see_through,
+            output,
+            staging,
+            submission,
+            mapped,
+            failed,
+        } = readback;
+
+        if failed {
+            self.dead = true;
+            return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
+        }
+        let started = Instant::now();
+        if let Err(error) = self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(DEVICE_WAIT),
+        }) {
+            log::error!("GPU readback did not finish within {DEVICE_WAIT:?}: {error}");
+            self.dead = true;
+            return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
+        }
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_millis(50) && should_log_slow_gpu_readback() {
+            log::warn!(
+                "DIAGNOSTIC event=gpu.readback_wait_slow elapsed_us={} width={} height={} hdr={}",
+                elapsed.as_micros(),
+                width,
+                height,
+                deep
+            );
+        }
+        match mapped.try_recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                log::error!("GPU readback buffer map failed: {error}");
+                self.dead = true;
+                return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
+            }
+            Err(_) => {
+                log::error!("GPU readback completed without a map callback");
+                self.dead = true;
+                return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
+            }
+        }
+
+        let result = if deep {
+            let row_bytes = width as usize * 8;
+            let mut pixels = vec![0u8; row_bytes * height as usize];
+            {
+                let data = staging.slice(..).get_mapped_range().ok()?;
+                for row in 0..height as usize {
+                    let from = &data[row * padded_row..row * padded_row + row_bytes];
+                    pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
+                }
+            }
+            Frame::from_rgba64(width, height, pixels, output)
+        } else {
+            let mut frame = Frame::transparent(width, height);
+            {
+                let data = staging.slice(..).get_mapped_range().ok()?;
+                let row_bytes = width as usize * 4;
+                let pixels = frame.pixels_mut();
+                for row in 0..height as usize {
+                    let from = &data[row * padded_row..row * padded_row + row_bytes];
+                    pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
+                }
+                if !see_through {
+                    for pixel in pixels.chunks_exact_mut(4) {
+                        pixel[3] = 255;
+                    }
+                }
+            }
+            Some(frame)
+        };
+        staging.unmap();
+        if self.spare.len() < READBACKS {
+            self.spare.push(staging);
+        }
+        match result {
+            Some(frame) => Some(crate::compositor::Drawn::Rgba(frame)),
+            None => {
+                self.dead = true;
+                Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)))
             }
         }
     }
