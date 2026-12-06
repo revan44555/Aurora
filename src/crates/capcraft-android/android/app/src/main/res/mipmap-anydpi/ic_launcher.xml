@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Aurora launcher icon, using the repository-provided brand artwork. -->
+<!-- Aurora adaptive launcher icon. Keep the supplied artwork inside Android's safe zone. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/aurora_launcher" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/aurora_launcher"
+            android:insetLeft="18dp"
+            android:insetTop="18dp"
+            android:insetRight="18dp"
+            android:insetBottom="18dp" />
+    </foreground>
+    <monochrome android:drawable="@drawable/aurora_launcher_monochrome" />
 </adaptive-icon>

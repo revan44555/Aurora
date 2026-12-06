@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simplified Aurora mountain-and-aurora mark for Android themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,79 L42,48 L55,64 L68,44 L91,79 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M73,20 L77,31 L88,35 L77,39 L73,50 L69,39 L58,35 L69,31 Z" />
+</vector>
