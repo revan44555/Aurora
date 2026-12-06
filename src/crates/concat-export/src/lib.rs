@@ -1171,6 +1171,11 @@ pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String,
 /// the next frame to overlap the previous frame's encode.
 const ENCODER_QUEUE: usize = 2;
 
+enum EncoderJob {
+    Frame(i64, Frame),
+    Finish,
+}
+
 #[derive(Clone, Debug)]
 struct EncoderFailure {
     frame: i64,
@@ -1179,7 +1184,7 @@ struct EncoderFailure {
 }
 
 struct EncoderWriter {
-    jobs: Option<std::sync::mpsc::SyncSender<(i64, Frame)>>,
+    jobs: Option<std::sync::mpsc::SyncSender<EncoderJob>>,
     thread: Option<std::thread::JoinHandle<()>>,
     failure: Arc<Mutex<Option<EncoderFailure>>>,
     busy_nanos: Arc<AtomicU64>,
@@ -1195,7 +1200,7 @@ impl EncoderWriter {
         hdr: bool,
         signal: Signal,
     ) -> Result<Self, String> {
-        let (jobs, taken) = std::sync::mpsc::sync_channel::<(i64, Frame)>(ENCODER_QUEUE);
+        let (jobs, taken) = std::sync::mpsc::sync_channel::<EncoderJob>(ENCODER_QUEUE);
         let (opened, open_result) =
             std::sync::mpsc::sync_channel::<Result<(String, bool), String>>(1);
         let failure = Arc::new(Mutex::new(None));
@@ -1225,35 +1230,41 @@ impl EncoderWriter {
                     return;
                 }
 
-                for (frame, picture) in taken {
-                    let begun = Instant::now();
-                    let result = encoder.write_frame(&picture);
-                    worker_busy_nanos.fetch_add(
-                        u64::try_from(begun.elapsed().as_nanos()).unwrap_or(u64::MAX),
-                        Ordering::Relaxed,
-                    );
-                    if let Err(error) = result {
-                        *worker_failure
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                            Some(EncoderFailure {
-                                frame,
-                                message: error.to_string(),
-                                stalled_on_hardware: error.stalled_on_hardware(),
-                            });
-                        return;
+                for job in taken {
+                    match job {
+                        EncoderJob::Frame(frame, picture) => {
+                            let begun = Instant::now();
+                            let result = encoder.write_frame(&picture);
+                            worker_busy_nanos.fetch_add(
+                                u64::try_from(begun.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                                Ordering::Relaxed,
+                            );
+                            if let Err(error) = result {
+                                *worker_failure
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                                    Some(EncoderFailure {
+                                        frame,
+                                        message: error.to_string(),
+                                        stalled_on_hardware: error.stalled_on_hardware(),
+                                    });
+                                return;
+                            }
+                        }
+                        EncoderJob::Finish => {
+                            if let Err(error) = encoder.finish() {
+                                *worker_failure
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                                    Some(EncoderFailure {
+                                        frame: -1,
+                                        message: error.to_string(),
+                                        stalled_on_hardware: error.stalled_on_hardware(),
+                                    });
+                            }
+                            return;
+                        }
                     }
-                }
-
-                if let Err(error) = encoder.finish() {
-                    *worker_failure
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                        Some(EncoderFailure {
-                            frame: -1,
-                            message: error.to_string(),
-                            stalled_on_hardware: error.stalled_on_hardware(),
-                        });
                 }
             })
             .map_err(|error| format!("could not start the encoder thread: {error}"))?;
@@ -1287,7 +1298,7 @@ impl EncoderWriter {
         let Some(jobs) = &self.jobs else {
             return Err(self.current_failure(frame));
         };
-        jobs.send((frame, picture))
+        jobs.send(EncoderJob::Frame(frame, picture))
             .map_err(|_| self.current_failure(frame))
     }
 
@@ -1308,6 +1319,9 @@ impl EncoderWriter {
     }
 
     fn finish(mut self, total_frames: i64) -> Result<(), EncoderFailure> {
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(EncoderJob::Finish);
+        }
         self.jobs.take();
         if self.thread.take().is_some_and(|thread| thread.join().is_err()) {
             return Err(EncoderFailure {
