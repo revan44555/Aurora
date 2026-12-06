@@ -209,7 +209,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             busy = "Importing"
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
-                    uris.take(9).map { uri -> Media.importUri(getApplication(), path, uri) }
+                    Media.importUris(getApplication(), path, uris.take(9))
                 }
                 withContext(Threads.commands) {
                     val media = files.map { file -> s.import(file.absolutePath) }
@@ -255,7 +255,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             busy = "Making your video"
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
-                    uris.take(20).map { uri -> Media.importUri(getApplication(), path, uri) }
+                    Media.importUris(getApplication(), path, uris.take(20))
                 }
                 withContext(Threads.commands) {
                     val ids = files.map { file -> s.import(file.absolutePath).id }
@@ -450,7 +450,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             busy = "Importing"
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
-                    uris.map { uri -> Media.importUri(getApplication(), path, uri) }
+                    Media.importUris(getApplication(), path, uris)
                 }
                 withContext(Threads.commands) {
                     val ids = files.map { file -> s.import(file.absolutePath).id }

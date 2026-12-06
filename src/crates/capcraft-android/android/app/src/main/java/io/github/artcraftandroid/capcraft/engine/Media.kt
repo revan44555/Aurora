@@ -17,7 +17,7 @@ import kotlinx.coroutines.ensureActive
 /** Picked files copied into a project, so the project keeps working whatever happens to the originals. */
 object Media {
     /** Copies [uri] into the project's media folder and returns the copy. */
-    suspend fun importUri(context: Context, projectPath: String, uri: Uri): File {
+    suspend fun importUri(context: Context, projectPath: String, uri: Uri, recordInProject: Boolean = true): File {
         val coroutineContext = currentCoroutineContext()
         val started = SystemClock.elapsedRealtimeNanos()
         val resolver = context.contentResolver
@@ -80,7 +80,7 @@ object Media {
             val copyElapsedMs = (SystemClock.elapsedRealtimeNanos() - copyStarted) / 1_000_000L
             // kept so the picker can mark what is in this project already
             val indexStarted = SystemClock.elapsedRealtimeNanos()
-            runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
+            if (recordInProject) runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
             val indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             val throughputMbps = if (copyElapsedMs > 0) copiedBytes * 8.0 / (copyElapsedMs * 1000.0) else 0.0
@@ -101,6 +101,34 @@ object Media {
             diagnosticEvent("media_import.failed", "elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
             Log.e(TAG, "event=media_import.failed elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
             out?.delete()
+            throw error
+        }
+    }
+
+    /** Copies a batch as one operation; if any copy is cancelled or fails, earlier copies are rolled back. */
+    suspend fun importUris(context: Context, projectPath: String, uris: List<Uri>): List<File> {
+        val imported = mutableListOf<Pair<Uri, File>>()
+        try {
+            for (uri in uris) {
+                imported += uri to importUri(context, projectPath, uri, recordInProject = false)
+            }
+            currentCoroutineContext().ensureActive()
+            if (imported.isNotEmpty()) {
+                runCatching {
+                    File(projectPath, IMPORTED).appendText(imported.joinToString(separator = "") { "${it.first}\n" })
+                }
+            }
+            diagnosticEvent(
+                "media_import.batch_completed",
+                "items=${imported.size} bytes=${imported.sumOf { it.second.length() }}",
+            )
+            return imported.map { it.second }
+        } catch (error: Throwable) {
+            imported.forEach { (_, file) -> file.delete() }
+            diagnosticEvent(
+                "media_import.batch_rolled_back",
+                "items=${imported.size} error=${error.javaClass.simpleName}",
+            )
             throw error
         }
     }
