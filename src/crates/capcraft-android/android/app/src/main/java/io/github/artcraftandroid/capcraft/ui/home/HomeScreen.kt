@@ -1212,7 +1212,6 @@ private fun redactLog(raw: String): String {
         Regex("""(?i)\b(?:authorization|proxy-authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|Bearer\s+\S+|Basic\s+\S+|[^\s,;}]+)""") to "authorization: [credential redacted]",
         Regex("""(?i)\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|client[_-]?secret|api[_-]?key|secret[_-]?key|private[_-]?key)\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)""") to "[credential redacted]",
         // Sensitive URL parameters can appear inside otherwise useful endpoint diagnostics.
-        Regex("""(?i)([?&](?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|api[_-]?key|client[_-]?secret)=)[^&#\s]+""") to "$1[redacted]",
         // JWT-shaped values are credentials even when the log does not label them.
         Regex("""\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b""") to "[token redacted]",
         // Content URIs and file URIs often contain provider IDs or private media names.
@@ -1225,6 +1224,8 @@ private fun redactLog(raw: String): String {
         Regex("""(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b""") to "[email]",
     )
     rules.forEach { (pattern, replacement) -> safe = pattern.replace(safe, replacement) }
+    safe = Regex("""(?i)([?&](?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|api[_-]?key|client[_-]?secret)=)[^&#\s]+""")
+        .replace(safe) { match -> match.groupValues[1] + "[redacted]" }
     return safe
 }
 
