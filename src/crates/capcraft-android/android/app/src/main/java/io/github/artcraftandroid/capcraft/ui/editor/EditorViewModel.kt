@@ -960,14 +960,20 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(800)
-            withContext(Threads.commands) { runCatching { session?.save() } }
+            val result = withContext(Threads.commands) {
+                runCatching { session?.save() }
+            }
+            result.onFailure { fail(it) }
         }
     }
 
     /** Writes the project now. */
     suspend fun saveNow() {
         saveJob?.cancel()
-        withContext(Threads.commands) { runCatching { session?.save() } }
+        val result = withContext(Threads.commands) {
+            runCatching { session?.save() }
+        }
+        result.onFailure { fail(it) }
     }
 
     /** Saves now and lets the player go; a project left with nothing on it is deleted. */
@@ -980,7 +986,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             if (empty) {
                 runCatching { io.github.artcraftandroid.capcraft.core.deleteProject(path) }
             } else {
-                runCatching { session?.save() }
+                runCatching { session?.save() }.onFailure { fail(it) }
             }
         }
     }
