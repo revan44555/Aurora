@@ -28,6 +28,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.CapCraft">
 
+        <!-- Required by Macrobenchmark to collect system traces without making the app debuggable. -->
+        <profileable android:shell="true" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
