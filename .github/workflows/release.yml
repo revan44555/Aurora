@@ -143,9 +143,11 @@ jobs:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: ${{ steps.sherpa.outputs.cache-primary-key }}
 
-      # Only a version-tag release may access the long-lived signing secret.
+      # Trusted main-branch builds and version-tag releases use the same long-lived
+      # identity so APKs from main remain upgrade-compatible with production releases.
+      # Pull requests and non-main branches never receive the release signing secret.
       - name: Release key
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
         env:
           KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
@@ -166,10 +168,10 @@ jobs:
             echo "CAPCRAFT_KEY_PASSWORD=$KEY_PASSWORD"
           } >>"$GITHUB_ENV"
 
-      # PRs and manual dry runs use a disposable CI identity, never the debug key
-      # and never the long-lived production signing secret.
+      # Untrusted pull requests and non-main branch builds use a disposable identity.
+      # These artifacts are test-only and cannot replace an installed production build.
       - name: Ephemeral CI signing key
-        if: github.ref_type != 'tag'
+        if: github.ref_type != 'tag' && github.ref != 'refs/heads/main'
         run: |
           password="$(openssl rand -hex 24)"
           keytool -genkeypair -noprompt -v -storetype PKCS12 \
@@ -202,15 +204,49 @@ jobs:
 
       - name: Verify APK signature and 16 KB compatibility
         run: |
+          set -euo pipefail
           build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
           apksigner="${build_tools}apksigner"
           zipalign="${build_tools}zipalign"
           readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+
+          # Verify the APK against the certificate in the exact keystore Gradle was
+          # configured to use. This catches debug, stale, and accidentally substituted keys.
+          for name in CAPCRAFT_KEYSTORE CAPCRAFT_KEYSTORE_PASSWORD CAPCRAFT_KEY_ALIAS; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing signing identity input: $name"
+              exit 1
+            fi
+          done
+          if [ ! -s "$CAPCRAFT_KEYSTORE" ]; then
+            echo "::error::Configured signing keystore is missing or empty"
+            exit 1
+          fi
+          expected_cert_sha256="$(keytool -exportcert -storetype PKCS12 \
+            -keystore "$CAPCRAFT_KEYSTORE" \
+            -storepass "$CAPCRAFT_KEYSTORE_PASSWORD" \
+            -alias "$CAPCRAFT_KEY_ALIAS" | sha256sum | awk '{print toupper($1)}')"
+          if [ -z "$expected_cert_sha256" ]; then
+            echo "::error::Could not derive the configured signing certificate fingerprint"
+            exit 1
+          fi
+
           echo >>"$GITHUB_STEP_SUMMARY"
+          echo "Signing certificate SHA-256: $expected_cert_sha256" >>"$GITHUB_STEP_SUMMARY"
           for apk in dist/*.apk; do
             certs="$("$apksigner" verify --print-certs "$apk")"
-            if [ "$GITHUB_REF_TYPE" = tag ] && grep -q "CN=Android Debug" <<<"$certs"; then
-              echo "::error::$apk is signed with the debug key"
+            mapfile -t signer_digests < <(
+              sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]:]+).*/\\1/p' <<<"$certs" |
+                tr -d ':' | tr '[:lower:]' '[:upper:]'
+            )
+            if [ "${#signer_digests[@]}" -ne 1 ]; then
+              echo "::error::$apk must have exactly one APK signer; found ${#signer_digests[@]}"
+              exit 1
+            fi
+            if [ "${signer_digests[0]}" != "$expected_cert_sha256" ]; then
+              echo "::error::Signing certificate mismatch for $apk"
+              echo "::error::Expected: $expected_cert_sha256"
+              echo "::error::Actual:   ${signer_digests[0]}"
               exit 1
             fi
 
