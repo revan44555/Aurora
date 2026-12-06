@@ -553,8 +553,33 @@ impl MobileSession {
     /// Reads a file and adds it to the bin, without placing it anywhere.
     /// A file already in the bin is answered with its existing entry.
     pub fn import(&self, path: String) -> Result<MediaInfo, MobileError> {
-        let summary = concat_host::media::probe(&path)?;
-        self.add_to_bin(path, summary.to_new_media())
+        let started = std::time::Instant::now();
+        let bytes = std::fs::metadata(&path).ok().map(|metadata| metadata.len());
+        log::info!(
+            "DIAGNOSTIC event=media_probe.started input_bytes={} input_size_available={}",
+            bytes.unwrap_or(0),
+            bytes.is_some()
+        );
+        let summary = match concat_host::media::probe(&path) {
+            Ok(summary) => summary,
+            Err(error) => {
+                log::error!(
+                    "DIAGNOSTIC event=media_probe.failed elapsed_us={} error={error}",
+                    started.elapsed().as_micros()
+                );
+                return Err(error.into());
+            }
+        };
+        log::info!(
+            "DIAGNOSTIC event=media_probe.completed elapsed_us={} input_bytes={}",
+            started.elapsed().as_micros(),
+            bytes.unwrap_or(0)
+        );
+        let inserted = self.add_to_bin(path, summary.to_new_media());
+        if inserted.is_ok() {
+            log::info!("DIAGNOSTIC event=media_bin.inserted elapsed_us={}", started.elapsed().as_micros());
+        }
+        inserted
     }
 
     /// Reads a file and adds only its sound to the bin: a video brought in
