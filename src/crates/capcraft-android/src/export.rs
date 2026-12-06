@@ -8,13 +8,17 @@
 //! The file is written into the app's cache; the app publishes it to the
 //! phone's Movies folder once it is finished.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use concat_host::export::{ExportSpec, Progress, RateMode, VideoCodec};
 
 use crate::library::even;
 use crate::session::MobileSession;
 use crate::{MobileError, context};
+
+static NEXT_EXPORT_TRACE: AtomicU64 = AtomicU64::new(1);
 
 /// What an export reports.
 #[uniffi::export(with_foreign)]
@@ -72,31 +76,125 @@ pub fn start_export(
     settings: ExportSettings,
     listener: Arc<dyn ExportListener>,
 ) -> Result<(), MobileError> {
-    let context = context()?;
-    let job = context
-        .exporter
-        .begin()
-        .map_err(|_| MobileError::Busy("An export is already running.".to_owned()))?;
-    let request = session.export_request(&settings)?;
+    let trace_id = NEXT_EXPORT_TRACE.fetch_add(1, Ordering::Relaxed);
+    let started = Instant::now();
+    let output_extension = std::path::Path::new(&settings.output)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("unknown");
+    log::info!(
+        "DIAGNOSTIC trace_id={trace_id} event=export.start resolution_short_side={} fps={} bitrate_kbps={} codec={} output_extension={}",
+        settings.resolution,
+        settings.fps,
+        settings.bitrate_kbps,
+        if settings.hevc { "hevc" } else { "h264" },
+        output_extension
+    );
+
+    let context = match context() {
+        Ok(context) => context,
+        Err(error) => {
+            log::error!("DIAGNOSTIC trace_id={trace_id} event=export.rejected reason=engine_not_started");
+            return Err(error);
+        }
+    };
+    let job = match context.exporter.begin() {
+        Ok(job) => job,
+        Err(_) => {
+            log::warn!("DIAGNOSTIC trace_id={trace_id} event=export.rejected reason=already_running");
+            return Err(MobileError::Busy("An export is already running.".to_owned()));
+        }
+    };
+
+    let prepare_started = Instant::now();
+    let request = match session.export_request(&settings) {
+        Ok(request) => request,
+        Err(error) => {
+            log::error!(
+                "DIAGNOSTIC trace_id={trace_id} event=export.prepare_failed elapsed_us={} error={error}",
+                prepare_started.elapsed().as_micros()
+            );
+            drop(job);
+            return Err(error);
+        }
+    };
+    log::info!(
+        "DIAGNOSTIC trace_id={trace_id} event=export.request_ready prepare_elapsed_us={} width={} height={} rate_num={} rate_den={} clip_count={}",
+        prepare_started.elapsed().as_micros(),
+        request.width,
+        request.height,
+        request.rate_num,
+        request.rate_den,
+        request.clips.len()
+    );
+
     std::thread::Builder::new()
         .name("capcraft-export".to_owned())
         .spawn(move || {
             let cancel = job.cancel_handle();
             let mut last = -1.0f32;
+            let mut last_logged_fraction = -1.0f32;
+            let mut last_stage: Option<&'static str> = None;
+            let mut last_progress_log = Instant::now();
+            log::info!("DIAGNOSTIC trace_id={trace_id} event=export.worker_started");
+
             let result = concat_host::export::run(&request, &cancel, |progress: Progress| {
                 let fraction = fraction_of(progress);
                 if fraction - last >= 0.005 || fraction >= 1.0 {
                     last = fraction;
                     listener.on_progress(fraction);
                 }
+
+                // Stage changes are immediate; periodic snapshots are capped at one per 5s.
+                let stage_changed = last_stage != Some(progress.stage);
+                if stage_changed || last_progress_log.elapsed() >= Duration::from_secs(5) || fraction >= 1.0 {
+                    log::info!(
+                        "DIAGNOSTIC trace_id={trace_id} event=export.progress stage={} stage_changed={} frame={} total_frames={} fraction={:.4} fraction_delta={:.4} elapsed_us={}",
+                        progress.stage,
+                        stage_changed,
+                        progress.frame,
+                        progress.total,
+                        fraction,
+                        if last_logged_fraction < 0.0 { fraction } else { fraction - last_logged_fraction },
+                        started.elapsed().as_micros()
+                    );
+                    last_stage = Some(progress.stage);
+                    last_logged_fraction = fraction;
+                    last_progress_log = Instant::now();
+                }
             });
+
             match result {
-                Ok(path) => listener.on_done(path),
-                Err(message) => listener.on_failed(message, job.cancelled()),
+                Ok(path) => {
+                    let output = std::fs::metadata(&path).ok();
+                    log::info!(
+                        "DIAGNOSTIC trace_id={trace_id} event=export.completed elapsed_us={} output_bytes={} output_size_available={} cancel_requested={}",
+                        started.elapsed().as_micros(),
+                        output.as_ref().map_or(0, std::fs::Metadata::len),
+                        output.is_some(),
+                        job.cancelled()
+                    );
+                    listener.on_done(path);
+                }
+                Err(message) => {
+                    let cancelled = job.cancelled();
+                    log::error!(
+                        "DIAGNOSTIC trace_id={trace_id} event=export.failed elapsed_us={} cancelled={} error={message}",
+                        started.elapsed().as_micros(),
+                        cancelled
+                    );
+                    listener.on_failed(message, cancelled);
+                }
             }
             drop(job);
         })
-        .map_err(|error| MobileError::Failed(format!("could not start the export: {error}")))?;
+        .map_err(|error| {
+            log::error!(
+                "DIAGNOSTIC trace_id={trace_id} event=export.thread_spawn_failed elapsed_us={} error={error}",
+                started.elapsed().as_micros()
+            );
+            MobileError::Failed(format!("could not start the export: {error}"))
+        })?;
     Ok(())
 }
 
