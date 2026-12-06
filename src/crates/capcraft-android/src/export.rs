@@ -112,7 +112,7 @@ pub fn start_export(
         Err(error) => {
             log::error!(
                 "DIAGNOSTIC trace_id={trace_id} event=export.prepare_failed elapsed_us={} error={error}",
-                prepare_started.elapsed().as_micros()
+                prepare_worker_started.elapsed().as_micros()
             );
             drop(job);
             return Err(error);
@@ -128,6 +128,7 @@ pub fn start_export(
         request.clips.len()
     );
 
+    let worker_started = started.clone();
     std::thread::Builder::new()
         .name("capcraft-export".to_owned())
         .spawn(move || {
