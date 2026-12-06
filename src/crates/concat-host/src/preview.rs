@@ -572,6 +572,12 @@ impl Monitor {
     pub fn clear(&self) {
         crate::scheduler().release_ahead();
         self.pool.clear();
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_ref() {
+            gpu.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .shrink_pool(0.0);
+        }
         *self
             .plan
             .lock()
