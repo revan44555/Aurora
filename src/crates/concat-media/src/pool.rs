@@ -741,6 +741,13 @@ type HeldStills = (
 /// and shows one.
 const STILLS_HELD: usize = 24;
 
+fn app_memory_class_limit() -> Option<u64> {
+    std::env::var("AURORA_APP_MEMORY_LIMIT_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|bytes| *bytes > 0)
+}
+
 impl ReaderPool {
     /// A pool with `cache_bytes` of frame cache and up to `max_readers` warm
     /// decoders. A quarter of the budget goes to treated frames, which are
@@ -764,9 +771,9 @@ impl ReaderPool {
         }
     }
 
-    /// 512 MB of frames, eight warm readers - enough for a busy timeline.
+    /// 512 MB by default, eight warm readers; Android's app memory class can lower the cache.
     pub fn with_defaults() -> Self {
-        Self::new(512 * 1024 * 1024, 8)
+        Self::new(Self::frame_budget_for(None, app_memory_class_limit()), 8)
     }
 
     /// The frame cache a machine with `total_memory` bytes of RAM gets: a
@@ -1798,6 +1805,14 @@ pub(crate) mod tests {
     /// is fitted and treated as before, `any_size` notwithstanding.
     /// The frame cache is a sixteenth of physical memory, held between 256 MB and 1 GB,
     /// unless an application memory class supplies a lower Android-safe ceiling.
+    #[test]
+    fn an_android_memory_class_limits_default_export_pools() {
+        const MB: u64 = 1024 * 1024;
+        assert_eq!(ReaderPool::frame_budget_for(None, Some(256 * MB)), 64 * MB as usize);
+        assert_eq!(ReaderPool::frame_budget_for(None, Some(512 * MB)), 128 * MB as usize);
+        assert_eq!(ReaderPool::frame_budget_for(None, None), 512 * MB as usize);
+    }
+
     #[test]
     fn the_frame_cache_is_sized_to_the_machine() {
         const MB: u64 = 1024 * 1024;
