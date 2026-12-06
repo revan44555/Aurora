@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.os.Debug
+import android.os.PowerManager
 import android.system.Os
 import android.util.Log
 import io.github.artcraftandroid.capcraft.core.init
@@ -37,6 +38,25 @@ class CapCraftApplication : Application() {
 
     @Volatile
     private var engineLoaded = false
+
+    override fun onCreate() {
+        super.onCreate()
+        // Thermal observation only: do not throttle decoding/export until measurements
+        // establish a device-safe policy. Android 10+ is guaranteed by minSdk 29.
+        getSystemService(PowerManager::class.java)?.addThermalStatusListener(mainExecutor) { status ->
+            val label = when (status) {
+                PowerManager.THERMAL_STATUS_NONE -> "none"
+                PowerManager.THERMAL_STATUS_LIGHT -> "light"
+                PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
+                PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+                PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
+                PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
+                else -> "unknown"
+            }
+            Log.i("AuroraThermal", "thermalStatus=$label level=$status")
+        }
+    }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
