@@ -34,7 +34,20 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: 75dd6fccb2edd189b2a1662058bda2037833e1d7.
+Repository revision inspected: 8997fd59b88fdc3cbcbaa8b57e4a99843e051c7e.
+
+### Implementation status on main (2026-12-07)
+
+The encoder-worker portion has been implemented, but Phase A is not complete:
+
+- `concat-export/src/lib.rs` opens and uses the FFmpeg encoder on a dedicated `aurora-export-encoder` thread.
+- Rendered frames are transferred through a bounded synchronous channel with capacity 2. This allows encoding to overlap some subsequent decode/compositing work while applying backpressure.
+- Dropping the writer (including the export-cancellation path) signals the worker to discard frames still queued. A frame already dequeued or executing inside FFmpeg cannot be interrupted safely; the writer joins the worker before returning.
+- Slow-frame diagnostics distinguish `encoder_queue_wait_us` from the cumulative `encoder_busy_us_total`. The latter is the worker's completed `write_frame` time observed at log time; it is not a per-frame encode duration.
+- The GPU compositor still has one reusable readback target per SDR/HDR mode. `render_and_read()` submits a copy and `read_back()` waits for the map/device before returning. There is not yet a multi-slot asynchronous readback ring or an export-side submit/collect pipeline.
+- GPU-to-YUV conversion and Android MediaCodec Surface input are not implemented. The existing CPU frame handoff and FFmpeg pixel-format conversion remain in the path.
+
+This is a scheduling improvement, not evidence of a measured speedup. The Release workflow and a same-device benchmark must pass before performance or correctness acceptance can be claimed.
 
 - concat-render/src/gpu.rs: render_and_read() renders and resolves the frame, copies the output texture to a staging buffer, submits, then calls read_back().
 - read_back() calls map_async(MapMode::Read), then self.wait(); self.wait() uses device.poll(PollType::Wait { submission_index: None, ... }). The render path therefore waits for GPU work before returning an owned Frame.
