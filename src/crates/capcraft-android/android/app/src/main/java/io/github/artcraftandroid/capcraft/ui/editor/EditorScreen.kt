@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.artcraftandroid.capcraft.core.Motion
+import io.github.artcraftandroid.capcraft.core.diagnosticEvent
 import io.github.artcraftandroid.capcraft.engine.Media
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.clock
@@ -323,7 +324,13 @@ private class ScrubMeter {
     fun rest(width: Int, height: Int) {
         if (frames == 0) return
         val span = (last - first).coerceAtLeast(1L)
-        android.util.Log.d("CapCraft", "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, frames * 1e9 / span, busy / 1e6 / frames, width, height))
+        val fps = frames * 1e9 / span
+        val averageMs = busy / 1e6 / frames
+        diagnosticEvent(
+            "preview.scrub_summary",
+            "frames=$frames fps=%.2f average_frame_ms=%.2f width=$width height=$height".format(java.util.Locale.US, fps, averageMs),
+        )
+        android.util.Log.d("CapCraft", "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, fps, averageMs, width, height))
         frames = 0
         busy = 0L
     }
@@ -360,11 +367,29 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
             val den = (vm.timeline?.fpsDen ?: 1L).coerceAtLeast(1L)
             fun frameAt(us: Long) = us * num / (den * 1_000_000L)
             fun timeOf(frame: Long) = (4 * frame + 1) * den * 1_000_000L / (4 * num)
+            var renderedFrames = 0
+            var renderNanos = 0L
+            var maxRenderNanos = 0L
             suspend fun make(frame: Long): Bitmap? {
-                val pic = withContext(Threads.preview) {
-                    runCatching { s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING) }.getOrNull()
-                } ?: return null
-                val b = pic.intoBitmap(buffers.take()) ?: return null
+                val started = System.nanoTime()
+                val result = withContext(Threads.preview) {
+                    runCatching { s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING) }
+                }
+                val elapsed = System.nanoTime() - started
+                renderedFrames++
+                renderNanos += elapsed
+                maxRenderNanos = maxOf(maxRenderNanos, elapsed)
+                val pic = result.getOrElse {
+                    diagnosticEvent(
+                        "preview.frame_failed",
+                        "motion=playing frame=$frame width=$width height=$height elapsed_us=${elapsed / 1_000} error=${it.javaClass.simpleName}",
+                    )
+                    return null
+                }
+                val b = pic.intoBitmap(buffers.take()) ?: run {
+                    diagnosticEvent("preview.bitmap_conversion_failed", "motion=playing frame=$frame width=$width height=$height")
+                    return null
+                }
                 buffers.put(b)
                 return b
             }
@@ -389,9 +414,21 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                     frames++
                     val now = System.nanoTime()
                     if (now - since >= 2_000_000_000L) {
-                        android.util.Log.d("CapCraft", "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped))
+                        val fps = frames * 1e9 / (now - since)
+                        val averageRenderMs = if (renderedFrames > 0) renderNanos / 1e6 / renderedFrames else 0.0
+                        val maxRenderMs = maxRenderNanos / 1e6
+                        diagnosticEvent(
+                            "preview.playback_summary",
+                            "displayed_frames=$frames rendered_frames=$renderedFrames fps=%.2f skipped_frames=$skipped average_render_ms=%.2f max_render_ms=%.2f width=$width height=$height".format(
+                                java.util.Locale.US, fps, averageRenderMs, maxRenderMs,
+                            ),
+                        )
+                        android.util.Log.d("CapCraft", "preview %.1f fps at %dx%d, %d frames skipped".format(fps, width, height, skipped))
                         frames = 0
                         skipped = 0
+                        renderedFrames = 0
+                        renderNanos = 0L
+                        maxRenderNanos = 0L
                         since = now
                     }
                     readyFrame = frame + 1
@@ -401,11 +438,25 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
         } else {
             suspend fun show(at: Long, motion: Motion) {
                 val started = System.nanoTime()
-                val pic = withContext(Threads.preview) {
-                    runCatching { s.frame(at, width.toUInt(), height.toUInt(), motion) }.getOrNull()
-                } ?: return
+                val result = withContext(Threads.preview) {
+                    runCatching { s.frame(at, width.toUInt(), height.toUInt(), motion) }
+                }
+                val elapsed = System.nanoTime() - started
+                val pic = result.getOrElse {
+                    diagnosticEvent(
+                        "preview.frame_failed",
+                        "motion=${motion.name.lowercase()} time_us=$at width=$width height=$height elapsed_us=${elapsed / 1_000} error=${it.javaClass.simpleName}",
+                    )
+                    return
+                }
                 if (motion == Motion.SCRUBBING) meter.add(started)
-                val b = pic.intoBitmap(buffers.take()) ?: return
+                val b = pic.intoBitmap(buffers.take()) ?: run {
+                    diagnosticEvent(
+                        "preview.bitmap_conversion_failed",
+                        "motion=${motion.name.lowercase()} time_us=$at width=$width height=$height",
+                    )
+                    return
+                }
                 buffers.put(b)
                 vm.lastFrame = b
                 image = b.asImageBitmap()
