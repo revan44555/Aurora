@@ -30,8 +30,9 @@ androidComponents {
 }
 
 dependencies {
-    // Macrobenchmark code in a com.android.test module uses the Android test classpath.
-    androidTestImplementation(libs.androidx.benchmark.macro)
-    androidTestImplementation(libs.androidx.test.ext.junit)
-    androidTestImplementation(libs.androidx.test.runner)
+    // A com.android.test module exposes the test APK's compile/runtime classpath
+    // through the standard implementation configuration (not androidTestImplementation).
+    implementation(libs.androidx.benchmark.macro)
+    implementation(libs.androidx.test.ext.junit)
+    implementation(libs.androidx.test.runner)
 }
