@@ -112,7 +112,7 @@ pub fn start_export(
         Err(error) => {
             log::error!(
                 "DIAGNOSTIC trace_id={trace_id} event=export.prepare_failed elapsed_us={} error={error}",
-                prepare_worker_started.elapsed().as_micros()
+                prepare_started.elapsed().as_micros()
             );
             drop(job);
             return Err(error);
@@ -157,7 +157,7 @@ pub fn start_export(
                         progress.total,
                         fraction,
                         if last_logged_fraction < 0.0 { fraction } else { fraction - last_logged_fraction },
-                        started.elapsed().as_micros()
+                        worker_started.elapsed().as_micros()
                     );
                     last_stage = Some(progress.stage);
                     last_logged_fraction = fraction;
@@ -170,7 +170,7 @@ pub fn start_export(
                     let output = std::fs::metadata(&path).ok();
                     log::info!(
                         "DIAGNOSTIC trace_id={trace_id} event=export.completed elapsed_us={} output_bytes={} output_size_available={} cancel_requested={}",
-                        started.elapsed().as_micros(),
+                        worker_started.elapsed().as_micros(),
                         output.as_ref().map_or(0, std::fs::Metadata::len),
                         output.is_some(),
                         job.cancelled()
@@ -181,7 +181,7 @@ pub fn start_export(
                     let cancelled = job.cancelled();
                     log::error!(
                         "DIAGNOSTIC trace_id={trace_id} event=export.failed elapsed_us={} cancelled={} error={message}",
-                        started.elapsed().as_micros(),
+                        worker_started.elapsed().as_micros(),
                         cancelled
                     );
                     listener.on_failed(message, cancelled);
