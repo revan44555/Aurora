@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+   >
 
     <!-- downloading the speech and cutout models, only when the user asks for those features -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -28,11 +28,6 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.CapCraft">
-
-        <!-- Permit shell-driven Macrobenchmark tracing without making the release app debuggable. -->
-        <profileable
-            android:shell="true"
-            tools:targetApi="29" />
 
         <activity
             android:name=".MainActivity"
