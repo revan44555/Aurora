@@ -193,6 +193,27 @@ fn start_logging(dirs: &AppDirs) {
 pub fn engine_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
+/// A bounded diagnostic event from the Android UI layer. Details must contain
+/// technical measurements only; callers must never pass URIs, file paths,
+/// media names, user text, tokens, or content.
+#[uniffi::export]
+pub fn diagnostic_event(event: String, details: String) {
+    let event: String = event
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
+        .take(64)
+        .collect();
+    let details: String = details
+        .chars()
+        .filter(|character| !matches!(character, '\n' | '\r'))
+        .take(512)
+        .collect();
+    if event.is_empty() {
+        log::warn!("DIAGNOSTIC source=android_ui event=invalid_event_name");
+        return;
+    }
+    log::info!("DIAGNOSTIC source=android_ui event={event} details={details}");
+}
 
 /// Gives back memory kept for later - decoded frames, readers - for when the
 /// editor closes or the system asks the app to use less.
