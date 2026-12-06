@@ -576,8 +576,9 @@ impl MobileSession {
             bytes.unwrap_or(0)
         );
         let inserted = self.add_to_bin(path, summary.to_new_media());
-        if inserted.is_ok() {
-            log::info!("DIAGNOSTIC event=media_bin.inserted elapsed_us={}", started.elapsed().as_micros());
+        match &inserted {
+            Ok(_) => log::info!("DIAGNOSTIC event=media_bin.inserted elapsed_us={}", started.elapsed().as_micros()),
+            Err(error) => log::error!("DIAGNOSTIC event=media_bin.insert_failed elapsed_us={} error={error}", started.elapsed().as_micros()),
         }
         inserted
     }
