@@ -525,7 +525,7 @@ val graphicsPathNativeBuild = tasks.register<GraphicsPathNativeBuild>("buildGrap
     ndkDir.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
     abis.set(rustAbis)
     minApi.set(29)
-    sourceDir.set(layout.projectDirectory.dir("graphics-path-native/src/main/cpp"))
+    sourceDir.set(rootProject.layout.projectDirectory.dir("graphics-path-native/src/main/cpp"))
 }
 val patchedGraphicsPathAar = tasks.register<PatchGraphicsPathAar>("patchGraphicsPathAar") {
     group = "build"
