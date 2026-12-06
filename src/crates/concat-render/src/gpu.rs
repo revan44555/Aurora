@@ -724,8 +724,7 @@ struct Target {
     padded_row: usize,
 }
 
-/// Presentable output textures, in a ring: the window may still be
-/// sampling the last one while the next is drawn.
+/// One submitted frame and the independent buffer its pixels are copied into.
 struct Readback {
     width: u32,
     height: u32,
@@ -742,6 +741,8 @@ struct Readback {
 /// At most three frames may be waiting for GPU readback.
 const READBACKS: usize = 3;
 
+/// Presentable output textures, in a ring: the window may still be
+/// sampling the last one while the next is drawn.
 struct Presentable {
     width: u32,
     height: u32,
