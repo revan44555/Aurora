@@ -3,6 +3,8 @@ package io.github.artcraftandroid.capcraft.engine
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.util.Log
 import android.net.Uri
 import android.provider.OpenableColumns
 import io.github.artcraftandroid.capcraft.core.mediaFolder
@@ -13,16 +15,32 @@ import java.io.FileOutputStream
 object Media {
     /** Copies [uri] into the project's media folder and returns the copy. */
     fun importUri(context: Context, projectPath: String, uri: Uri): File {
+        val started = SystemClock.elapsedRealtimeNanos()
         val resolver = context.contentResolver
         val dir = File(mediaFolder(projectPath))
         val name = safeName(displayName(resolver, uri))
         val out = uniqueFile(dir, name)
-        resolver.openInputStream(uri)?.use { input -> FileOutputStream(out).use { input.copyTo(it, 1 shl 16) } }
-            ?: throw IllegalStateException("Could not read the file.")
-        // kept so the picker can mark what is in this project already
-        runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
-        return out
+        val mime = resolver.getType(uri) ?: "unknown"
+        Log.i(TAG, "event=media_import.start mime=$mime extension=${out.extension.ifBlank { "unknown" }}")
+        try {
+            val copiedBytes = resolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(out).use { output -> input.copyTo(output, 1 shl 16) }
+            } ?: throw IllegalStateException("Could not read the file.")
+            // kept so the picker can mark what is in this project already
+            runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
+            val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+            val throughputMbps = if (elapsedMs > 0) copiedBytes * 8.0 / (elapsedMs * 1000.0) else 0.0
+            Log.i(TAG, "event=media_import.completed bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=${"%.2f".format(java.util.Locale.US, throughputMbps)}")
+            return out
+        } catch (error: Exception) {
+            val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+            Log.e(TAG, "event=media_import.failed elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}", error)
+            out.delete()
+            throw error
+        }
     }
+
+    private const val TAG = "CapCraftMedia"
 
     /** The file in a project's folder listing the phone's media brought into it, a URI a line. */
     const val IMPORTED = "imported.txt"
