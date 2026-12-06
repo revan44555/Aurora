@@ -23,22 +23,73 @@ object Media {
         Log.i(TAG, "event=media_import.start source=content_resolver")
         try {
             val dir = File(mediaFolder(projectPath))
+            val nameStarted = SystemClock.elapsedRealtimeNanos()
             val name = safeName(displayName(resolver, uri))
+            val nameElapsedMs = (SystemClock.elapsedRealtimeNanos() - nameStarted) / 1_000_000L
             val destination = uniqueFile(dir, name)
             out = destination
+
+            val mimeStarted = SystemClock.elapsedRealtimeNanos()
             val mime = resolver.getType(uri) ?: "unknown"
+            val mimeElapsedMs = (SystemClock.elapsedRealtimeNanos() - mimeStarted) / 1_000_000L
             val extension = destination.extension.ifBlank { "unknown" }
-            diagnosticEvent("media_import.metadata", "mime=$mime extension=$extension")
-            val copiedBytes = resolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(destination).use { output -> input.copyTo(output, 1 shl 16) }
-            } ?: throw IllegalStateException("Could not read the file.")
+            diagnosticEvent(
+                "media_import.metadata",
+                "mime=$mime extension=$extension display_name_ms=$nameElapsedMs mime_lookup_ms=$mimeElapsedMs",
+            )
+
+            val openStarted = SystemClock.elapsedRealtimeNanos()
+            val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Could not read the file.")
+            val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
+            diagnosticEvent("media_import.input_opened", "elapsed_ms=$openElapsedMs")
+            val copyStarted = SystemClock.elapsedRealtimeNanos()
+            var copiedBytes = 0L
+            var lastProgressBytes = 0L
+            var lastProgressAt = copyStarted
+            input.use { source ->
+                FileOutputStream(destination).use { output ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        output.write(buffer, 0, count)
+                        copiedBytes += count
+                        val now = SystemClock.elapsedRealtimeNanos()
+                        if (copiedBytes - lastProgressBytes >= 16L * 1024 * 1024 ||
+                            now - lastProgressAt >= 2_000_000_000L
+                        ) {
+                            val elapsedMs = (now - copyStarted) / 1_000_000L
+                            val throughputMbps = if (elapsedMs > 0) copiedBytes * 8.0 / (elapsedMs * 1000.0) else 0.0
+                            val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
+                            diagnosticEvent(
+                                "media_import.progress",
+                                "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput",
+                            )
+                            lastProgressBytes = copiedBytes
+                            lastProgressAt = now
+                        }
+                    }
+                }
+            }
+            val copyElapsedMs = (SystemClock.elapsedRealtimeNanos() - copyStarted) / 1_000_000L
             // kept so the picker can mark what is in this project already
+            val indexStarted = SystemClock.elapsedRealtimeNanos()
             runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
+            val indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
-            val throughputMbps = if (elapsedMs > 0) copiedBytes * 8.0 / (elapsedMs * 1000.0) else 0.0
+            val throughputMbps = if (copyElapsedMs > 0) copiedBytes * 8.0 / (copyElapsedMs * 1000.0) else 0.0
             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
-            diagnosticEvent("media_import.completed", "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput")
-            Log.i(TAG, "event=media_import.completed bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput")
+            diagnosticEvent(
+                "media_import.completed",
+                "bytes=$copiedBytes total_ms=$elapsedMs name_ms=$nameElapsedMs mime_ms=$mimeElapsedMs " +
+                    "open_ms=$openElapsedMs copy_ms=$copyElapsedMs index_ms=$indexElapsedMs throughput_mbps=$throughput",
+            )
+            Log.i(
+                TAG,
+                "event=media_import.completed bytes=$copiedBytes total_ms=$elapsedMs open_ms=$openElapsedMs " +
+                    "copy_ms=$copyElapsedMs throughput_mbps=$throughput",
+            )
             return destination
         } catch (error: Exception) {
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
@@ -82,14 +133,19 @@ object Media {
 
     fun uniqueFile(dir: File, name: String): File {
         dir.mkdirs()
-        var f = File(dir, name)
-        var i = 1
         val stem = name.substringBeforeLast('.')
         val ext = name.substringAfterLast('.', "")
-        while (f.exists()) {
-            f = File(dir, if (ext.isEmpty()) "$stem ($i)" else "$stem ($i).$ext")
+        var i = 0
+        while (true) {
+            val candidateName = when {
+                i == 0 -> name
+                ext.isEmpty() -> "$stem ($i)"
+                else -> "$stem ($i).$ext"
+            }
+            val candidate = File(dir, candidateName)
+            // Reserve the destination atomically so concurrent imports cannot overwrite one another.
+            if (candidate.createNewFile()) return candidate
             i++
         }
-        return f
     }
 }
