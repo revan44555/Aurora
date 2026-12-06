@@ -28,7 +28,7 @@ use resolve::{
     BuiltTimeline, TransitionSpan, Treatment, animation_of, build_timeline, quantise, quantise_at,
 };
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -48,7 +48,7 @@ use concat_media::{
 };
 use concat_project::model::{AppliedFilter, ClipMask, ColorSpace, Cutout};
 use concat_render::{
-    Compositor, FramePlan, PlannedLayer, PlannedTreatment, Transition, WgpuCompositor, plan_frame,
+    Compositor, Drawn, FramePlan, PlannedLayer, PlannedTreatment, Transition, WgpuCompositor, plan_frame,
 };
 use concat_vision::{Mapping, MaskStore};
 use serde::Deserialize;
@@ -2394,6 +2394,22 @@ impl Compositor for EffectClock<'_> {
         self.inner.render(&shifted)
     }
 
+    fn submit(&mut self, plan: &FramePlan) -> bool {
+        if self.offset == Rational::ZERO {
+            return self.inner.submit(plan);
+        }
+        let mut shifted = plan.clone();
+        shifted.time += self.offset;
+        for layer in &mut shifted.layers {
+            layer.clip_start += self.offset;
+        }
+        self.inner.submit(&shifted)
+    }
+
+    fn collect(&mut self) -> Option<Drawn> {
+        self.inner.collect()
+    }
+
     fn combine(
         &mut self,
         width: u32,
@@ -2420,20 +2436,14 @@ impl Compositor for EffectClock<'_> {
 /// treatments in a copy of its own only when one is live, which most frames
 /// have none of - the export and the monitor both draw every frame through
 /// here, and the copy is a whole plan's worth of layers and passes.
-fn composite_treated(
-    compositor: &mut dyn Compositor,
-    plan: &FramePlan,
-    treatments: &[Treatment],
-    transitions: &[TransitionSpan],
-) -> Frame {
+fn planned_treatments(plan: &FramePlan, treatments: &[Treatment]) -> Vec<PlannedTreatment> {
     let time = plan.time;
     let mut live: Vec<&Treatment> = treatments
         .iter()
         .filter(|treatment| treatment.covers(time))
         .collect();
     live.sort_by_key(|treatment| treatment.track);
-    let planned: Vec<PlannedTreatment> = live
-        .iter()
+    live.iter()
         .map(|treatment| PlannedTreatment {
             track: treatment.track,
             effects: treatment.passes_at(time),
@@ -2441,24 +2451,32 @@ fn composite_treated(
             clip_start: treatment.start.as_f64() as f32,
             clip_length: (treatment.end - treatment.start).as_f64() as f32,
         })
-        .collect();
-    // A packaged transition live at this instant combines the outgoing stack
-    // with the incoming picture through its shader, and an adjustment layer
-    // live over the same frame grades it where it sits: one above the
-    // incoming lane grades the combined picture, one below grades the
-    // stacks being combined. Leaving the pairing to the dissolve turned
-    // every transition under a filter layer into a plain fade.
-    if let Some(span) = transitions.iter().find(|span| span.covers(time))
-        && let Some(frame) = combine_transition(compositor, plan, span, &planned)
+        .collect()
+}
+
+/// A plan ready to submit, with the live adjustment layers resolved at its
+/// timestamp. Packaged transitions remain on the synchronous path.
+fn treated_plan(plan: &FramePlan, treatments: &[Treatment]) -> FramePlan {
+    let mut prepared = plan.clone();
+    prepared.treatments = planned_treatments(plan, treatments);
+    prepared
+}
+
+/// Draws `plan` with every treatment live at its instant applied to the
+/// stack beneath its track. Packaged transitions use their two-input path.
+fn composite_treated(
+    compositor: &mut dyn Compositor,
+    plan: &FramePlan,
+    treatments: &[Treatment],
+    transitions: &[TransitionSpan],
+) -> Frame {
+    let prepared = treated_plan(plan, treatments);
+    if let Some(span) = transitions.iter().find(|span| span.covers(plan.time))
+        && let Some(frame) = combine_transition(compositor, plan, span, &prepared.treatments)
     {
         return frame;
     }
-    if planned.is_empty() && plan.treatments.is_empty() {
-        return compositor.render(plan);
-    }
-    let mut plan = plan.clone();
-    plan.treatments = planned;
-    compositor.render(&plan)
+    compositor.render(&prepared)
 }
 
 /// The two pictures a packaged transition combines: the outgoing stack,
