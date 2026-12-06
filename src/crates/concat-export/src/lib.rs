@@ -2365,8 +2365,10 @@ fn render_picture(
             let live: Vec<ClipId> = plan.layers.iter().map(|layer| layer.clip).collect();
             decoders.retain(|clip, _| live.contains(clip));
 
-            if progress_due(index, said.elapsed()) {
-                reporter.emit(index, total_frames, stage);
+            let completed_frames =
+                (index + 1 - i64::try_from(in_flight.len()).unwrap_or(i64::MAX)).max(0);
+            if completed_frames > 0 && progress_due(index, said.elapsed()) {
+                reporter.emit(completed_frames - 1, total_frames, stage);
                 said = std::time::Instant::now();
             }
         }
@@ -2423,7 +2425,10 @@ fn render_picture(
         }
 
         match encoder.finish(total_frames) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                reporter.emit(total_frames - 1, total_frames, stage);
+                return Ok(());
+            }
             Err(error) => {
                 again_in_software(
                     &error.message,
