@@ -980,15 +980,18 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     suspend fun close() {
         saveJob?.cancel()
         val empty = timeline?.rows?.all { it.clips.isEmpty() } ?: false
-        withContext(Threads.commands) {
-            runCatching { pause() }
-            runCatching { clearPlayback() }
-            if (empty) {
-                runCatching { io.github.artcraftandroid.capcraft.core.deleteProject(path) }
-            } else {
-                runCatching { session?.save() }.onFailure { fail(it) }
+        val result = withContext(Threads.commands) {
+            runCatching {
+                runCatching { pause() }
+                runCatching { clearPlayback() }
+                if (empty) {
+                    io.github.artcraftandroid.capcraft.core.deleteProject(path)
+                } else {
+                    session?.save()
+                }
             }
         }
+        result.onFailure { fail(it) }
     }
 
     override fun onCleared() {
