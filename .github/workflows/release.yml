@@ -236,7 +236,7 @@ jobs:
           for apk in dist/*.apk; do
             certs="$("$apksigner" verify --print-certs "$apk")"
             mapfile -t signer_digests < <(
-              sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]:]+).*/\\1/p' <<<"$certs" |
+              sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]:]+).*/\1/p' <<<"$certs" |
                 tr -d ':' | tr '[:lower:]' '[:upper:]'
             )
             if [ "${#signer_digests[@]}" -ne 1 ]; then
