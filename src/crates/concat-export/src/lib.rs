@@ -2301,9 +2301,21 @@ fn render_picture(
             }
             let encode_queue_wait = encode_started.elapsed();
             if let Some(error) = encode_failure {
-                // The worker has stopped and released its codec before the
-                // export is restarted on the software encoder.
+                // The worker has stopped and released its codec. Retire the
+                // already-submitted GPU frames too: this pass restarts at
+                // frame zero and must not leave stale readbacks on the device.
                 drop(encoder);
+                while !in_flight.is_empty() {
+                    let _ = collect_gpu_frames(
+                        &mut compositor,
+                        effect_offset,
+                        &mut in_flight,
+                        &mut losses,
+                        hdr,
+                        &treatments,
+                        &transitions,
+                    )?;
+                }
                 again_in_software(
                     &error.message,
                     error.stalled_on_hardware,
@@ -2503,16 +2515,6 @@ fn collect_gpu_frames(
             "the GPU compositor had no completed readback for export frame {index}"
         )),
     }
-}
-
-/// Writes one completed frame and restarts the whole pass on the software
-/// encoder if the hardware encoder stopped accepting frames.
-fn write_export_frame(
-    encoder: &EncoderWriter,
-    index: i64,
-    frame: Frame,
-) -> Result<(), EncoderFailure> {
-    encoder.write_frame(index, frame)
 }
 
 /// The stage an export reports while it renders again on the CPU's
