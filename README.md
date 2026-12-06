@@ -182,8 +182,3 @@ Build time dependencies:
 [AGPL-3.0-or-later](LICENSE), Aurora for Android is not affiliated with, endorsed by or connected to ByteDance or CapCut.
 
 <br>
-
-## Misc info for myself
-
-Try to use [semantic commit](https://kapeli.com/cheat_sheets/Semantic_Commits.docset/Contents/Resources/Documents/index)
-messages. Use `feat:` / `fix:` / `chore:` / `docs:` / etc.
