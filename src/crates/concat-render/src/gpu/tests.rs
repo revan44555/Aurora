@@ -2465,3 +2465,27 @@ fn a_background_is_wiped_with_its_picture() {
         "the edge is the picture's"
     );
 }
+
+/// Two submitted frames keep independent readback buffers and are collected
+/// in submission order, even while the second frame is already in flight.
+#[test]
+fn asynchronous_readbacks_preserve_frame_order() {
+    let Some(mut gpu) = gpu() else { return };
+    let (width, height) = (64, 32);
+    let red = plan(width, height, vec![layer(solid(width, height, [255, 0, 0, 255]))]);
+    let blue = plan(width, height, vec![layer(solid(width, height, [0, 0, 255, 255]))]);
+
+    assert!(gpu.submit(&red), "first frame should be submitted");
+    assert!(gpu.submit(&blue), "second frame should be submitted");
+
+    let Some(crate::Drawn::Rgba(first)) = gpu.collect() else {
+        panic!("first submitted frame should be collected");
+    };
+    let Some(crate::Drawn::Rgba(second)) = gpu.collect() else {
+        panic!("second submitted frame should be collected");
+    };
+    assert_eq!(first.pixel(32, 16), Some([255, 0, 0, 255]));
+    assert_eq!(second.pixel(32, 16), Some([0, 0, 255, 255]));
+    assert!(gpu.collect().is_none(), "all submitted frames were collected");
+}
+
