@@ -2291,6 +2291,8 @@ fn render_picture(
             }
             let composite_elapsed = composite_started.elapsed();
 
+            let completed_count = completed.len();
+            let last_completed = completed.last().map(|(frame, _)| *frame);
             let encode_started = Instant::now();
             let mut encode_failure = None;
             for (completed_index, completed_frame) in completed {
@@ -2330,20 +2332,31 @@ fn render_picture(
             let frame_elapsed = frame_started.elapsed();
             if frame_elapsed >= Duration::from_millis(100) && should_log_slow_export_frame() {
                 log::warn!(
-                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} elapsed_us={} prepare_decode_us={} gpu_submit_us={} encoder_queue_wait_us={} encoder_busy_us_total={} gpu_in_flight={} layer_count={} width={} height={} software_encoder={}",
+                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} iteration_elapsed_us={} prepare_decode_us={} gpu_pipeline_backpressure_us={} gpu_in_flight={} layer_count={} width={} height={} software_encoder={}",
                     index,
                     total_frames,
                     time.as_f64(),
                     frame_elapsed.as_micros(),
                     prepare_elapsed.as_micros(),
                     composite_elapsed.as_micros(),
-                    encode_queue_wait.as_micros(),
-                    encoder.busy_micros(),
                     in_flight.len(),
                     frame_plan.layers.len(),
                     request.width,
                     request.height,
                     options.software_only
+                );
+            }
+            if completed_count > 0
+                && encode_queue_wait >= Duration::from_millis(50)
+                && should_log_slow_export_frame()
+            {
+                log::warn!(
+                    "DIAGNOSTIC event=export.encoder_queue_wait frames_completed={} last_completed_frame={} queue_wait_us={} encoder_busy_us_total={} gpu_in_flight={}",
+                    completed_count,
+                    last_completed.unwrap_or(-1),
+                    encode_queue_wait.as_micros(),
+                    encoder.busy_micros(),
+                    in_flight.len()
                 );
             }
 
