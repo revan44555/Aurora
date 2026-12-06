@@ -1165,7 +1165,7 @@ pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String,
 /// on Windows laptops with NVIDIA chips it was a road that ended in the
 /// driver at the first frame, taking the app with it and leaving nothing
 /// in the log (issue #202).
-pub /// A bounded, dedicated encoder worker. FFmpeg's codec and format contexts
+/// A bounded, dedicated encoder worker. FFmpeg's codec and format contexts
 /// are opened and used on this thread; the render thread only transfers
 /// owned frames through a two-frame queue, allowing decode/compositing of
 /// the next frame to overlap the previous frame's encode.
@@ -1332,7 +1332,7 @@ impl Drop for EncoderWriter {
     }
 }
 
-fn render_on(
+pub fn render_on(
     request: &ExportRequest,
     compositor: Option<WgpuCompositor>,
     mut reporter: Reporter<'_>,
