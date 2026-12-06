@@ -212,7 +212,7 @@ impl Monitor {
         let elapsed = started.elapsed();
         if elapsed >= Duration::from_millis(50) {
             log::warn!(
-                "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_us={} moving={}",
+                "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_s={:.6} moving={}",
                 elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving
             );
         }
@@ -339,7 +339,7 @@ impl Monitor {
         let elapsed = started.elapsed();
         if elapsed >= Duration::from_millis(50) {
             log::warn!(
-                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} width={} height={} time_us={} moving={}",
+                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} width={} height={} time_s={:.6} moving={}",
                 elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving
             );
         }
