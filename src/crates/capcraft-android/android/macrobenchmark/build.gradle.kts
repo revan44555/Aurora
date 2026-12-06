@@ -23,8 +23,13 @@ android {
             // The tested app is minified; the benchmark APK must also enable R8
             // so AGP's checkTestedAppObfuscationRelease accepts this pairing.
             isMinifyEnabled = true
-            // This test APK has its own R8 pass and must not inherit the app's rules.
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+
+            // Keep AGP's standard rules for the minified test APK.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+
+            // TestBuildType.testProguardFiles is specifically consumed when processing
+            // test code. Putting this file in proguardFiles does not configure that pass.
+            testProguardFiles("proguard-rules.pro")
         }
     }
 }
