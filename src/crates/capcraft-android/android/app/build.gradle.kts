@@ -1,3 +1,6 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
@@ -21,6 +24,22 @@ require(rustAbis.all { it in supportedAbis }) {
     "Unsupported capcraft.abis=$rustAbis; supported Android ABIs are $supportedAbis"
 }
 val minApi = 29
+
+// Resolve the upstream AAR separately so its classes and metadata can be retained while
+// replacing only its incompatible prebuilt JNI library with a reproducible NDK rebuild.
+val graphicsPathOriginalAar = configurations.create("graphicsPathOriginalAar") {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
+// Prevent Compose's transitive copy from reintroducing the upstream native binary. The patched
+// AAR is added explicitly below; compile/runtime classpaths still receive its classes.
+configurations.configureEach {
+    if (name.endsWith("CompileClasspath") || name.endsWith("RuntimeClasspath")) {
+        exclude(group = "androidx.graphics", module = "graphics-path")
+    }
+}
 
 // The app's version: gradle.properties' capcraft.version. The version code follows from it
 // (0.0.1-beta → 101, 0.0.1-beta.2 → 102, 0.0.1 → 199, 0.1.0-beta → 10001), times ten plus the ABI
@@ -128,6 +147,119 @@ abstract class CargoNdkBuild : DefaultTask() {
             }
             val destination = File(out, abi).apply { mkdirs() }
             libraries.forEach { library -> library.copyTo(File(destination, library.name), overwrite = true) }
+        }
+    }
+}
+
+/**
+ * Rebuilds AndroidX Graphics Path's JNI library with explicit 16 KB LOAD and GNU_RELRO alignment.
+ * The C++ sources and ABI contract are the upstream AndroidX implementation.
+ */
+abstract class GraphicsPathNativeBuild : DefaultTask() {
+    @get:Inject abstract val execOperations: ExecOperations
+    @get:Input abstract val ndkDir: Property<String>
+    @get:Input abstract val abis: ListProperty<String>
+    @get:Input abstract val minApi: Property<Int>
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceDir: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val cmake = System.getenv("CMAKE")?.takeIf { it.isNotBlank() } ?: "cmake"
+        val output = outputDir.get().asFile
+        output.deleteRecursively()
+        output.mkdirs()
+
+        for (abi in abis.get()) {
+            val build = File(temporaryDir, abi).apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            execOperations.exec {
+                commandLine(
+                    cmake, "-S", sourceDir.get().asFile.absolutePath, "-B", build.absolutePath,
+                    "-DCMAKE_TOOLCHAIN_FILE=${ndkDir.get()}/build/cmake/android.toolchain.cmake",
+                    "-DANDROID_ABI=$abi",
+                    "-DANDROID_PLATFORM=android-${minApi.get()}",
+                    "-DANDROID_STL=none",
+                    "-DCMAKE_BUILD_TYPE=Release",
+                )
+            }
+            execOperations.exec {
+                commandLine(cmake, "--build", build.absolutePath, "--config", "Release", "--parallel", "2")
+            }
+
+            val library = File(build, "libandroidx.graphics.path.so")
+            if (!library.isFile) {
+                throw GradleException("CMake did not produce libandroidx.graphics.path.so for $abi in ${build.absolutePath}")
+            }
+            library.copyTo(File(output, "$abi/libandroidx.graphics.path.so").apply { parentFile.mkdirs() }, overwrite = true)
+        }
+    }
+}
+
+/**
+ * Replaces only the selected ABI's native library inside the upstream AAR. Its Java/Kotlin
+ * bytecode, manifest, resources, and metadata remain byte-for-byte sourced from AndroidX.
+ */
+abstract class PatchGraphicsPathAar : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val originalAar: RegularFileProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val replacementLibraries: DirectoryProperty
+    @get:Input abstract val abis: ListProperty<String>
+    @get:OutputFile abstract val outputAar: RegularFileProperty
+
+    @TaskAction
+    fun patch() {
+        val selectedAbis = abis.get().toSet()
+        val replacementRoot = replacementLibraries.get().asFile
+        val output = outputAar.get().asFile
+        output.parentFile.mkdirs()
+        output.delete()
+
+        val replaced = mutableSetOf<String>()
+        ZipInputStream(originalAar.get().asFile.inputStream().buffered()).use { input ->
+            ZipOutputStream(output.outputStream().buffered()).use { archive ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    val match = Regex("""jni/([^/]+)/libandroidx\.graphics\.path\.so""").matchEntire(entry.name)
+                    val abi = match?.groupValues?.get(1)
+                    val replacement = if (abi != null && abi in selectedAbis) {
+                        File(replacementRoot, "$abi/libandroidx.graphics.path.so")
+                    } else {
+                        null
+                    }
+
+                    if (replacement != null && !replacement.isFile) {
+                        throw GradleException("Missing rebuilt graphics-path library for $abi: ${replacement.absolutePath}")
+                    }
+                    if (replacement != null && !replaced.add(abi!!)) {
+                        throw GradleException("The upstream graphics-path AAR contains duplicate JNI entries for $abi")
+                    }
+
+                    archive.putNextEntry(ZipEntry(entry.name).apply {
+                        if (entry.time >= 0) time = entry.time
+                    })
+                    if (replacement != null) {
+                        replacement.inputStream().buffered().use { it.copyTo(archive) }
+                    } else {
+                        input.copyTo(archive)
+                    }
+                    archive.closeEntry()
+                    input.closeEntry()
+                }
+            }
+        }
+
+        val missing = selectedAbis - replaced
+        if (missing.isNotEmpty()) {
+            output.delete()
+            throw GradleException(
+                "The upstream graphics-path AAR did not contain JNI entries for: ${missing.sorted().joinToString()}. " +
+                    "Refusing to package an unpatched native library.",
+            )
         }
     }
 }
@@ -386,6 +518,24 @@ androidComponents {
 }
 
 
+// Rebuild the one transitive AndroidX JNI dependency that currently fails the GNU_RELRO check.
+val graphicsPathNativeBuild = tasks.register<GraphicsPathNativeBuild>("buildGraphicsPathNative") {
+    group = "build"
+    description = "Rebuilds AndroidX Graphics Path with 16 KB GNU_RELRO alignment"
+    ndkDir.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
+    abis.set(rustAbis)
+    minApi.set(minApi)
+    sourceDir.set(layout.projectDirectory.dir("graphics-path-native/src/main/cpp"))
+}
+val patchedGraphicsPathAar = tasks.register<PatchGraphicsPathAar>("patchGraphicsPathAar") {
+    group = "build"
+    description = "Packages the rebuilt AndroidX Graphics Path JNI library into the upstream AAR"
+    originalAar.set(layout.file(providers.provider { graphicsPathOriginalAar.singleFile }))
+    replacementLibraries.set(graphicsPathNativeBuild.flatMap { it.outputDir })
+    abis.set(rustAbis)
+    outputAar.set(layout.buildDirectory.file("generated/graphics-path/graphics-path-1.1.0-16kb.aar"))
+}
+
 // Fail closed when a release artifact is requested without an explicit release identity.
 // Debug builds remain unaffected; unsigned release builds require the deliberate opt-in above.
 gradle.taskGraph.whenReady {
@@ -415,6 +565,12 @@ tasks.configureEach {
 }
 
 dependencies {
+    add(graphicsPathOriginalAar.name, "androidx.graphics:graphics-path:1.1.0@aar")
+    implementation(files(patchedGraphicsPathAar.flatMap { it.outputAar }))
+    // Preserve the upstream graphics-path AAR's POM runtime dependencies after substituting
+    // the patched local AAR (Gradle file dependencies do not carry Maven transitivity).
+    implementation("androidx.core:core:1.12.0")
+    implementation("androidx.collection:collection:1.5.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
