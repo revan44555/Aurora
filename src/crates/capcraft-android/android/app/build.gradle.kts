@@ -85,9 +85,15 @@ abstract class CargoNdkBuild : DefaultTask() {
         val out = outputDir.get().asFile.absolutePath
         // Reproducible: the library mustn't hold the paths it was built in.
         val cargoHome = System.getenv("CARGO_HOME")?.takeIf { it.isNotBlank() } ?: File(System.getProperty("user.home"), ".cargo").absolutePath
+        // CARGO_ENCODED_RUSTFLAGS takes precedence over RUSTFLAGS. Preserve the
+        // Android 16 KB ELF page-size linker flag here as well as the reproducible
+        // path remapping; otherwise this assignment silently drops mobile-env.sh's
+        // RUSTFLAGS and the Rust-built .so can remain 4 KB aligned.
         val remap = listOf(
             "--remap-path-prefix=${File(workspaceDir.get()).absolutePath}=/capcraft",
             "--remap-path-prefix=$cargoHome=/cargo",
+            "-C",
+            "link-arg=-Wl,-z,max-page-size=16384",
         )
         execOperations.exec {
             workingDir(workspaceDir.get())
