@@ -2473,10 +2473,26 @@ fn asynchronous_readbacks_preserve_frame_order() {
     let Some(mut gpu) = gpu() else { return };
     // Odd dimensions exercise row padding as well as independent buffers.
     let (width, height) = (65, 33);
-    let red = plan(width, height, vec![layer(solid(width, height, [255, 0, 0, 255]))]);
-    let blue = plan(width, height, vec![layer(solid(width, height, [0, 0, 255, 255]))]);
-    let green = plan(width, height, vec![layer(solid(width, height, [0, 255, 0, 255]))]);
-    let black = plan(width, height, vec![layer(solid(width, height, [0, 0, 0, 255]))]);
+    let red = plan(
+        width,
+        height,
+        vec![layer(solid(width, height, [255, 0, 0, 255]))],
+    );
+    let blue = plan(
+        width,
+        height,
+        vec![layer(solid(width, height, [0, 0, 255, 255]))],
+    );
+    let green = plan(
+        width,
+        height,
+        vec![layer(solid(width, height, [0, 255, 0, 255]))],
+    );
+    let black = plan(
+        width,
+        height,
+        vec![layer(solid(width, height, [0, 0, 0, 255]))],
+    );
 
     assert!(gpu.submit(&red), "first frame should be submitted");
     assert!(gpu.submit(&blue), "second frame should be submitted");
