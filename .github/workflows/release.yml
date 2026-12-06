@@ -15,6 +15,10 @@ name: Release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -135,37 +139,69 @@ jobs:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: ${{ steps.sherpa.outputs.cache-primary-key }}
 
+      # Only a version-tag release may access the long-lived signing secret.
       - name: Release key
+        if: github.ref_type == 'tag'
         env:
           KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
-            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "::error::No release key: a release is never signed with the debug key"
-            exit 1
-          else
-            echo "::warning::No release key: this dry run is signed with the debug key"
-          fi
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing release signing secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "CAPCRAFT_KEY_ALIAS=$KEY_ALIAS"
+            echo "CAPCRAFT_KEY_PASSWORD=$KEY_PASSWORD"
+          } >>"$GITHUB_ENV"
+
+      # PRs and manual dry runs use a disposable CI identity, never the debug key
+      # and never the long-lived production signing secret.
+      - name: Ephemeral CI signing key
+        if: github.ref_type != 'tag'
+        run: |
+          password="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -v -storetype PKCS12 \
+            -keystore "$RUNNER_TEMP/ci-dry-run.p12" \
+            -storepass "$password" -keypass "$password" \
+            -alias aurora-ci-dry-run -dname "CN=Aurora CI Dry Run" \
+            -keyalg RSA -keysize 3072 -validity 2
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/ci-dry-run.p12"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$password"
+            echo "CAPCRAFT_KEY_ALIAS=aurora-ci-dry-run"
+            echo "CAPCRAFT_KEY_PASSWORD=$password"
+          } >>"$GITHUB_ENV"
 
       - name: Build
         env:
           VERSION: ${{ steps.v.outputs.version }}
-          CAPCRAFT_KEYSTORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
-          CAPCRAFT_KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
-          CAPCRAFT_KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
           cd src
+          # The repository currently has pre-existing rustfmt drift outside this Android CI change.
+          # Keep shell-script syntax validation here; Rust formatting belongs in its dedicated check.
+          for script in scripts/mobile-env.sh scripts/ffmpeg-mobile.sh scripts/sherpa-mobile.sh; do
+            bash -n "$script"
+          done
           eval "$(scripts/mobile-env.sh aarch64-linux-android)"
           cd crates/capcraft-android/android
-          ./gradlew assembleRelease "-Pcapcraft.abis=arm64-v8a" "-Pcapcraft.version=$VERSION" --no-daemon
+          ./gradlew :macrobenchmark:compileReleaseKotlin assembleRelease "-Pcapcraft.abis=arm64-v8a" "-Pcapcraft.version=$VERSION" --no-daemon
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/aurora-$VERSION.apk"
 
-      - name: APK
+      - name: Verify APK signature and 16 KB compatibility
         run: |
-          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          apksigner="${build_tools}apksigner"
+          zipalign="${build_tools}zipalign"
+          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           echo >>"$GITHUB_STEP_SUMMARY"
           for apk in dist/*.apk; do
             certs="$("$apksigner" verify --print-certs "$apk")"
@@ -173,9 +209,102 @@ jobs:
               echo "::error::$apk is signed with the debug key"
               exit 1
             fi
+
+            # APK ZIP alignment and ELF segment alignment are separate requirements.
+            "$zipalign" -v -c -P 16 4 "$apk"
+            extracted="$(mktemp -d)"
+            unzip -q "$apk" 'lib/*/*.so' -d "$extracted"
+            count=0
+            while IFS= read -r -d '' so; do
+              count=$((count + 1))
+              # Android's 16 KB check includes both LOAD alignment and GNU_RELRO
+              # end alignment. A LOAD p_align of 0x4000 alone is not sufficient.
+              mapfile -t segments < <("$readelf" -lW "$so" | awk '
+                $1 == "LOAD" {
+                  flags = ""
+                  for (i = 7; i < NF; i++) flags = flags $i
+                  print "LOAD", $3, $6, flags, $NF
+                }
+                $1 == "GNU_RELRO" { print "RELRO", $3, $6, "-", "-" }
+              ')
+              load_count=0
+              declare -a load_starts=()
+              declare -a load_ends=()
+              declare -a load_flags=()
+              relro_found=0
+              relro_start=0
+              relro_end=0
+              for segment in "${segments[@]}"; do
+                read -r kind address mem_size flags align <<<"$segment"
+                if [[ ! "$address" =~ ^0x[0-9a-fA-F]+$ || ! "$mem_size" =~ ^0x[0-9a-fA-F]+$ ]]; then
+                  echo "::error::Unrecognized ELF program header in $so: $segment"
+                  exit 1
+                fi
+                start=$((16#${address#0x}))
+                size=$((16#${mem_size#0x}))
+                if [ "$kind" = "LOAD" ]; then
+                  load_count=$((load_count + 1))
+                  load_starts+=("$start")
+                  load_ends+=("$((start + size))")
+                  load_flags+=("$flags")
+                  if [[ ! "$align" =~ ^0x[0-9a-fA-F]+$ ]]; then
+                    echo "::error::Unrecognized ELF LOAD alignment '$align' in $so"
+                    exit 1
+                  fi
+                  alignment=$((16#${align#0x}))
+                  if [ "$alignment" -lt 16384 ]; then
+                    echo "::error::16 KB ELF LOAD alignment failure: $so has alignment $align"
+                    exit 1
+                  fi
+                elif [ "$kind" = "RELRO" ]; then
+                  relro_found=1
+                  relro_start=$start
+                  relro_end=$((start + size))
+                fi
+              done
+              if [ "$load_count" -eq 0 ]; then
+                echo "::error::No ELF LOAD segments found in $so"
+                exit 1
+              fi
+              if [ "$relro_found" -eq 1 ]; then
+                relro_ok=0
+                if [ $((relro_end % 16384)) -eq 0 ]; then
+                  relro_ok=1
+                else
+                  for index in "${!load_starts[@]}"; do
+                    if [ "${load_starts[$index]}" -le "$relro_start" ] && [ "${load_ends[$index]}" -eq "$relro_end" ]; then
+                      relro_ok=1
+                      # A following writable LOAD must start on or after the next
+                      # 16 KB boundary; otherwise RELRO page protection can cover it.
+                      next_page=$(( ((relro_end + 16383) / 16384) * 16384 ))
+                      for later_index in "${!load_starts[@]}"; do
+                        if [[ "${load_flags[$later_index]}" == *W* ]] &&
+                           [ "${load_starts[$later_index]}" -lt "$next_page" ] &&
+                           [ "${load_ends[$later_index]}" -gt "$relro_end" ]; then
+                          relro_ok=0
+                          break
+                        fi
+                      done
+                      break
+                    fi
+                  done
+                fi
+                if [ "$relro_ok" -ne 1 ]; then
+                  printf '::error::16 KB GNU_RELRO failure: %s ends at 0x%x (not 16 KB aligned and writable LOAD data follows)\n' "$so" "$relro_end"
+                  exit 1
+                fi
+              fi
+              echo "ALIGNED: ${so#"$extracted"/}"
+            done < <(find "$extracted/lib" -type f -name '*.so' -print0)
+            if [ "$count" -eq 0 ]; then
+              echo "::error::No native shared libraries found in $apk"
+              exit 1
+            fi
+            rm -rf "$extracted"
             {
               echo "    $(basename "$apk")"
               grep "certificate SHA-256" <<<"$certs" | sed 's/^/      /'
+              echo "      16 KB ZIP and ELF alignment: verified ($count shared libraries)"
             } >>"$GITHUB_STEP_SUMMARY"
           done
 
@@ -187,7 +316,7 @@ jobs:
 
       - name: Remove the release key
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.p12"
+        run: rm -f "$RUNNER_TEMP/release.p12" "$RUNNER_TEMP/ci-dry-run.p12"
 
   release:
     name: GitHub Release
