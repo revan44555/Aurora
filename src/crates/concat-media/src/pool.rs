@@ -1794,25 +1794,23 @@ pub(crate) mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// The scrub benchmark. One pass over the footage decodes it; a second
-    /// pass with an effect on costs no decode, only a filter; a third pass
-    /// with the crop changed costs no decode either; and the fourth pass,
-    /// back to the first pass's knobs, costs nothing at all. Timings are
-    /// printed for a person; the counts are what is asserted.
-    /// A request at any size with nothing to treat is served the source
-    /// frame at its level, fitted by no one here: no treated frame is made
-    /// and every size asked for is the same cached frame. With a chain it
-    /// is fitted and treated as before, `any_size` notwithstanding.
-    /// The frame cache is a sixteenth of physical memory, held between 256 MB and 1 GB,
-    /// unless an application memory class supplies a lower Android-safe ceiling.
+    /// The default export pool obeys Android's application memory class when one is supplied.
     #[test]
     fn an_android_memory_class_limits_default_export_pools() {
         const MB: u64 = 1024 * 1024;
-        assert_eq!(ReaderPool::frame_budget_for(None, Some(256 * MB)), 64 * MB as usize);
-        assert_eq!(ReaderPool::frame_budget_for(None, Some(512 * MB)), 128 * MB as usize);
+        assert_eq!(
+            ReaderPool::frame_budget_for(None, Some(256 * MB)),
+            64 * MB as usize
+        );
+        assert_eq!(
+            ReaderPool::frame_budget_for(None, Some(512 * MB)),
+            128 * MB as usize
+        );
         assert_eq!(ReaderPool::frame_budget_for(None, None), 512 * MB as usize);
     }
 
+    /// The frame cache is a sixteenth of physical memory, held between 256 MB and 1 GB,
+    /// unless an application memory class supplies a lower Android-safe ceiling.
     #[test]
     fn the_frame_cache_is_sized_to_the_machine() {
         const MB: u64 = 1024 * 1024;
