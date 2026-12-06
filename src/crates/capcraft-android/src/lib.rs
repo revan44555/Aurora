@@ -200,7 +200,7 @@ pub fn engine_version() -> String {
 pub fn diagnostic_event(event: String, details: String) {
     let event: String = event
         .chars()
-        .filter(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
+        .filter(|character| character.is_ascii_alphanumeric() || matches!(*character, '.' | '_' | '-'))
         .take(64)
         .collect();
     let details: String = details
