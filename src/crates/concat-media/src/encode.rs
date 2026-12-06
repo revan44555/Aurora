@@ -1202,6 +1202,9 @@ pub struct Encoder {
     output: format::context::Output,
     encoder: encoder::video::Encoder,
     scaler: scaling::Context,
+    /// Reused input storage for RGB frames. The scaler consumes it synchronously,
+    /// so unlike the encoder output it is safe to overwrite for the next frame.
+    rgba: Video,
     /// The encoder's time base, and the stream's after the header was
     /// written - the muxer is free to pick its own.
     encoder_time_base: ffmpeg::Rational,
@@ -1666,6 +1669,11 @@ impl Encoder {
             output,
             encoder,
             scaler,
+            rgba: Video::new(
+                if deep { Pixel::RGBA64LE } else { Pixel::RGBA },
+                width,
+                height,
+            ),
             encoder_time_base: time_base,
             stream_time_base,
             width,
@@ -1899,17 +1907,12 @@ impl FrameSink for Encoder {
                 }),
             });
         }
-        let (pixel, bytes) = if deep {
-            (Pixel::RGBA64LE, 8)
-        } else {
-            (Pixel::RGBA, 4)
-        };
+        let bytes = if deep { 8 } else { 4 };
         let copy_started = Instant::now();
-        let mut rgba = Video::new(pixel, self.width, self.height);
         {
-            let stride = rgba.stride(0);
+            let stride = self.rgba.stride(0);
             let row = self.width as usize * bytes;
-            let data = rgba.data_mut(0);
+            let data = self.rgba.data_mut(0);
             for (y, source) in frame.pixels().chunks_exact(row).enumerate() {
                 data[y * stride..y * stride + row].copy_from_slice(source);
             }
@@ -1921,7 +1924,7 @@ impl FrameSink for Encoder {
         let convert_started = Instant::now();
         let mut converted = Video::empty();
         self.scaler
-            .run(&rgba, &mut converted)
+            .run(&self.rgba, &mut converted)
             .map_err(|error| ffi::fail("convert", &self.path, error))?;
         let convert_elapsed = convert_started.elapsed();
         converted.set_pts(Some(self.written as i64));
