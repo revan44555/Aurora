@@ -570,6 +570,7 @@ impl Monitor {
     /// Forgets every cached frame, reader and plan, for when the project
     /// closes.
     pub fn clear(&self) {
+        crate::scheduler().release_ahead();
         self.pool.clear();
         *self
             .plan

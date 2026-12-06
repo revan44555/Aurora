@@ -388,7 +388,12 @@ impl Prefetcher {
                         .filter_map(|request| shared.pool.frame(request).ok())
                         .collect();
                     if current() {
-                        lock(&shared.pinned).push((moment.time, frames));
+                        let mut pinned = lock(&shared.pinned);
+                        // Recheck under the lock: memory trimming may have advanced the generation
+                        // while this worker was waiting to pin its decoded frames.
+                        if current() {
+                            pinned.push((moment.time, frames));
+                        }
                     }
                 }
                 if current() {
@@ -441,6 +446,22 @@ impl Prefetcher {
             },
             max_queue_wait_us: wait_max_ns / 1_000,
         }
+    }
+
+    /// Releases queued and pinned playback-ahead frames without destroying the scheduler.
+    /// A running decode from the old generation cannot pin its result after this returns.
+    pub fn release_ahead(&self) {
+        self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        let mut queue = lock(&self.lane.queue);
+        let mut queued = lock(&self.shared.queued);
+        let mut pinned = lock(&self.shared.pinned);
+        queue.lanes[Priority::Playback as usize].clear();
+        queued.clear();
+        pinned.clear();
+        drop(pinned);
+        drop(queued);
+        drop(queue);
+        self.lane.ready.notify_all();
     }
 
     /// Frames decoded ahead of the cursor and not yet passed.
@@ -956,6 +977,10 @@ mod tests {
             pool.stats().since(before).decoded > 0,
             "the passed instant was never decoded"
         );
+
+        prefetcher.release_ahead();
+        assert_eq!(prefetcher.held_ahead(), 0, "pinned frames are released");
+        assert_eq!(prefetcher.pending(Priority::Playback), 0, "queued playback frames are released");
 
         let _ = std::fs::remove_file(&path);
     }
