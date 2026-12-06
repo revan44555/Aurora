@@ -26,7 +26,9 @@ This document records the current implementation boundaries and the order in whi
 
 Build a repeatable baseline before changing decode, rendering, or cache policies.
 
-- Add a dedicated Android Macrobenchmark target for cold start, home-to-editor, opening a representative project, timeline scrubbing, preview settling, and export initiation/completion.
+- Added: a separate `:macrobenchmark` `com.android.test` module targets the optimized `:app` release variant. It currently measures cold and warm app startup with five iterations each. The release manifest is `profileable` for shell-driven traces but remains non-debuggable.
+- Run from `src/crates/capcraft-android/android/` on a physical Android 10+ device with the repository's Rust/NDK/mobile dependencies installed: `./gradlew :macrobenchmark:connectedCheck`.
+- Current scope limitation: startup tests measure Activity first-display startup; they do not yet measure engine-ready time, project opening, scrubbing, preview latency, or export. Those scenarios need stable test projects and explicit UI synchronization before they can produce trustworthy measurements.
 - Record frame timing (frame time / jank), startup time, memory (Java, native and process PSS), and battery/thermal state.
 - Add Rust spans/counters around probe, decode, cache hit/miss/eviction, prefetch queue wait, composition, and export stages. Keep high-frequency per-frame logging disabled in normal release builds.
 - Store device model, Android build, ABI, media properties, project complexity, resolution, frame rate, and warm/cold cache state with each run.
@@ -45,7 +47,7 @@ Build a repeatable baseline before changing decode, rendering, or cache policies
 
 - Implemented: the Application registers an Android `PowerManager` thermal-status listener (minSdk 29) and records status transitions under `AuroraThermal`. This is observational only; it does not change export or preview scheduling.
 - Next, correlate thermal transitions with export duration, preview frame time, CPU/GPU load, and battery state on physical devices.
-- Only after that correlation, Then, only after device tests, consider reducing nonessential background proxy/thumbnail work and preview refresh frequency while export is active and the device is thermally constrained.
+- Only after that correlation and physical-device tests, consider reducing nonessential background proxy/thumbnail work and preview refresh frequency while export is active and the device is thermally constrained.
 - Never silently lower the user's requested export resolution, frame rate, or quality. Any export-quality change must be explicit.
 - Restore normal background scheduling after export and thermal recovery; test cancellation and app background/foreground transitions.
 
@@ -78,3 +80,19 @@ Build a repeatable baseline before changing decode, rendering, or cache policies
 - A change is not complete because it compiles: it must pass functional tests and show no regression in playback, scrubbing, export correctness, or memory stability.
 - Keep the existing Android application ID, Rust/Kotlin bridge contracts, and release reproducibility behavior unchanged unless a separately reviewed change requires otherwise.
 - Baseline Profile generation/packaging is currently disabled by an explicit reproducible-build rule in `app/build.gradle.kts`. Revisit that deliberately as a separate release-artifact decision; do not enable it as an incidental benchmark dependency.
+
+
+### Macrobenchmark module usage
+
+The benchmark module is isolated from the production app's source set and dependencies. It targets the app's existing optimized `release` variant; no extra app build type, Baseline Profile plugin, or Baseline Profile packaging has been enabled.
+
+From `src/crates/capcraft-android/android/`:
+
+```sh
+./gradlew :macrobenchmark:tasks
+./gradlew :macrobenchmark:connectedCheck
+```
+
+Run on a physical device (not an emulator) with adequate battery and a stable thermal state. The target app's release build invokes the Rust/NDK build, so prepare the same mobile build environment documented by `src/scripts/mobile-env.sh`. Macrobenchmark output includes startup timing distributions and Perfetto traces. The current tests deliberately use only Android's launch-start measurement; they do not claim to measure the asynchronous Rust engine becoming ready. Do not compare results across different devices, OS builds, power modes, or media/project states.
+
+The application manifest's `<profileable android:shell="true" />` declaration permits shell profiling while keeping `debuggable=false`. This is required for representative Macrobenchmark traces and does not turn on app debugging. Baseline Profile generation remains disabled to preserve the repository's explicit reproducible-build policy.
