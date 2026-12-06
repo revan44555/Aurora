@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 #include <sys/cdefs.h>
+#include <stddef.h>
 
 // The following structures declare the minimum we need + a marker (generationId) to
 // validate the data during debugging. There may be more fields in the Skia structures
