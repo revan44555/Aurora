@@ -155,23 +155,37 @@ struct Job {
 
 impl Job {
     fn new(task: impl FnOnce() + Send + 'static) -> Self {
-        Self { queued_at: Instant::now(), task: Box::new(task) }
+        Self {
+            queued_at: Instant::now(),
+            task: Box::new(task),
+        }
     }
 }
 
 /// A snapshot of scheduler pressure and queue-wait latency.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct SchedulerStats {
+    /// Jobs waiting for playback frames.
     pub pending_playback: usize,
+    /// Jobs waiting for timeline filmstrips.
     pub pending_filmstrip: usize,
+    /// Jobs waiting for bin-card artwork.
     pub pending_poster: usize,
+    /// Jobs waiting for audio waveforms.
     pub pending_waveform: usize,
+    /// Jobs waiting for non-interactive artwork.
     pub pending_artwork: usize,
+    /// Jobs waiting for proxy generation.
     pub pending_proxy: usize,
+    /// Jobs currently running.
     pub running: usize,
+    /// Worker threads configured for this scheduler.
     pub workers: usize,
+    /// Jobs started since this scheduler was created.
     pub jobs_started: u64,
+    /// Average time jobs waited before a worker started them.
     pub average_queue_wait_us: u64,
+    /// Longest observed queue wait since scheduler creation.
     pub max_queue_wait_us: u64,
 }
 
@@ -420,7 +434,11 @@ impl Prefetcher {
             running: queue.running,
             workers: self.lane.workers,
             jobs_started,
-            average_queue_wait_us: if jobs_started == 0 { 0 } else { wait_total_ns / jobs_started / 1_000 },
+            average_queue_wait_us: if jobs_started == 0 {
+                0
+            } else {
+                wait_total_ns / jobs_started / 1_000
+            },
             max_queue_wait_us: wait_max_ns / 1_000,
         }
     }
@@ -558,11 +576,54 @@ mod tests {
         });
         prefetcher.drain();
         assert_eq!(ran.load(Ordering::SeqCst), 1, "the job after the panic ran");
+        let stats = prefetcher.stats();
+        assert_eq!(stats.jobs_started, 2, "both jobs were measured");
+        assert_eq!(stats.running, 0, "no worker is left running");
+        assert_eq!(stats.workers, 1, "one worker was configured");
+
         let queue = lock(&prefetcher.lane.queue);
         assert_eq!(
             (queue.running, queue.background_running, queue.proxy_running),
             (0, 0, 0),
             "the counters came back down"
+        );
+    }
+
+    /// Queue depth is reported while a worker is busy, and the wait clock
+    /// includes the time a queued job spends behind that worker.
+    #[test]
+    fn scheduler_reports_queue_depth_and_wait_time() {
+        let pool = Arc::new(ReaderPool::new(1024, 1));
+        let prefetcher = Prefetcher::new(pool, 1);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        prefetcher.submit(Priority::Artwork, move || {
+            started_tx.send(()).expect("test receiver is alive");
+            release_rx.recv().expect("test releases the worker");
+        });
+        started_rx.recv().expect("worker started the blocking job");
+
+        let (playback_tx, playback_rx) = std::sync::mpsc::channel();
+        prefetcher.submit(Priority::Playback, move || {
+            playback_tx.send(()).expect("test receiver is alive");
+        });
+        let waiting = prefetcher.stats();
+        assert_eq!(waiting.pending_playback, 1);
+        assert_eq!(waiting.running, 1);
+        assert_eq!(waiting.pending_artwork, 0);
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        release_tx.send(()).expect("worker is still waiting");
+        playback_rx.recv().expect("playback job ran");
+        prefetcher.drain();
+
+        let finished = prefetcher.stats();
+        assert_eq!(finished.pending_playback, 0);
+        assert_eq!(finished.jobs_started, 2);
+        assert!(
+            finished.max_queue_wait_us >= 1_000,
+            "queued playback wait was only {} us",
+            finished.max_queue_wait_us
         );
     }
 

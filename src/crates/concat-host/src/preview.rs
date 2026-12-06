@@ -422,8 +422,16 @@ impl Monitor {
             let cache = self.pool.stats().since(cache_before);
             let memory = self.pool.cache_memory();
             let queue = crate::scheduler().stats();
-            let decode_average_us = if cache.decode_calls == 0 { 0 } else { cache.decode_total_ns / cache.decode_calls / 1_000 };
-            let seek_average_us = if cache.seek_calls == 0 { 0 } else { cache.seek_total_ns / cache.seek_calls / 1_000 };
+            let decode_average_us = if cache.decode_calls == 0 {
+                0
+            } else {
+                cache.decode_total_ns / cache.decode_calls / 1_000
+            };
+            let seek_average_us = if cache.seek_calls == 0 {
+                0
+            } else {
+                cache.seek_total_ns / cache.seek_calls / 1_000
+            };
             log::warn!(
                 "DIAGNOSTIC event=preview.frame_slow elapsed_us={} plan_us={} sources_us={} pixels_us={} decode_calls={} decode_total_us={} decode_average_us={} seek_calls={} seek_total_us={} seek_average_us={} queue_playback={} queue_filmstrip={} queue_poster={} queue_waveform={} queue_artwork={} queue_proxy={} queue_running={} queue_workers={} queue_jobs_started={} queue_wait_average_us={} queue_wait_max_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} source_misses={} treated_hits={} treated_misses={} treated={} source_evictions={} treated_evictions={} source_cache_bytes={} source_cache_budget={} treated_cache_bytes={} treated_cache_budget={}",
                 elapsed.as_micros(),
