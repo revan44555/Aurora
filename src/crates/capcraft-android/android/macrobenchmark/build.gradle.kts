@@ -1,5 +1,7 @@
 plugins {
-    alias(libs.plugins.android.test)
+    // AGP is already loaded by the root application plugin; avoid requesting a second,
+    // versioned copy whose classpath version Gradle cannot identify.
+    id(libs.plugins.android.test.get().pluginId)
 }
 
 android {
