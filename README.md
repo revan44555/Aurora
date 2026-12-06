@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Aurora.jpeg" alt="Aurora app icon" width="128">
+  <img src="src/crates/capcraft-android/android/app/src/main/res/drawable-nodpi/aurora_launcher.jpg" alt="Aurora app icon" width="128">
 </p>
 
 <h1 align="center">Aurora for Android</h1>
