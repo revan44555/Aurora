@@ -3852,11 +3852,11 @@ impl Compositor for WgpuCompositor {
                 depth_or_array_layers: 1,
             },
         );
-        let submission = self.queue.submit([encoder.finish()]);
         let (mapped_tx, mapped) = std::sync::mpsc::channel();
         staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
             let _ = mapped_tx.send(result);
         });
+        let submission = self.queue.submit([encoder.finish()]);
 
         let refused = pollster::block_on(validation.pop());
         let exhausted = pollster::block_on(memory.pop());
@@ -3884,6 +3884,11 @@ impl Compositor for WgpuCompositor {
             mapped,
             failed,
         });
+        if failed {
+            // Stop accepting more work after an error under this submission.
+            // The exporter will collect, observe the lost state, and redraw.
+            self.dead = true;
+        }
         self.retire();
         true
     }
