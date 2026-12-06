@@ -400,27 +400,49 @@ impl Monitor {
     ) -> Result<Vec<u8>, String> {
         let started = Instant::now();
         let cache_before = self.pool.stats();
+        let plan_started = Instant::now();
         let plan = self.plan_for(clips, settings, spec);
+        let plan_elapsed = plan_started.elapsed();
+
+        let mut sources_elapsed = Duration::ZERO;
+        let mut pixels_elapsed = Duration::ZERO;
         let result = (|| {
+            let source_started = Instant::now();
             let sources =
                 concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading())?;
-            sources.pixels()
+            sources_elapsed = source_started.elapsed();
+
+            let pixels_started = Instant::now();
+            let pixels = sources.pixels();
+            pixels_elapsed = pixels_started.elapsed();
+            pixels
         })();
         let elapsed = started.elapsed();
         if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
             let cache = self.pool.stats().since(cache_before);
+            let memory = self.pool.cache_memory();
             log::warn!(
-                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} treated_hits={} treated={} cached_bytes={}",
+                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} plan_us={} sources_us={} pixels_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} source_misses={} treated_hits={} treated_misses={} treated={} source_evictions={} treated_evictions={} source_cache_bytes={} source_cache_budget={} treated_cache_bytes={} treated_cache_budget={}",
                 elapsed.as_micros(),
+                plan_elapsed.as_micros(),
+                sources_elapsed.as_micros(),
+                pixels_elapsed.as_micros(),
                 spec.width,
                 spec.height,
                 spec.time,
                 spec.moving,
                 cache.decoded,
                 cache.source_hits,
+                cache.source_misses,
                 cache.treated_hits,
+                cache.treated_misses,
                 cache.treated,
-                self.pool.cached_bytes()
+                cache.source_evictions,
+                cache.treated_evictions,
+                memory.source_bytes,
+                memory.source_budget,
+                memory.treated_bytes,
+                memory.treated_budget
             );
         }
         if let Err(error) = &result {

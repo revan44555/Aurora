@@ -276,18 +276,19 @@ impl<K: Hash + Eq + Clone> FrameCache<K> {
         })
     }
 
-    fn insert(&mut self, key: K, frame: Arc<Frame>) {
+    fn insert(&mut self, key: K, frame: Arc<Frame>) -> u64 {
         let bytes = frame.pixels().len();
         // A frame larger than the whole budget would evict everything and
         // still not fit; hold it once without caching it.
         if bytes > self.budget {
-            return;
+            return 0;
         }
         self.tick += 1;
         if let Some((previous, _)) = self.frames.insert(key, (frame, self.tick)) {
             self.held -= previous.pixels().len();
         }
         self.held += bytes;
+        let mut evicted = 0;
         while self.held > self.budget {
             let Some(oldest) = self
                 .frames
@@ -297,10 +298,12 @@ impl<K: Hash + Eq + Clone> FrameCache<K> {
             else {
                 break;
             };
-            if let Some((evicted, _)) = self.frames.remove(&oldest) {
-                self.held -= evicted.pixels().len();
+            if let Some((frame, _)) = self.frames.remove(&oldest) {
+                self.held -= frame.pixels().len();
+                evicted += 1;
             }
         }
+        evicted
     }
 
     /// Drops every frame `doomed` says to.
@@ -316,6 +319,11 @@ impl<K: Hash + Eq + Clone> FrameCache<K> {
                 self.held -= frame.pixels().len();
             }
         }
+    }
+
+    /// Bytes this cache is allowed to hold.
+    pub fn budget(&self) -> usize {
+        self.budget
     }
 
     /// Bytes of frames held.
@@ -612,6 +620,39 @@ pub struct CacheStats {
     pub treated_hits: u64,
     /// Source frames put through a crop, a chain or a fit on the way out.
     pub treated: u64,
+    /// Requests that did not find a source frame in the cache.
+    pub source_misses: u64,
+    /// Requests that did not find a treated frame in the cache.
+    pub treated_misses: u64,
+    /// Frames removed by source-cache LRU eviction.
+    pub source_evictions: u64,
+    /// Frames removed by treated-cache LRU eviction.
+    pub treated_evictions: u64,
+}
+
+/// Current cache occupancy and its separate source/treated budgets.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct CacheMemory {
+    /// Bytes in the source-frame cache.
+    pub source_bytes: usize,
+    /// Maximum bytes in the source-frame cache.
+    pub source_budget: usize,
+    /// Bytes in the treated-frame cache.
+    pub treated_bytes: usize,
+    /// Maximum bytes in the treated-frame cache.
+    pub treated_budget: usize,
+}
+
+impl CacheMemory {
+    /// Total bytes currently held by both frame caches.
+    pub fn cached_bytes(self) -> usize {
+        self.source_bytes.saturating_add(self.treated_bytes)
+    }
+
+    /// Total byte budget across both frame caches.
+    pub fn budget_bytes(self) -> usize {
+        self.source_budget.saturating_add(self.treated_budget)
+    }
 }
 
 impl CacheStats {
@@ -622,6 +663,10 @@ impl CacheStats {
             source_hits: self.source_hits - earlier.source_hits,
             treated_hits: self.treated_hits - earlier.treated_hits,
             treated: self.treated - earlier.treated,
+            source_misses: self.source_misses - earlier.source_misses,
+            treated_misses: self.treated_misses - earlier.treated_misses,
+            source_evictions: self.source_evictions - earlier.source_evictions,
+            treated_evictions: self.treated_evictions - earlier.treated_evictions,
         }
     }
 }
@@ -632,6 +677,10 @@ struct Counters {
     source_hits: AtomicU64,
     treated_hits: AtomicU64,
     treated: AtomicU64,
+    source_misses: AtomicU64,
+    treated_misses: AtomicU64,
+    source_evictions: AtomicU64,
+    treated_evictions: AtomicU64,
 }
 
 /// Random access to frames across many files, cache in front, warm readers
@@ -821,11 +870,29 @@ impl ReaderPool {
         }
     }
 
+    /// Current occupancy and byte limits for both decoded-frame caches.
+    pub fn cache_memory(&self) -> CacheMemory {
+        let (source_bytes, source_budget) = self
+            .sources
+            .lock()
+            .map(|cache| (cache.held(), cache.budget()))
+            .unwrap_or_default();
+        let (treated_bytes, treated_budget) = self
+            .treated
+            .lock()
+            .map(|cache| (cache.held(), cache.budget()))
+            .unwrap_or_default();
+        CacheMemory {
+            source_bytes,
+            source_budget,
+            treated_bytes,
+            treated_budget,
+        }
+    }
+
     /// Bytes of decoded frames currently cached, source and treated.
     pub fn cached_bytes(&self) -> usize {
-        let sources = self.sources.lock().map(|cache| cache.held()).unwrap_or(0);
-        let treated = self.treated.lock().map(|cache| cache.held()).unwrap_or(0);
-        sources + treated
+        self.cache_memory().cached_bytes()
     }
 
     /// What the pool has done so far.
@@ -835,6 +902,10 @@ impl ReaderPool {
             source_hits: self.counters.source_hits.load(Ordering::Relaxed),
             treated_hits: self.counters.treated_hits.load(Ordering::Relaxed),
             treated: self.counters.treated.load(Ordering::Relaxed),
+            source_misses: self.counters.source_misses.load(Ordering::Relaxed),
+            treated_misses: self.counters.treated_misses.load(Ordering::Relaxed),
+            source_evictions: self.counters.source_evictions.load(Ordering::Relaxed),
+            treated_evictions: self.counters.treated_evictions.load(Ordering::Relaxed),
         }
     }
 
@@ -848,7 +919,8 @@ impl ReaderPool {
 
     fn remember_source(&self, key: SourceKey, frame: Arc<Frame>) {
         if let Ok(mut cache) = self.sources.lock() {
-            cache.insert(key, frame);
+            let evicted = cache.insert(key, frame);
+            self.counters.source_evictions.fetch_add(evicted, Ordering::Relaxed);
         }
     }
 
@@ -858,7 +930,8 @@ impl ReaderPool {
 
     fn remember_treated(&self, key: TreatedKey, frame: Arc<Frame>) {
         if let Ok(mut cache) = self.treated.lock() {
-            cache.insert(key, frame);
+            let evicted = cache.insert(key, frame);
+            self.counters.treated_evictions.fetch_add(evicted, Ordering::Relaxed);
         }
     }
 
@@ -978,6 +1051,7 @@ impl ReaderPool {
             Self::count(&self.counters.treated_hits);
             return Ok(frame);
         }
+        Self::count(&self.counters.treated_misses);
         let source = self.source_frame(&facts, &key.source)?;
         let treated = Arc::new(crate::treat::fit(
             &source,
@@ -1042,6 +1116,7 @@ impl ReaderPool {
             Self::count(&self.counters.treated_hits);
             return Ok(frame);
         }
+        Self::count(&self.counters.treated_misses);
         // A still held in memory has no file to open: it is cut to the size
         // and through the chain asked for, here, and kept like any frame.
         if let Some(source) = self.held_still(path) {
@@ -1082,6 +1157,7 @@ impl ReaderPool {
             Self::count(&self.counters.source_hits);
             return Ok(frame);
         }
+        Self::count(&self.counters.source_misses);
         let path = key.path.as_path();
         // A still held in memory has no file to open: it is cut to the
         // level asked for, here, and kept like any frame.
@@ -1375,6 +1451,25 @@ impl ReaderPool {
 pub(crate) mod tests {
     use super::*;
     use crate::encode::{EncodeOptions, Encoder, FrameSink};
+
+    #[test]
+    fn frame_cache_reports_budget_and_lru_evictions() {
+        let mut cache = FrameCache::new(8);
+        let frame = || Arc::new(Frame::black(1, 1));
+
+        cache.insert(1, frame());
+        cache.insert(2, frame());
+        assert_eq!(cache.held(), 8);
+        assert_eq!(cache.budget(), 8);
+
+        // Touch key 1 so key 2 becomes the least-recently-used frame.
+        assert!(cache.get(&1).is_some());
+        assert_eq!(cache.insert(3, frame()), 1);
+        assert!(cache.get(&2).is_none());
+        assert!(cache.get(&1).is_some());
+        assert!(cache.get(&3).is_some());
+        assert_eq!(cache.held(), 8);
+    }
 
     #[test]
     fn the_access_policy_rolls_forward_and_seeks_backward() {
