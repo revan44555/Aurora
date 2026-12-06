@@ -51,7 +51,11 @@ case "$target" in
     fi
     # The C API and its runtime are what the engine loads; the JNI and
     # C++ bindings are for other languages.
-    rm -f "$out/jniLibs/$abi/libsherpa-onnx-jni.so" "$out/jniLibs/$abi/libsherpa-onnx-cxx-api.so"
+    # The C API and ONNX Runtime are what the engine loads; remove optional
+    # JNI/C++ wrapper libraries from every extracted ABI, not just the selected
+    # one. Repeated multi-ABI invocations re-extract the complete upstream archive.
+    find "$out/jniLibs" -mindepth 2 -maxdepth 2 -type f \\
+      \\( -name 'libsherpa-onnx-jni.so' -o -name 'libsherpa-onnx-cxx-api.so' \\) -delete
     cp "$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot/usr/lib/$target/libc++_shared.so" \
       "$out/jniLibs/$abi/"
     echo "sherpa-onnx for Android is in $out/jniLibs"
