@@ -15,6 +15,7 @@ import io.github.artcraftandroid.capcraft.core.MobileSession
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.core.RowView
 import io.github.artcraftandroid.capcraft.core.TimelineView
+import io.github.artcraftandroid.capcraft.core.diagnosticEvent
 import io.github.artcraftandroid.capcraft.core.clearPlayback
 import io.github.artcraftandroid.capcraft.core.isPlaying
 import io.github.artcraftandroid.capcraft.core.pause
@@ -955,7 +956,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** Shows a failure and logs it. */
     private fun fail(error: Throwable) {
-        android.util.Log.w("CapCraft", "edit failed", error)
+        diagnosticEvent("editor.operation_failed", "error=${error.javaClass.simpleName}")
+        android.util.Log.w("CapCraft", "event=editor.operation_failed error=${error.javaClass.simpleName}")
         message = error.userMessage
     }
 

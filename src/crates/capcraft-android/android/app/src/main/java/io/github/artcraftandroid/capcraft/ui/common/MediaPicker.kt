@@ -237,6 +237,7 @@ fun MediaPickerHost() {
     LaunchedEffect(req) { if (!allowed) ask.launch(permissions()) }
     if (allowed) {
         MediaPickerPage(req, onClose = { finish(emptyList()) }, onDone = ::finish) { uris ->
+            diagnosticEvent("media_picker.collage_selected", "selected_count=${uris.size}")
             MediaPick.request = null
             req.onCollage?.invoke(uris)
         }
