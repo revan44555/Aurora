@@ -628,6 +628,14 @@ pub struct CacheStats {
     pub source_evictions: u64,
     /// Frames removed by treated-cache LRU eviction.
     pub treated_evictions: u64,
+    /// Decoder next-frame calls made by the pool.
+    pub decode_calls: u64,
+    /// Total time spent inside decoder next-frame calls, in nanoseconds.
+    pub decode_total_ns: u64,
+    /// Seek calls made by the pool.
+    pub seek_calls: u64,
+    /// Total time spent inside decoder seek calls, in nanoseconds.
+    pub seek_total_ns: u64,
 }
 
 /// Current cache occupancy and its separate source/treated budgets.
@@ -667,6 +675,10 @@ impl CacheStats {
             treated_misses: self.treated_misses - earlier.treated_misses,
             source_evictions: self.source_evictions - earlier.source_evictions,
             treated_evictions: self.treated_evictions - earlier.treated_evictions,
+            decode_calls: self.decode_calls - earlier.decode_calls,
+            decode_total_ns: self.decode_total_ns - earlier.decode_total_ns,
+            seek_calls: self.seek_calls - earlier.seek_calls,
+            seek_total_ns: self.seek_total_ns - earlier.seek_total_ns,
         }
     }
 }
@@ -681,6 +693,10 @@ struct Counters {
     treated_misses: AtomicU64,
     source_evictions: AtomicU64,
     treated_evictions: AtomicU64,
+    decode_calls: AtomicU64,
+    decode_total_ns: AtomicU64,
+    seek_calls: AtomicU64,
+    seek_total_ns: AtomicU64,
 }
 
 /// Random access to frames across many files, cache in front, warm readers
@@ -906,6 +922,10 @@ impl ReaderPool {
             treated_misses: self.counters.treated_misses.load(Ordering::Relaxed),
             source_evictions: self.counters.source_evictions.load(Ordering::Relaxed),
             treated_evictions: self.counters.treated_evictions.load(Ordering::Relaxed),
+            decode_calls: self.counters.decode_calls.load(Ordering::Relaxed),
+            decode_total_ns: self.counters.decode_total_ns.load(Ordering::Relaxed),
+            seek_calls: self.counters.seek_calls.load(Ordering::Relaxed),
+            seek_total_ns: self.counters.seek_total_ns.load(Ordering::Relaxed),
         }
     }
 
@@ -1203,7 +1223,14 @@ impl ReaderPool {
         let rate = facts.rate;
         let next = (reader.next_index != i64::MIN).then_some(reader.next_index);
         if !facts.still && plan_access(next, target) == Access::Seek {
-            reader.seek(rate, target)?;
+            let started = std::time::Instant::now();
+            let result = reader.seek(rate, target);
+            self.counters.seek_calls.fetch_add(1, Ordering::Relaxed);
+            self.counters.seek_total_ns.fetch_add(
+                u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                Ordering::Relaxed,
+            );
+            result?;
         }
 
         if let Some(frame) = reader.held_at(target) {
@@ -1223,7 +1250,17 @@ impl ReaderPool {
         // length of the pause early (#457).
         let mut latest: Option<Arc<Frame>> = None;
         let mut reached = i64::MIN;
-        while let Some((index, frame, fresh)) = reader.next_frame(rate)? {
+        loop {
+            let started = std::time::Instant::now();
+            let next = reader.next_frame(rate);
+            self.counters.decode_calls.fetch_add(1, Ordering::Relaxed);
+            self.counters.decode_total_ns.fetch_add(
+                u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                Ordering::Relaxed,
+            );
+            let Some((index, frame, fresh)) = next? else {
+                break;
+            };
             if fresh {
                 Self::count(&self.counters.decoded);
                 remember(index, Arc::clone(&frame));
@@ -1264,8 +1301,25 @@ impl ReaderPool {
         if latest.is_none() && !facts.still {
             for step in [30i64, 240, i64::MAX] {
                 let from = target.saturating_sub(step).max(0);
-                reader.seek(rate, from)?;
-                while let Some((index, frame, _)) = reader.next_frame(rate)? {
+                let seek_started = std::time::Instant::now();
+                let seek_result = reader.seek(rate, from);
+                self.counters.seek_calls.fetch_add(1, Ordering::Relaxed);
+                self.counters.seek_total_ns.fetch_add(
+                    u64::try_from(seek_started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                    Ordering::Relaxed,
+                );
+                seek_result?;
+                loop {
+                    let decode_started = std::time::Instant::now();
+                    let next = reader.next_frame(rate);
+                    self.counters.decode_calls.fetch_add(1, Ordering::Relaxed);
+                    self.counters.decode_total_ns.fetch_add(
+                        u64::try_from(decode_started.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                        Ordering::Relaxed,
+                    );
+                    let Some((index, frame, _)) = next? else {
+                        break;
+                    };
                     Self::count(&self.counters.decoded);
                     remember(index, Arc::clone(&frame));
                     reader.last = Some((index, Arc::clone(&frame)));

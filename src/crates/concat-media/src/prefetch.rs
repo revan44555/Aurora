@@ -27,6 +27,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
 
 use concat_core::frame::Frame;
 
@@ -143,7 +144,43 @@ pub struct Moment {
     pub frames: Vec<FrameRequest>,
 }
 
-type Job = Box<dyn FnOnce() + Send>;
+type Task = Box<dyn FnOnce() + Send>;
+
+/// A queued task with its enqueue instant, so queue latency is measured
+/// separately from the time spent decoding or doing other work.
+struct Job {
+    queued_at: Instant,
+    task: Task,
+}
+
+impl Job {
+    fn new(task: impl FnOnce() + Send + 'static) -> Self {
+        Self { queued_at: Instant::now(), task: Box::new(task) }
+    }
+}
+
+/// A snapshot of scheduler pressure and queue-wait latency.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct SchedulerStats {
+    pub pending_playback: usize,
+    pub pending_filmstrip: usize,
+    pub pending_poster: usize,
+    pub pending_waveform: usize,
+    pub pending_artwork: usize,
+    pub pending_proxy: usize,
+    pub running: usize,
+    pub workers: usize,
+    pub jobs_started: u64,
+    pub average_queue_wait_us: u64,
+    pub max_queue_wait_us: u64,
+}
+
+#[derive(Default)]
+struct QueueTiming {
+    jobs_started: AtomicU64,
+    wait_total_ns: AtomicU64,
+    wait_max_ns: AtomicU64,
+}
 
 /// The queue the workers take from: one lane per priority.
 struct Queue {
@@ -163,6 +200,7 @@ struct Lane {
     /// Fires whenever a job finishes, for [`Prefetcher::drain`].
     done: Condvar,
     workers: usize,
+    timing: QueueTiming,
 }
 
 impl Lane {
@@ -226,6 +264,7 @@ impl Prefetcher {
             ready: Condvar::new(),
             done: Condvar::new(),
             workers,
+            timing: QueueTiming::default(),
         });
         for index in 0..workers {
             let lane = Arc::clone(&lane);
@@ -322,7 +361,7 @@ impl Prefetcher {
             }
             queued.push(at);
             let shared = Arc::clone(&self.shared);
-            queue.lanes[Priority::Playback as usize].push_back(Box::new(move || {
+            queue.lanes[Priority::Playback as usize].push_back(Job::new(move || {
                 let current = || shared.generation.load(Ordering::Acquire) == generation;
                 if !current() {
                     return;
@@ -354,7 +393,7 @@ impl Prefetcher {
         if queue.closed {
             return;
         }
-        queue.lanes[priority as usize].push_back(Box::new(job));
+        queue.lanes[priority as usize].push_back(Job::new(job));
         drop(queue);
         self.lane.ready.notify_all();
     }
@@ -362,6 +401,28 @@ impl Prefetcher {
     /// Jobs waiting at `priority`, not counting any running.
     pub fn pending(&self, priority: Priority) -> usize {
         lock(&self.lane.queue).lanes[priority as usize].len()
+    }
+
+    /// Queue depth, active workers and observed queue-wait latency.
+    /// This read-only snapshot does not wait for queued work.
+    pub fn stats(&self) -> SchedulerStats {
+        let queue = lock(&self.lane.queue);
+        let jobs_started = self.lane.timing.jobs_started.load(Ordering::Relaxed);
+        let wait_total_ns = self.lane.timing.wait_total_ns.load(Ordering::Relaxed);
+        let wait_max_ns = self.lane.timing.wait_max_ns.load(Ordering::Relaxed);
+        SchedulerStats {
+            pending_playback: queue.lanes[Priority::Playback as usize].len(),
+            pending_filmstrip: queue.lanes[Priority::Filmstrip as usize].len(),
+            pending_poster: queue.lanes[Priority::Poster as usize].len(),
+            pending_waveform: queue.lanes[Priority::Waveform as usize].len(),
+            pending_artwork: queue.lanes[Priority::Artwork as usize].len(),
+            pending_proxy: queue.lanes[Priority::Proxy as usize].len(),
+            running: queue.running,
+            workers: self.lane.workers,
+            jobs_started,
+            average_queue_wait_us: if jobs_started == 0 { 0 } else { wait_total_ns / jobs_started / 1_000 },
+            max_queue_wait_us: wait_max_ns / 1_000,
+        }
     }
 
     /// Frames decoded ahead of the cursor and not yet passed.
@@ -430,11 +491,15 @@ fn work(lane: &Lane) {
             }
         };
         let finished = Finished { lane, priority };
+        let wait_ns = u64::try_from(job.queued_at.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        lane.timing.jobs_started.fetch_add(1, Ordering::Relaxed);
+        lane.timing.wait_total_ns.fetch_add(wait_ns, Ordering::Relaxed);
+        lane.timing.wait_max_ns.fetch_max(wait_ns, Ordering::Relaxed);
         // A job that panics must not take the counters with it: `running`
         // would never come down, `drain` would wait forever and the reserve
         // would stay spent for the life of the process. The guard counts
         // the job as finished whatever it did (audit 2026-09-23, #2).
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job.task)).is_err() {
             log::error!("a {priority:?} job panicked; the worker carries on");
         }
         drop(finished);

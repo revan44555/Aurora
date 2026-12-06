@@ -421,12 +421,32 @@ impl Monitor {
         if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
             let cache = self.pool.stats().since(cache_before);
             let memory = self.pool.cache_memory();
+            let queue = crate::scheduler().stats();
+            let decode_average_us = if cache.decode_calls == 0 { 0 } else { cache.decode_total_ns / cache.decode_calls / 1_000 };
+            let seek_average_us = if cache.seek_calls == 0 { 0 } else { cache.seek_total_ns / cache.seek_calls / 1_000 };
             log::warn!(
-                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} plan_us={} sources_us={} pixels_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} source_misses={} treated_hits={} treated_misses={} treated={} source_evictions={} treated_evictions={} source_cache_bytes={} source_cache_budget={} treated_cache_bytes={} treated_cache_budget={}",
+                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} plan_us={} sources_us={} pixels_us={} decode_calls={} decode_total_us={} decode_average_us={} seek_calls={} seek_total_us={} seek_average_us={} queue_playback={} queue_filmstrip={} queue_poster={} queue_waveform={} queue_artwork={} queue_proxy={} queue_running={} queue_workers={} queue_jobs_started={} queue_wait_average_us={} queue_wait_max_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} source_misses={} treated_hits={} treated_misses={} treated={} source_evictions={} treated_evictions={} source_cache_bytes={} source_cache_budget={} treated_cache_bytes={} treated_cache_budget={}",
                 elapsed.as_micros(),
                 plan_elapsed.as_micros(),
                 sources_elapsed.as_micros(),
                 pixels_elapsed.as_micros(),
+                cache.decode_calls,
+                cache.decode_total_ns / 1_000,
+                decode_average_us,
+                cache.seek_calls,
+                cache.seek_total_ns / 1_000,
+                seek_average_us,
+                queue.pending_playback,
+                queue.pending_filmstrip,
+                queue.pending_poster,
+                queue.pending_waveform,
+                queue.pending_artwork,
+                queue.pending_proxy,
+                queue.running,
+                queue.workers,
+                queue.jobs_started,
+                queue.average_queue_wait_us,
+                queue.max_queue_wait_us,
                 spec.width,
                 spec.height,
                 spec.time,
