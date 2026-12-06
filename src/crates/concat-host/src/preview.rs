@@ -18,6 +18,7 @@
 //! worker may do; see `texture_of`.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use std::sync::{Arc, Mutex};
 
 use concat_export::ExportClip;
@@ -205,8 +206,20 @@ impl Monitor {
         settings: &DocumentSettings,
         spec: FrameSpec,
     ) -> Result<concat_export::PreviewSources, String> {
+        let started = Instant::now();
         let plan = self.plan_for(clips, settings, spec);
-        concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading())
+        let result = concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading());
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_millis(50) {
+            log::warn!(
+                "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_us={} moving={}",
+                elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving
+            );
+        }
+        if let Err(error) = &result {
+            log::error!("DIAGNOSTIC event=preview.sources_failed elapsed_us={} error={error}", elapsed.as_micros());
+        }
+        result
     }
 
     /// Draws [`Monitor::frame_sources`] into a texture on the device this
@@ -316,10 +329,24 @@ impl Monitor {
         settings: &DocumentSettings,
         spec: FrameSpec,
     ) -> Result<Vec<u8>, String> {
+        let started = Instant::now();
         let plan = self.plan_for(clips, settings, spec);
-        let sources =
-            concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading())?;
-        sources.pixels()
+        let result = (|| {
+            let sources =
+                concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading())?;
+            sources.pixels()
+        })();
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_millis(50) {
+            log::warn!(
+                "DIAGNOSTIC event=preview.frame_slow elapsed_us={} width={} height={} time_us={} moving={}",
+                elapsed.as_micros(), spec.width, spec.height, spec.time, spec.moving
+            );
+        }
+        if let Err(error) = &result {
+            log::error!("DIAGNOSTIC event=preview.frame_failed elapsed_us={} error={error}", elapsed.as_micros());
+        }
+        result
     }
 
     /// Decode-ahead for the playback stream: hands the scheduler the next
