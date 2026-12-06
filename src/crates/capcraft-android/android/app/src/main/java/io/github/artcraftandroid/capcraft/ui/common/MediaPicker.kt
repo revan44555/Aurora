@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import io.github.artcraftandroid.capcraft.core.diagnosticEvent
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -107,6 +108,7 @@ object MediaPick {
         onCollage: ((List<Uri>) -> Unit)? = null,
         onPicked: (List<Uri>) -> Unit,
     ) {
+        diagnosticEvent("media_picker.open", "kind=$kinds multiple=$multiple collage=${onCollage != null}")
         request = MediaRequest(kinds, multiple, onCancel, onPicked, onCollage)
     }
 }
@@ -151,6 +153,7 @@ private fun limited(context: Context): Boolean {
 private fun loadMedia(context: Context): List<Item> {
     val started = SystemClock.elapsedRealtimeNanos()
     val out = ArrayList<Item>()
+    diagnosticEvent("media_picker.query_started", "source=mediastore")
     Log.i("CapCraftMediaPicker", "event=media_picker.query_started")
     val projection = arrayOf(
         MediaStore.Files.FileColumns._ID,
@@ -191,6 +194,7 @@ private fun loadMedia(context: Context): List<Item> {
         }
     }
     val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+    diagnosticEvent("media_picker.query_completed", "item_count=${out.size} elapsed_ms=$elapsedMs")
     Log.i("CapCraftMediaPicker", "event=media_picker.query_completed item_count=${out.size} elapsed_ms=$elapsedMs")
     return out
 }
@@ -208,6 +212,7 @@ fun MediaPickerHost() {
     val context = LocalContext.current
     var allowed by remember(req) { mutableStateOf(canRead(context)) }
     fun finish(uris: List<Uri>) {
+        diagnosticEvent("media_picker.selection_finished", "selected_count=${uris.size} cancelled=${uris.isEmpty()}")
         Log.i("CapCraftMediaPicker", "event=media_picker.selection_finished selected_count=${uris.size} cancelled=${uris.isEmpty()}")
         MediaPick.request = null
         if (uris.isEmpty()) req.onCancel() else req.onPicked(uris)
@@ -262,7 +267,10 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
     val all by produceState<List<Item>?>(null, reads) {
         value = withContext(Dispatchers.IO) {
             runCatching { loadMedia(context) }
-                .onFailure { Log.e("CapCraftMediaPicker", "event=media_picker.query_failed error=${it.javaClass.simpleName}", it) }
+                .onFailure {
+                    diagnosticEvent("media_picker.query_failed", "error=${it.javaClass.simpleName}")
+                    Log.e("CapCraftMediaPicker", "event=media_picker.query_failed error=${it.javaClass.simpleName}", it)
+                }
                 .getOrDefault(emptyList())
         }
     }
