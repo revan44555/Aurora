@@ -43,8 +43,12 @@ case "$target" in
       "$release/v$version/sherpa-onnx-v$version-android.tar.bz2"
     tar -xjf "$out/sherpa-onnx-android.tar.bz2" -C "$out"
     rm "$out/sherpa-onnx-android.tar.bz2"
-    # Only the ABI the app is built for ships; the rest is left behind.
-    find "$out/jniLibs" -mindepth 1 -maxdepth 1 -type d ! -name "$abi" -exec rm -rf {} +
+    # By default keep only the selected ABI to save disk space. Set
+    # SHERPA_KEEP_ALL_ABIS=1 when preparing a multi-ABI Android build; Gradle
+    # will package only the ABIs selected by capcraft.abis.
+    if [ "${SHERPA_KEEP_ALL_ABIS:-0}" != "1" ]; then
+      find "$out/jniLibs" -mindepth 1 -maxdepth 1 -type d ! -name "$abi" -exec rm -rf {} +
+    fi
     # The C API and its runtime are what the engine loads; the JNI and
     # C++ bindings are for other languages.
     rm -f "$out/jniLibs/$abi/libsherpa-onnx-jni.so" "$out/jniLibs/$abi/libsherpa-onnx-cxx-api.so"
