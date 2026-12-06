@@ -1210,6 +1210,7 @@ private fun redactLog(raw: String): String {
         // Credentials: cover Authorization headers, Bearer/Basic schemes, quoted JSON values
         // and common secret names without hiding ordinary diagnostic messages.
         Regex("""(?i)\b(?:authorization|proxy-authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|Bearer\s+\S+|Basic\s+\S+|[^\s,;}]+)""") to "authorization: [credential redacted]",
+        Regex("""(?i)\b(?:cookie|set-cookie)\s*[:=]\s*[^\r\n]+""") to "[cookie redacted]",
         Regex("""(?i)\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|client[_-]?secret|api[_-]?key|secret[_-]?key|private[_-]?key)\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)""") to "[credential redacted]",
         // Sensitive URL parameters can appear inside otherwise useful endpoint diagnostics.
         // JWT-shaped values are credentials even when the log does not label them.
