@@ -1796,11 +1796,12 @@ pub(crate) mod tests {
     /// frame at its level, fitted by no one here: no treated frame is made
     /// and every size asked for is the same cached frame. With a chain it
     /// is fitted and treated as before, `any_size` notwithstanding.
-    /// The frame cache is a sixteenth of the machine's memory, held
-    /// between 256 MB and 1 GB, and the old 512 MB when memory is unknown.
+    /// The frame cache is a sixteenth of physical memory, held between 256 MB and 1 GB,
+    /// unless an application memory class supplies a lower Android-safe ceiling.
     #[test]
     fn the_frame_cache_is_sized_to_the_machine() {
-        const GB: u64 = 1024 * 1024 * 1024;
+        const MB: u64 = 1024 * 1024;
+        const GB: u64 = 1024 * MB;
         let mb = |bytes: usize| bytes / (1024 * 1024);
         assert_eq!(mb(ReaderPool::frame_budget(Some(2 * GB))), 256);
         assert_eq!(mb(ReaderPool::frame_budget(Some(8 * GB))), 512);
