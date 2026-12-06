@@ -3828,8 +3828,9 @@ impl Compositor for WgpuCompositor {
         };
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.encode(&self.canvas(plan.width, plan.height).2, &self.canvas(plan.width, plan.height).1, &draws, clear_of(plan.canvas));
-        self.resolve(&mut encoder, (plan.width, plan.height), false, &view);
+        let (canvas, canvas_texture, canvas_view) = self.canvas(plan.width, plan.height);
+        let mut encoder = self.encode(&canvas_view, &canvas_texture, &draws, clear_of(plan.canvas));
+        self.resolve(&mut encoder, (plan.width, plan.height), canvas, &view);
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,
