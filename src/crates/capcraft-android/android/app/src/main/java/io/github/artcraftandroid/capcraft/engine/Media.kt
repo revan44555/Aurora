@@ -22,16 +22,19 @@ object Media {
         val started = SystemClock.elapsedRealtimeNanos()
         val resolver = context.contentResolver
         var out: File? = null
+        var phase = "metadata"
         diagnosticEvent("media_import.start", "source=content_resolver")
         Log.i(TAG, "event=media_import.start source=content_resolver")
         try {
             val dir = File(mediaFolder(projectPath))
+            phase = "display_name"
             val nameStarted = SystemClock.elapsedRealtimeNanos()
             val name = safeName(displayName(resolver, uri))
             val nameElapsedMs = (SystemClock.elapsedRealtimeNanos() - nameStarted) / 1_000_000L
             val destination = uniqueFile(dir, name)
             out = destination
 
+            phase = "mime_lookup"
             val mimeStarted = SystemClock.elapsedRealtimeNanos()
             val mime = resolver.getType(uri) ?: "unknown"
             val mimeElapsedMs = (SystemClock.elapsedRealtimeNanos() - mimeStarted) / 1_000_000L
@@ -41,12 +44,19 @@ object Media {
                 "mime=$mime extension=$extension display_name_ms=$nameElapsedMs mime_lookup_ms=$mimeElapsedMs",
             )
 
+            phase = "open_input"
             val openStarted = SystemClock.elapsedRealtimeNanos()
             val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Could not read the file.")
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
             diagnosticEvent("media_import.input_opened", "elapsed_ms=$openElapsedMs")
             val copyStarted = SystemClock.elapsedRealtimeNanos()
             var copiedBytes = 0L
+            var readNanos = 0L
+            var writeNanos = 0L
+            var maxReadNanos = 0L
+            var maxWriteNanos = 0L
+            var readCalls = 0L
+            var writeCalls = 0L
             var lastProgressBytes = 0L
             var lastProgressAt = copyStarted
             input.use { source ->
@@ -54,11 +64,23 @@ object Media {
                     val buffer = ByteArray(1 shl 16)
                     while (true) {
                         coroutineContext.ensureActive()
+                        phase = "copy_read"
+                        val readStarted = SystemClock.elapsedRealtimeNanos()
                         val count = source.read(buffer)
+                        val readElapsed = SystemClock.elapsedRealtimeNanos() - readStarted
+                        readNanos += readElapsed
+                        maxReadNanos = maxOf(maxReadNanos, readElapsed)
+                        readCalls++
                         coroutineContext.ensureActive()
                         if (count < 0) break
                         if (count == 0) continue
+                        phase = "copy_write"
+                        val writeStarted = SystemClock.elapsedRealtimeNanos()
                         output.write(buffer, 0, count)
+                        val writeElapsed = SystemClock.elapsedRealtimeNanos() - writeStarted
+                        writeNanos += writeElapsed
+                        maxWriteNanos = maxOf(maxWriteNanos, writeElapsed)
+                        writeCalls++
                         copiedBytes += count
                         val now = SystemClock.elapsedRealtimeNanos()
                         if (copiedBytes - lastProgressBytes >= 16L * 1024 * 1024 ||
@@ -69,7 +91,9 @@ object Media {
                             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
                             diagnosticEvent(
                                 "media_import.progress",
-                                "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput",
+                                "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput " +
+                                    "read_ms=${readNanos / 1_000_000L} write_ms=${writeNanos / 1_000_000L} " +
+                                    "read_calls=$readCalls write_calls=$writeCalls",
                             )
                             lastProgressBytes = copiedBytes
                             lastProgressAt = now
@@ -79,6 +103,7 @@ object Media {
             }
             val copyElapsedMs = (SystemClock.elapsedRealtimeNanos() - copyStarted) / 1_000_000L
             // kept so the picker can mark what is in this project already
+            phase = "project_index"
             val indexStarted = SystemClock.elapsedRealtimeNanos()
             if (recordInProject) runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
             val indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
@@ -88,7 +113,11 @@ object Media {
             diagnosticEvent(
                 "media_import.completed",
                 "bytes=$copiedBytes total_ms=$elapsedMs name_ms=$nameElapsedMs mime_ms=$mimeElapsedMs " +
-                    "open_ms=$openElapsedMs copy_ms=$copyElapsedMs index_ms=$indexElapsedMs throughput_mbps=$throughput",
+                    "open_ms=$openElapsedMs copy_ms=$copyElapsedMs index_ms=$indexElapsedMs " +
+                    "read_total_ms=${readNanos / 1_000_000L} read_max_ms=${maxReadNanos / 1_000_000L} " +
+                    "read_calls=$readCalls write_total_ms=${writeNanos / 1_000_000L} " +
+                    "write_max_ms=${maxWriteNanos / 1_000_000L} write_calls=$writeCalls " +
+                    "buffer_bytes=${1 shl 16} throughput_mbps=$throughput",
             )
             Log.i(
                 TAG,
@@ -98,8 +127,8 @@ object Media {
             return destination
         } catch (error: Exception) {
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
-            diagnosticEvent("media_import.failed", "elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
-            Log.e(TAG, "event=media_import.failed elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
+            diagnosticEvent("media_import.failed", "phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
+            Log.e(TAG, "event=media_import.failed phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
             out?.delete()
             throw error
         }
