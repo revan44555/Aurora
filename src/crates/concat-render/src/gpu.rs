@@ -3940,35 +3940,36 @@ impl Compositor for WgpuCompositor {
             }
         }
 
+        let Some(data) = staging.slice(..).get_mapped_range().ok() else {
+            log::error!("GPU readback buffer could not be accessed after mapping");
+            self.dead = true;
+            staging.unmap();
+            return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
+        };
         let result = if deep {
             let row_bytes = width as usize * 8;
             let mut pixels = vec![0u8; row_bytes * height as usize];
-            {
-                let data = staging.slice(..).get_mapped_range().ok()?;
-                for row in 0..height as usize {
-                    let from = &data[row * padded_row..row * padded_row + row_bytes];
-                    pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
-                }
+            for row in 0..height as usize {
+                let from = &data[row * padded_row..row * padded_row + row_bytes];
+                pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
             }
             Frame::from_rgba64(width, height, pixels, output)
         } else {
             let mut frame = Frame::transparent(width, height);
-            {
-                let data = staging.slice(..).get_mapped_range().ok()?;
-                let row_bytes = width as usize * 4;
-                let pixels = frame.pixels_mut();
-                for row in 0..height as usize {
-                    let from = &data[row * padded_row..row * padded_row + row_bytes];
-                    pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
-                }
-                if !see_through {
-                    for pixel in pixels.chunks_exact_mut(4) {
-                        pixel[3] = 255;
-                    }
+            let row_bytes = width as usize * 4;
+            let pixels = frame.pixels_mut();
+            for row in 0..height as usize {
+                let from = &data[row * padded_row..row * padded_row + row_bytes];
+                pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
+            }
+            if !see_through {
+                for pixel in pixels.chunks_exact_mut(4) {
+                    pixel[3] = 255;
                 }
             }
             Some(frame)
         };
+        drop(data);
         staging.unmap();
         if self.spare.len() < READBACKS {
             self.spare.push(staging);
