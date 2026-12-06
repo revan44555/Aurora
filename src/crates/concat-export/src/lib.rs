@@ -1165,7 +1165,174 @@ pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String,
 /// on Windows laptops with NVIDIA chips it was a road that ended in the
 /// driver at the first frame, taking the app with it and leaving nothing
 /// in the log (issue #202).
-pub fn render_on(
+pub /// A bounded, dedicated encoder worker. FFmpeg's codec and format contexts
+/// are opened and used on this thread; the render thread only transfers
+/// owned frames through a two-frame queue, allowing decode/compositing of
+/// the next frame to overlap the previous frame's encode.
+const ENCODER_QUEUE: usize = 2;
+
+#[derive(Clone, Debug)]
+struct EncoderFailure {
+    frame: i64,
+    message: String,
+    stalled_on_hardware: bool,
+}
+
+struct EncoderWriter {
+    jobs: Option<std::sync::mpsc::SyncSender<(i64, Frame)>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    failure: Arc<Mutex<Option<EncoderFailure>>>,
+    name: String,
+    hardware: bool,
+}
+
+impl EncoderWriter {
+    fn start(
+        path: &Path,
+        width: u32,
+        height: u32,
+        rate: FrameRate,
+        options: &EncodeOptions,
+        hdr: bool,
+        signal: Signal,
+    ) -> Result<Self, String> {
+        let (jobs, taken) = std::sync::mpsc::sync_channel::<(i64, Frame)>(ENCODER_QUEUE);
+        let (opened, open_result) =
+            std::sync::mpsc::sync_channel::<Result<(String, bool), String>>(1);
+        let failure = Arc::new(Mutex::new(None));
+        let worker_failure = Arc::clone(&failure);
+        let path = path.to_path_buf();
+        let options = options.clone();
+        let thread = std::thread::Builder::new()
+            .name("aurora-export-encoder".into())
+            .spawn(move || {
+                let opened_encoder = if hdr {
+                    Encoder::create_hdr(&path, width, height, rate, &options, signal)
+                } else {
+                    Encoder::create(&path, width, height, rate, &options)
+                };
+                let mut encoder = match opened_encoder {
+                    Ok(encoder) => encoder,
+                    Err(error) => {
+                        let _ = opened.send(Err(error.to_string()));
+                        return;
+                    }
+                };
+                let name = encoder.encoder_name().to_owned();
+                let hardware = encoder.on_hardware();
+                if opened.send(Ok((name, hardware))).is_err() {
+                    return;
+                }
+
+                for (frame, picture) in taken {
+                    if let Err(error) = encoder.write_frame(&picture) {
+                        *worker_failure
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                            Some(EncoderFailure {
+                                frame,
+                                message: error.to_string(),
+                                stalled_on_hardware: error.stalled_on_hardware(),
+                            });
+                        return;
+                    }
+                }
+
+                if let Err(error) = encoder.finish() {
+                    *worker_failure
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                        Some(EncoderFailure {
+                            frame: -1,
+                            message: error.to_string(),
+                            stalled_on_hardware: error.stalled_on_hardware(),
+                        });
+                }
+            })
+            .map_err(|error| format!("could not start the encoder thread: {error}"))?;
+
+        let (name, hardware) = match open_result.recv() {
+            Ok(Ok(opened)) => opened,
+            Ok(Err(error)) => {
+                let _ = thread.join();
+                return Err(error);
+            }
+            Err(_) => {
+                let _ = thread.join();
+                return Err("the encoder thread ended before it opened".into());
+            }
+        };
+
+        log::info!(
+            "export: encoding with {name} ({})",
+            if hardware { "hardware" } else { "software" }
+        );
+
+        Ok(Self {
+            jobs: Some(jobs),
+            thread: Some(thread),
+            failure,
+            name,
+            hardware,
+        })
+    }
+
+    fn write_frame(&self, frame: i64, picture: Frame) -> Result<(), EncoderFailure> {
+        let Some(jobs) = &self.jobs else {
+            return Err(self.current_failure(frame));
+        };
+        jobs.send((frame, picture))
+            .map_err(|_| self.current_failure(frame))
+    }
+
+    fn current_failure(&self, frame: i64) -> EncoderFailure {
+        self.failure
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+            .unwrap_or_else(|| EncoderFailure {
+                frame,
+                message: "the encoder worker stopped without reporting an error".into(),
+                stalled_on_hardware: false,
+            })
+    }
+
+    fn finish(mut self, total_frames: i64) -> Result<(), EncoderFailure> {
+        self.jobs.take();
+        if self.thread.take().is_some_and(|thread| thread.join().is_err()) {
+            return Err(EncoderFailure {
+                frame: total_frames,
+                message: "the encoder worker panicked".into(),
+                stalled_on_hardware: false,
+            });
+        }
+        let failure = self
+            .failure
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        match failure {
+            Some(mut failure) => {
+                if failure.frame < 0 {
+                    failure.frame = total_frames;
+                }
+                Err(failure)
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for EncoderWriter {
+    fn drop(&mut self) {
+        self.jobs.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn render_on(
     request: &ExportRequest,
     compositor: Option<WgpuCompositor>,
     mut reporter: Reporter<'_>,
@@ -1844,28 +2011,22 @@ fn render_picture(
         } else {
             "rendering"
         };
-        let mut encoder = if hdr {
-            Encoder::create_hdr(
-                destination,
-                request.width,
-                request.height,
-                rate,
-                &options,
-                signal,
-            )
-        } else {
-            Encoder::create(destination, request.width, request.height, rate, &options)
-        }
-        .map_err(|error| failed_encoding(&error, &options))?;
-        log::info!(
-            "export: encoding with {} ({})",
-            encoder.encoder_name(),
-            if encoder.on_hardware() {
-                "hardware"
+        let encoder = EncoderWriter::start(
+            destination,
+            request.width,
+            request.height,
+            rate,
+            &options,
+            hdr,
+            signal,
+        )
+        .map_err(|error| {
+            if options.software_only {
+                format!("the software encoder could not open: {error}")
             } else {
-                "software"
+                error
             }
-        );
+        })?;
 
         // When progress was last said; see `progress_due`.
         let mut said = std::time::Instant::now();
@@ -2050,11 +2211,17 @@ fn render_picture(
             }
             let composite_elapsed = composite_started.elapsed();
             let encode_started = Instant::now();
-            if let Err(error) = encoder.write_frame(&composed) {
-                // The stopped encoder is closed before the file is opened
-                // again, so the chip has its session back.
+            if let Err(error) = encoder.write_frame(index, composed) {
+                // The worker has stopped and released its codec before the
+                // export is restarted on the software encoder.
                 drop(encoder);
-                again_in_software(&error, &mut options, index, total_frames)?;
+                again_in_software(
+                    &error.message,
+                    error.stalled_on_hardware,
+                    &mut options,
+                    error.frame,
+                    total_frames,
+                )?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
             }
@@ -2088,11 +2255,16 @@ fn render_picture(
             }
         }
 
-        match encoder.finish() {
+        match encoder.finish(total_frames) {
             Ok(()) => return Ok(()),
             Err(error) => {
-                drop(encoder);
-                again_in_software(&error, &mut options, total_frames, total_frames)?;
+                again_in_software(
+                    &error.message,
+                    error.stalled_on_hardware,
+                    &mut options,
+                    error.frame,
+                    total_frames,
+                )?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
             }
         }
@@ -2112,16 +2284,21 @@ pub const RENDERING_IN_SOFTWARE: &str = "rendering in software";
 /// and the export starts again from its first frame. Anything else ends
 /// the export with its reason.
 fn again_in_software(
-    error: &concat_media::Error,
+    message: &str,
+    stalled_on_hardware: bool,
     options: &mut EncodeOptions,
     frame: i64,
     total: i64,
 ) -> Result<(), String> {
-    if options.software_only || !error.stalled_on_hardware() {
-        return Err(failed_encoding(error, options));
+    if options.software_only || !stalled_on_hardware {
+        return Err(if options.software_only {
+            format!("the software encoder failed: {message}")
+        } else {
+            message.to_owned()
+        });
     }
     log::warn!(
-        "export: {error}, {frame} frames of {total} in; starting again on the software encoder"
+        "export: {message}, {frame} frames of {total} in; starting again on the software encoder"
     );
     options.software_only = true;
     Ok(())
