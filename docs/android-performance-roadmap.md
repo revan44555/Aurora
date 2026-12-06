@@ -171,3 +171,26 @@ Do not combine cache-policy changes, renderer changes, and scheduler changes in 
 - The Android app currently prepares sherpa-onnx only for arm64-v8a and x86_64. The Gradle ABI allowlist therefore excludes armeabi-v7a rather than advertising an ABI for which the preparation script has no target.
 - The release-artifact task-graph guard also matches Android's package task suffixes (for example, packageReleaseBundle), not only task names ending exactly in Release.
 - When preparing multiple ABIs, the upstream archive is extracted on each script invocation. Optional sherpa JNI/C++ wrapper libraries are therefore removed from every extracted ABI directory on every invocation, not only the ABI selected by that invocation.
+
+
+### Preview performance implementation update (December 2026)
+
+The following source-level changes have been pushed directly to `main`. They improve diagnosis and remove one avoidable scheduling cost; they are not yet a claim of measured device-side FPS improvement.
+
+- Rust preview timing now separates plan construction, source resolution/decode, and pixel composition. Slow-frame records include source and treated cache occupancy/budgets, hit/miss counters, LRU evictions, decode-call duration, seek duration, scheduler queue depth by priority, worker utilization, and observed queue wait.
+- The frame cache exposes read-only source/treated byte budgets and usage. Cache miss and LRU eviction counters are covered by a focused cache test.
+- Scheduler jobs record enqueue instants. A read-only snapshot exposes pending jobs for playback, filmstrip, poster, waveform, artwork and proxy lanes, running jobs, worker count, average queue wait and maximum observed wait. A test holds a worker busy and verifies queue depth and wait reporting.
+- Android playback summaries split native-engine request time from RGBA-to-Bitmap copy time. They also report deadline misses, display cadence misses, prepared-frame reuse, on-demand frame renders, first-frame latency and the timeline frame budget. Scrub summaries now separate engine time from Bitmap-copy time.
+- Android playback summaries sample process CPU time, PSS, Java heap use/limit, native heap allocation, ART GC count/time, thermal status and Compose frame-clock overruns. System-wide sampling is limited to the two-second summary interval rather than run on every frame.
+- Playback preview resolution now adapts only while playback is active: it steps down in response to measured render deadline pressure, and gradually returns toward the normal preview size after sustained headroom. Stopping playback restores full preview resolution. The export settings and exported output dimensions/quality are not changed by this policy.
+- The Android session no longer creates a new operating-system thread for each preview prefetch request. Prefetch scheduling runs inline and actual decoding remains on the shared bounded scheduler workers; a slow scheduling call emits a diagnostic event.
+- Decoder timing excludes frames returned from the reader's already-decoded `ahead` slot. It measures calls that actually reach the decoder rather than counting a cached frame as a new decode.
+
+#### Validation still required
+
+- The latest main-branch release workflow runs have been cancelled while subsequent commits were pushed. No successful APK build or test result has been confirmed for this change set yet.
+- Run Rust formatting, unit tests and clippy; build Android debug and release variants; verify the APK ABI and signer. A green compilation is a prerequisite, not a performance result.
+- On the same physical devices and media fixtures, compare before/after preview FPS and p50/p95/p99 frame latency, first-frame latency, scrub latency, CPU/PSS/GC/thermal state, cache hit/miss/eviction, scheduler queue wait and export duration.
+- Verify playback scaling changes do not cause visible instability, image flicker or repeated resolution oscillation; verify pause/resume and project/revision changes restore the expected preview size.
+- Verify the synchronous prefetch scheduling call remains comfortably below the frame budget under long timelines and many clips. If it does not, move the planning work to a bounded, reusable scheduling path rather than returning to one OS thread per frame.
+- Do not reduce the frame-cache budget, change decoder seat limits, replace the Android Bitmap transfer path, or remove the existing GPU/CPU fallback until measurements identify the relevant bottleneck and multi-device correctness tests pass.
