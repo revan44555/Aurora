@@ -5,6 +5,7 @@
 
     use super::*;
     use crate::encode::RateMode;
+    use crate::HwPolicy;
 
     /// A stream that starts late - MPEG-TS starts at 1.4 s by default, and
     /// the MTS files cameras write likewise - is read from its own first
