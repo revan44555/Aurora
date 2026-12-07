@@ -53,6 +53,10 @@ jobs:
         working-directory: src
         run: cargo test --locked -p concat-render --lib memory_budget_tests
 
+      - name: Test project model and edit regressions
+        working-directory: src
+        run: cargo test --locked -p concat-project --lib
+
       - name: Record verification identity
         if: always()
         run: |

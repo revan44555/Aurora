@@ -127,6 +127,19 @@ jobs:
           cargo test --locked -p concat-export --lib encoder_worker_writes_nv12_jobs
           cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
 
+      # Compile and execute the extracted regression suites as whole crates.
+      # This keeps the module-only tests in the same validation path as the
+      # production code they protect.
+      - name: Modular Rust crate regression suites
+        working-directory: src
+        run: |
+          cargo test --locked -p concat-project --lib
+          cargo test --locked -p concat-media --lib
+          cargo test --locked -p concat-host --lib
+          cargo test --locked -p concat-effects --lib
+          cargo test --locked -p concat-text --lib
+          cargo test --locked -p concat-export --lib
+
       - name: Install cargo-ndk and the Android NDK
         run: |
           cargo install cargo-ndk --version 4.1.2 --locked
