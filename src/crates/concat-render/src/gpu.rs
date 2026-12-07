@@ -722,7 +722,7 @@ struct Target {
     width: u32,
     height: u32,
     texture: wgpu::Texture,
-    staging: wgpu::Buffer,
+    staging: Option<wgpu::Buffer>,
     padded_row: usize,
 }
 
@@ -2494,17 +2494,11 @@ impl WgpuCompositor {
                 view_formats: &[],
             });
             let padded_row = (width as usize * bytes).div_ceil(ROW_ALIGN) * ROW_ALIGN;
-            let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("concat readback"),
-                size: (padded_row * height as usize) as u64,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
             *slot = Some(Target {
                 width,
                 height,
                 texture,
-                staging,
+                staging: None,
                 padded_row,
             });
         }
@@ -2519,6 +2513,27 @@ impl WgpuCompositor {
             self.target.as_ref()
         }
         .expect("ensured by target")
+    }
+
+    /// Creates the large RGBA staging buffer only when a synchronous RGBA
+    /// readback is actually needed. NV12 exports keep it unallocated.
+    fn ensure_target_staging(&mut self) {
+        let device = &self.device;
+        let target = if self.delivering_hdr() {
+            self.deep_target.as_mut()
+        } else {
+            self.target.as_mut()
+        }
+        .expect("the readback target was ensured");
+        if target.staging.is_none() {
+            let size = (target.padded_row * target.height as usize) as u64;
+            target.staging = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("concat readback"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            }));
+        }
     }
 
     /// Claims a pooled texture of the layer's size holding the frame's
@@ -3680,8 +3695,8 @@ impl WgpuCompositor {
             self.target.as_ref()?
         };
         let (width, height, padded_row) = (target.width, target.height, target.padded_row);
-
-        let slice = target.staging.slice(..);
+        let staging = target.staging.as_ref()?;
+        let slice = staging.slice(..);
         let (mapped_tx, mapped_rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = mapped_tx.send(result);
@@ -3730,7 +3745,7 @@ impl WgpuCompositor {
                     pixels.extend_from_slice(from);
                 }
             }
-            target.staging.unmap();
+            staging.unmap();
             return Frame::from_rgba64(width, height, pixels, self.output);
         }
         let row_bytes = width as usize * 4;
@@ -3751,7 +3766,7 @@ impl WgpuCompositor {
                 pixel[3] = 255;
             }
         }
-        target.staging.unmap();
+        staging.unmap();
         Frame::from_rgba(width, height, pixels)
     }
 }
@@ -4010,6 +4025,7 @@ impl Compositor for WgpuCompositor {
         let to_view = view_of(self, to, to_index);
         let (canvas, _, canvas_view) = self.canvas(width, height);
         self.target(width, height);
+        self.ensure_target_staging();
         let target_texture = self.current_target().texture.clone();
         let view = target_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self.encode_transition(
@@ -4032,7 +4048,7 @@ impl Compositor for WgpuCompositor {
                     aspect: wgpu::TextureAspect::All,
                 },
                 wgpu::TexelCopyBufferInfo {
-                    buffer: &target.staging,
+                    buffer: target.staging.as_ref().expect("staging was ensured"),
                     layout: wgpu::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(target.padded_row as u32),
@@ -4226,6 +4242,7 @@ impl WgpuCompositor {
     ) -> Option<Frame> {
         let (canvas, canvas_texture, canvas_view) = self.canvas(width, height);
         self.target(width, height);
+        self.ensure_target_staging();
         let target = self.current_target();
         let view = target
             .texture
@@ -4240,7 +4257,7 @@ impl WgpuCompositor {
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyBufferInfo {
-                buffer: &target.staging,
+                buffer: target.staging.as_ref().expect("staging was ensured"),
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(target.padded_row as u32),
