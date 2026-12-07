@@ -463,3 +463,31 @@ The follow-up review found and fixed four additional issues after the initial R1
 - Release run **47876858884** for `6dee8956...` is queued and is the relevant validation of the Ubuntu 26.04 / FFmpeg 8 host fix.
 
 No Android physical-device test or Macrobenchmark result is claimed. The outstanding R2 provider cancellation matrix, R3 process-death recovery, R4 zero-copy/HDR path, R5 global live allocation accounting, R6 refresh-rate/Perfetto validation, R7 remaining NV12 allocation reduction, R8 real-world fallback matrix and R9 editor/export journey benchmarks remain open as described above.
+
+## Follow-up implementation and CI evidence — 2026-12-08
+
+Source snapshot reviewed before this report update: `fdf8cd5c456a221be2cf24b84d1e491667322f65` (`main`).
+
+### Changes committed directly to main
+
+- `8203000454d7d6d916dfc43c570e1a699f8f918d` — changed `.github/workflows/verify-export.yml` to `cancel-in-progress: false`. Export/GPU regression evidence is no longer cancelled when a newer commit arrives.
+- `21b3dfc8aa8f4424891eb83b28929312f928e1e6` — rate-limited repeated `media_import.stall` events to one per 30 seconds after the first stall; made AtomicFile staging cleanup run from `finally`; retained a committed-but-unindexed reservation marker so a later recovery can repair the derived project index; prevented post-index diagnostic failures from deleting an already indexed media file.
+- `143bedb80191fbf712a31bb682bb92e20057b6b6` — clarified the import transaction completion flag.
+- `fdf8cd5c456a221be2cf24b84d1e491667322f65` — moved active input/output stream references to `AtomicReference` so the cancellation callback observes the current streams across threads; staging output is atomically detached before failure cleanup.
+- `bf38244829ee9e5ff77f2add9f5838d9495f925b` — changed `.github/workflows/verify.yml` to `cancel-in-progress: false`, preventing a newer push from cancelling an in-flight core regression run.
+
+### CI observations
+
+- Two older `Verify Export Engine` runs, **47899995477** and **47900580567**, remain `queued`; the Actions jobs endpoint returns no jobs for either run. Therefore there is no runner log or test failure to diagnose for those two attempts.
+- The new verification workflow runs are being created and assigned jobs. Run **47910271660** (commit `143bedb...`) passed the dependency-free core test; the Android-aware GPU memory-policy test was still in progress at the time of this snapshot.
+- Export run **47910000864** (commit `82030004...`) had started its Ubuntu 26.04 runner and was still installing FFmpeg/GPU host dependencies; Rust and export tests had not yet run.
+- Runs **47910384578** and **47910384804** for `fdf8cd5...` were pending behind active runs at the time of this snapshot.
+- The workflow's Ubuntu 26.04 label is valid and supported; changing it to Ubuntu 24.04 would reintroduce the known FFmpeg 6.1 versus FFmpeg 7+ API mismatch. The old queued runs have no job objects, so their wait is before test execution; no repository code change can repair a GitHub-hosted runner that has not been assigned.
+- `Verify` and `Verify Export Engine` now both preserve in-flight test evidence with `cancel-in-progress: false`. GitHub concurrency still permits only one pending run per group, so a newer pending run can replace an older pending run; it does not cancel the currently running job.
+
+### Remaining validation limits
+
+- These changes are committed to `main`, but the Kotlin/Android JVM suite has not yet been run on `fdf8cd5...`. The Release workflow runs `:app:testReleaseUnitTest` as part of APK packaging and requires the native toolchain/runtime setup; it is tag/manual, not an automatic per-push check.
+- No physical Android provider cancellation matrix, process-death fault injection, Surface/AHardwareBuffer preview, global live memory coordinator, full export fallback matrix, or editor/export Macrobenchmark has been executed.
+- Do not mark the affected R1–R9 items complete until the exact current SHA has green CI and the relevant Android device/benchmark evidence exists.
+
