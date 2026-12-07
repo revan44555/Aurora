@@ -391,6 +391,32 @@ fn blend_aligned(output: &mut Frame, picture: &Frame, geometry: &Geometry, weigh
     let src_pixels = picture.pixels();
     let dst_pixels = output.pixels_mut();
 
+    // The common Android preview case is one opaque, untreated video layer
+    // filling the frame. For source-over at full opacity, every destination
+    // pixel is exactly the source pixel; avoid per-channel powf/gamma work.
+    // Keep this restricted to the identity shading and unmasked/unshaped
+    // aligned path so effects, fades, alpha and blend modes retain the
+    // reference compositor's full linear-light arithmetic.
+    let opaque_copy = weigh.opacity == 1.0
+        && weigh.blend == Blend::Normal
+        && weigh.shading == Shading::NONE
+        && weigh.mask.is_none()
+        && weigh.shape.a[0] < 0.5
+        && src_pixels
+            .chunks_exact(BYTES_PER_PIXEL)
+            .all(|pixel| pixel[3] == 255);
+    if opaque_copy {
+        for row in 0..rows as usize {
+            let src_offset =
+                (src_y as usize + row) * src_stride + src_x as usize * BYTES_PER_PIXEL;
+            let dst_offset =
+                (dst_y as usize + row) * dst_stride + dst_x as usize * BYTES_PER_PIXEL;
+            dst_pixels[dst_offset..dst_offset + span]
+                .copy_from_slice(&src_pixels[src_offset..src_offset + span]);
+        }
+        return;
+    }
+
     for row in 0..rows as usize {
         let src_offset = (src_y as usize + row) * src_stride + src_x as usize * BYTES_PER_PIXEL;
         let dst_offset = (dst_y as usize + row) * dst_stride + dst_x as usize * BYTES_PER_PIXEL;
