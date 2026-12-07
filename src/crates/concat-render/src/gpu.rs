@@ -3931,24 +3931,6 @@ impl Compositor for WgpuCompositor {
             return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
         }
         let elapsed = started.elapsed();
-        let latency = submitted_at.elapsed();
-        let raw_bytes = width as u64 * height as u64 * if deep { 8 } else { 4 };
-        let staging_bytes = padded_row as u64 * height as u64;
-        if (elapsed >= Duration::from_millis(50) || latency >= Duration::from_millis(100))
-            && should_log_slow_gpu_readback()
-        {
-            log::warn!(
-                "DIAGNOSTIC event=gpu.readback_slow wait_us={} submit_to_collect_us={} width={} height={} hdr={} queue_depth={} raw_bytes={} staging_bytes={}",
-                elapsed.as_micros(),
-                latency.as_micros(),
-                width,
-                height,
-                deep,
-                queue_depth,
-                raw_bytes,
-                staging_bytes
-            );
-        }
         match mapped.try_recv() {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
@@ -3963,6 +3945,7 @@ impl Compositor for WgpuCompositor {
             }
         }
 
+        let copy_started = Instant::now();
         let Some(data) = staging.slice(..).get_mapped_range().ok() else {
             log::error!("GPU readback buffer could not be accessed after mapping");
             self.dead = true;
@@ -3994,6 +3977,28 @@ impl Compositor for WgpuCompositor {
         };
         drop(data);
         staging.unmap();
+        let copy_elapsed = copy_started.elapsed();
+        let latency = submitted_at.elapsed();
+        let raw_bytes = width as u64 * height as u64 * if deep { 8 } else { 4 };
+        let staging_bytes = padded_row as u64 * height as u64;
+        if (elapsed >= Duration::from_millis(50)
+            || copy_elapsed >= Duration::from_millis(50)
+            || latency >= Duration::from_millis(100))
+            && should_log_slow_gpu_readback()
+        {
+            log::warn!(
+                "DIAGNOSTIC event=gpu.readback_slow wait_us={} copy_us={} submit_to_collect_us={} width={} height={} hdr={} queue_depth={} raw_bytes={} staging_bytes={}",
+                elapsed.as_micros(),
+                copy_elapsed.as_micros(),
+                latency.as_micros(),
+                width,
+                height,
+                deep,
+                queue_depth,
+                raw_bytes,
+                staging_bytes
+            );
+        }
         if self.spare.len() < READBACKS {
             self.spare.push(staging);
         }
