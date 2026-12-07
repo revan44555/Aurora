@@ -74,7 +74,12 @@ class MediaImportStorageTest {
             marker.writeText("content://provider/recovered")
             marker.setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000)
 
-            Media.reserveDestination(directory, "next.mp4", "content://provider/next")
+            // Reading the project import index must perform recovery;
+            // another media import must not be required to repair committed media.
+            assertEquals(
+                setOf("content://provider/recovered"),
+                Media.imported(project.absolutePath),
+            )
 
             assertEquals(
                 listOf("content://provider/recovered"),

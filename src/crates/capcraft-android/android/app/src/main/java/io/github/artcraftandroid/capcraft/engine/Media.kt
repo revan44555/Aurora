@@ -294,8 +294,17 @@ object Media {
     }
 
     /** The media brought into the project at [projectPath], by URI. */
-    fun imported(projectPath: String): Set<String> =
-        runCatching { File(projectPath, IMPORTED).readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet())
+    fun imported(projectPath: String): Set<String> {
+        // Reconcile crash leftovers whenever project media metadata is read, not only
+        // when another import happens. The raw reader below avoids recovery recursion.
+        runCatching { recoverStaleReservations(File(projectPath, "media")) }
+        return readImportedUris(projectPath)
+    }
+
+    private fun readImportedUris(projectPath: String): Set<String> =
+        runCatching {
+            File(projectPath, IMPORTED).readLines().filter { it.isNotBlank() }.toSet()
+        }.getOrDefault(emptySet())
 
     /** Saves a project's cover picture (a JPEG beside its document). */
     fun saveCover(projectPath: String, bitmap: Bitmap) {
@@ -415,7 +424,12 @@ object Media {
             val marker = File(dir, ".${candidate.name}$RESERVATION_SUFFIX")
             if (!candidate.exists() && marker.createNewFile()) {
                 try {
-                    marker.writeText(sourceUri, Charsets.UTF_8)
+                    // Persist the recovery journal before any media bytes are committed.
+                    FileOutputStream(marker).use { journal ->
+                        journal.write(sourceUri.toByteArray(Charsets.UTF_8))
+                        journal.flush()
+                        journal.fd.sync()
+                    }
                     if (!candidate.exists()) return candidate to marker
                 } catch (error: Exception) {
                     marker.delete()
@@ -439,10 +453,10 @@ object Media {
                 val finalFile = File(dir, finalName)
                 if (finalFile.exists() && projectPath != null) {
                     val sourceUri = runCatching { marker.readText(Charsets.UTF_8) }.getOrNull()
-                    if (!sourceUri.isNullOrBlank() && !imported(projectPath).contains(sourceUri)) {
+                    if (!sourceUri.isNullOrBlank() && !readImportedUris(projectPath).contains(sourceUri)) {
                         val repaired = runCatching {
                             synchronized(indexLock) {
-                                if (!imported(projectPath).contains(sourceUri)) {
+                                if (!readImportedUris(projectPath).contains(sourceUri)) {
                                     appendImportedUris(projectPath, listOf(sourceUri))
                                 }
                             }
