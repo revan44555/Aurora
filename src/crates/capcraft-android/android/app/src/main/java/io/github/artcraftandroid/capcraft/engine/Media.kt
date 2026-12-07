@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -111,7 +112,9 @@ object Media {
                 }
             }
             val openStarted = SystemClock.elapsedRealtimeNanos()
-            val openedInput = openCancellableInput(resolver, uri, cancellationSignal)
+            val openedInput = runInterruptible(Dispatchers.IO) {
+                openCancellableInput(resolver, uri, cancellationSignal)
+            }
             input = openedInput.first
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
             diagnosticEvent(
