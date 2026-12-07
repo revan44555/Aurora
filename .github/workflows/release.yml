@@ -101,7 +101,7 @@ jobs:
           CONCAT_REQUIRE_GL: "1"
         run: |
           cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
-          cargo test --locked -p concat-render --lib the_gl_recovery_constructor_only_opens_gl
+          cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
 
       - name: Install cargo-ndk and the Android NDK
         run: |
