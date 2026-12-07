@@ -80,7 +80,7 @@ jobs:
       - name: System libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev pkg-config libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev libpostproc-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          sudo apt-get install -y cmake libclang-dev pkg-config libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
           # concat-media uses FFmpeg 7+ side-data APIs. Ubuntu 24.04 ships 6.1,
           # which lacks av_frame_side_data_new and AVCodecContext decoded_side_data.
           pkg-config --atleast-version=61.2.100 libavcodec

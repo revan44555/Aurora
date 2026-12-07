@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 
 use super::{
     AppliedFilter, Background, ClipKey, ClipMask, Crop, Cutout, Enhanced, Framing,
-    KeyEase, KeyProperty, MediaItem, ParamKey, ShapeStyle, SpeedPoint, Stabilize,
-    TextStyle, Transition, KEY_EPSILON, is_false, is_unity, no, ranges, unity, wire,
+    KeyEase, KeyProperty, ParamKey, ShapeStyle, SpeedPoint, Stabilize,
+    TextStyle, Transition, KEY_EPSILON, framing_scale, is_false, is_unity, ranges, unity, wire,
 };
 
 /// What a clip can be - wider than [`super::MediaKind`] because a text clip has no

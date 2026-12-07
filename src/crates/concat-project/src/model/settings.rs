@@ -4,7 +4,6 @@
 //! Timeline output settings and colour serialization.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::{rgba_of, wire};
 
