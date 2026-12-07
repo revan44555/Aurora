@@ -86,4 +86,36 @@ class MediaImportStorageTest {
         }
     }
 
+    @Test
+    fun boundedCaptionReadAcceptsTheExactLimit() {
+        val content = ByteArray(1024) { (it % 251).toByte() }
+        val actual = content.inputStream().use { Media.readBoundedBytes(it, content.size) }
+        assertTrue(content.contentEquals(actual))
+    }
+
+    @Test
+    fun boundedCaptionReadRejectsOversizedInputAfterOnlyOneExtraByte() {
+        val content = ByteArray(1024 * 1024)
+        var bytesRead = 0
+        val input = object : java.io.ByteArrayInputStream(content) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                val count = super.read(buffer, offset, length)
+                if (count > 0) bytesRead += count
+                return count
+            }
+
+            override fun read(): Int {
+                val value = super.read()
+                if (value >= 0) bytesRead++
+                return value
+            }
+        }
+        try {
+            Media.readBoundedBytes(input, 4096)
+            throw AssertionError("Oversized input must be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(bytesRead <= 4097)
+        }
+    }
+
 }
