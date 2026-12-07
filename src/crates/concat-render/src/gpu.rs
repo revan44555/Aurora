@@ -683,25 +683,45 @@ struct PooledTexture {
 }
 
 /// What the layer pool may hold, in bytes, before it overwrites a frame it
-/// still has rather than growing: the source-texture cache's budget. The
-/// pool is also the cache - a frame uploaded stays in its texture until
-/// the texture is wanted for something else - so a scrub back over ground
-/// the monitor has shown finds its frames on the device.
-///
-/// Chosen by what the textures cost the machine. On a card of its own they
-/// live in the card's memory, which nothing else in the app wants: 512 MB,
-/// 64 frames at 1080p. On integrated graphics - Intel, AMD's APUs, Apple's
-/// chips - and on a virtual GPU they come out of system memory beside the
-/// frame cache, so half that; on the software adapter they are system
-/// memory outright, so a quarter.
+/// still has rather than growing. The device-class ceiling is further bounded
+/// by the Android process memory class when the app supplies it: decoded CPU
+/// frames and GPU textures share that process's physical working set.
 pub fn pool_budget_for(device: wgpu::DeviceType) -> u64 {
+    let app_memory_limit = std::env::var("AURORA_APP_MEMORY_LIMIT_BYTES")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|bytes| *bytes > 0);
+    pool_budget_for_limit(device, app_memory_limit)
+}
+
+fn pool_budget_for_limit(device: wgpu::DeviceType, app_memory_limit: Option<u64>) -> u64 {
     const MB: u64 = 1024 * 1024;
-    match device {
+    let device_budget = match device {
         wgpu::DeviceType::DiscreteGpu => 512 * MB,
         wgpu::DeviceType::Cpu => 128 * MB,
         wgpu::DeviceType::IntegratedGpu
         | wgpu::DeviceType::VirtualGpu
         | wgpu::DeviceType::Other => 256 * MB,
+    };
+    // Reserve no more than one eighth of Android's app memory class for the
+    // GPU texture cache, with a 16–64 MiB safety band. The CPU frame cache
+    // already receives its own quarter-class ceiling in ReaderPool.
+    app_memory_limit
+        .map(|limit| device_budget.min((limit / 8).clamp(16 * MB, 64 * MB)))
+        .unwrap_or(device_budget)
+}
+
+#[cfg(test)]
+mod memory_budget_tests {
+    use super::*;
+
+    #[test]
+    fn android_process_memory_class_caps_gpu_texture_cache() {
+        const MB: u64 = 1024 * 1024;
+        assert_eq!(pool_budget_for_limit(wgpu::DeviceType::IntegratedGpu, None), 256 * MB);
+        assert_eq!(pool_budget_for_limit(wgpu::DeviceType::IntegratedGpu, Some(512 * MB)), 64 * MB);
+        assert_eq!(pool_budget_for_limit(wgpu::DeviceType::Cpu, Some(256 * MB)), 32 * MB);
+        assert_eq!(pool_budget_for_limit(wgpu::DeviceType::DiscreteGpu, Some(1024 * MB)), 64 * MB);
     }
 }
 
