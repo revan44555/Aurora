@@ -3701,39 +3701,37 @@ impl WgpuCompositor {
         if deep {
             // Sixteen-bit integers, opaque already: the rows as they are.
             let row_bytes = width as usize * 8;
-            let mut pixels = vec![0u8; row_bytes * height as usize];
+            let mut pixels = Vec::with_capacity(row_bytes * height as usize);
             {
                 let data = slice.get_mapped_range().ok()?;
                 for row in 0..height as usize {
                     let from = &data[row * padded_row..row * padded_row + row_bytes];
-                    pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
+                    pixels.extend_from_slice(from);
                 }
             }
             target.staging.unmap();
             return Frame::from_rgba64(width, height, pixels, self.output);
         }
-        let mut frame = Frame::transparent(width, height);
+        let row_bytes = width as usize * 4;
+        let mut pixels = Vec::with_capacity(row_bytes * height as usize);
         {
             // A range that will not map is a failed map, as above.
             let data = slice.get_mapped_range().ok()?;
-            let row_bytes = width as usize * 4;
-            let pixels = frame.pixels_mut();
             for row in 0..height as usize {
                 let from = &data[row * padded_row..row * padded_row + row_bytes];
-                pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
+                pixels.extend_from_slice(from);
             }
-            // The output goes to a screen or an encoder, which have nothing
-            // to show through, and blending may have left alpha short of
-            // one - unless the canvas is see-through, when the alpha is
-            // the point (#456).
-            if !self.see_through {
-                for pixel in pixels.chunks_exact_mut(4) {
-                    pixel[3] = 255;
-                }
+        }
+        // The output goes to a screen or an encoder, which have nothing to
+        // show through, and blending may have left alpha short of one - unless
+        // the canvas is see-through, when the alpha is the point (#456).
+        if !self.see_through {
+            for pixel in pixels.chunks_exact_mut(4) {
+                pixel[3] = 255;
             }
         }
         target.staging.unmap();
-        Some(frame)
+        Frame::from_rgba(width, height, pixels)
     }
 }
 
@@ -3956,26 +3954,25 @@ impl Compositor for WgpuCompositor {
         };
         let result = if deep {
             let row_bytes = width as usize * 8;
-            let mut pixels = vec![0u8; row_bytes * height as usize];
+            let mut pixels = Vec::with_capacity(row_bytes * height as usize);
             for row in 0..height as usize {
                 let from = &data[row * padded_row..row * padded_row + row_bytes];
-                pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
+                pixels.extend_from_slice(from);
             }
             Frame::from_rgba64(width, height, pixels, output)
         } else {
-            let mut frame = Frame::transparent(width, height);
             let row_bytes = width as usize * 4;
-            let pixels = frame.pixels_mut();
+            let mut pixels = Vec::with_capacity(row_bytes * height as usize);
             for row in 0..height as usize {
                 let from = &data[row * padded_row..row * padded_row + row_bytes];
-                pixels[row * row_bytes..(row + 1) * row_bytes].copy_from_slice(from);
+                pixels.extend_from_slice(from);
             }
             if !see_through {
                 for pixel in pixels.chunks_exact_mut(4) {
                     pixel[3] = 255;
                 }
             }
-            Some(frame)
+            Frame::from_rgba(width, height, pixels)
         };
         drop(data);
         staging.unmap();
