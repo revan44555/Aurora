@@ -16,7 +16,15 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -37,6 +45,14 @@ object Media {
         val started = SystemClock.elapsedRealtimeNanos()
         val resolver = context.contentResolver
         var phase = "metadata"
+        val phaseRef = AtomicReference(phase)
+        val lastActivityNanos = AtomicLong(started)
+        val bytesCopiedForHeartbeat = AtomicLong(0L)
+        var heartbeat: Job? = null
+        fun setPhase(value: String) {
+            phase = value
+            phaseRef.set(value)
+        }
         var destination: File? = null
         var reservation: File? = null
         var atomic: AtomicFile? = null
@@ -48,19 +64,32 @@ object Media {
         diagnosticEvent("media_import.start", "source=content_resolver")
         Log.i(TAG, "event=media_import.start source=content_resolver")
         try {
+            heartbeat = CoroutineScope(Dispatchers.IO).launch {
+                while (isActive) {
+                    delay(5_000L)
+                    val now = SystemClock.elapsedRealtimeNanos()
+                    val idleMs = (now - lastActivityNanos.get()) / 1_000_000L
+                    if (idleMs >= 5_000L) {
+                        diagnosticEvent(
+                            "media_import.stall",
+                            "phase=${phaseRef.get()} idle_ms=$idleMs bytes=${bytesCopiedForHeartbeat.get()}",
+                        )
+                    }
+                }
+            }
             val dir = File(mediaFolder(projectPath))
-            phase = "display_name"
+            setPhase("display_name")
             val nameStarted = SystemClock.elapsedRealtimeNanos()
             val name = safeName(displayName(resolver, uri))
             val nameElapsedMs = (SystemClock.elapsedRealtimeNanos() - nameStarted) / 1_000_000L
 
-            phase = "reserve_destination"
+            setPhase("reserve_destination")
             val reserved = reserveDestination(dir, name)
             destination = reserved.first
             reservation = reserved.second
             atomic = AtomicFile(destination)
 
-            phase = "mime_lookup"
+            setPhase("mime_lookup")
             val mimeStarted = SystemClock.elapsedRealtimeNanos()
             val mime = resolver.getType(uri) ?: "unknown"
             val mimeElapsedMs = (SystemClock.elapsedRealtimeNanos() - mimeStarted) / 1_000_000L
@@ -70,7 +99,7 @@ object Media {
                 "mime=$mime extension=$extension display_name_ms=$nameElapsedMs mime_lookup_ms=$mimeElapsedMs",
             )
 
-            phase = "open_input"
+            setPhase("open_input")
             val openStarted = SystemClock.elapsedRealtimeNanos()
             input = openCancellableInput(resolver, uri, cancellationSignal)
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
@@ -86,7 +115,7 @@ object Media {
                 }
             }
 
-            phase = "stage_open"
+            setPhase("stage_open")
             val stagingOutput = requireNotNull(atomic).startWrite()
             output = stagingOutput
             val copyStarted = SystemClock.elapsedRealtimeNanos()
@@ -103,9 +132,10 @@ object Media {
                 val buffer = ByteArray(1 shl 16)
                 while (true) {
                     coroutineContext.ensureActive()
-                    phase = "copy_read"
+                    setPhase("copy_read")
                     val readStarted = SystemClock.elapsedRealtimeNanos()
                     val count = source.read(buffer)
+                    lastActivityNanos.set(SystemClock.elapsedRealtimeNanos())
                     val readElapsed = SystemClock.elapsedRealtimeNanos() - readStarted
                     readNanos += readElapsed
                     maxReadNanos = maxOf(maxReadNanos, readElapsed)
@@ -113,7 +143,7 @@ object Media {
                     coroutineContext.ensureActive()
                     if (count < 0) break
                     if (count == 0) continue
-                    phase = "copy_write"
+                    setPhase("copy_write")
                     val writeStarted = SystemClock.elapsedRealtimeNanos()
                     stagingOutput.write(buffer, 0, count)
                     val writeElapsed = SystemClock.elapsedRealtimeNanos() - writeStarted
@@ -121,6 +151,8 @@ object Media {
                     maxWriteNanos = maxOf(maxWriteNanos, writeElapsed)
                     writeCalls++
                     copiedBytes += count
+                    bytesCopiedForHeartbeat.set(copiedBytes)
+                    lastActivityNanos.set(SystemClock.elapsedRealtimeNanos())
                     val now = SystemClock.elapsedRealtimeNanos()
                     if (copiedBytes - lastProgressBytes >= 16L * 1024 * 1024 ||
                         now - lastProgressAt >= 2_000_000_000L
@@ -143,10 +175,10 @@ object Media {
             cancellationHandle = null
             input = null
             val copyElapsedMs = (SystemClock.elapsedRealtimeNanos() - copyStarted) / 1_000_000L
-            phase = "sync_stage"
+            setPhase("sync_stage")
             stagingOutput.flush()
             stagingOutput.fd.sync()
-            phase = "commit_media"
+            setPhase("commit_media")
             requireNotNull(atomic).finishWrite(stagingOutput)
             output = null
             committed = true
@@ -155,7 +187,7 @@ object Media {
             // file is durable; if the index cannot be committed, roll back this media file.
             var indexElapsedMs = 0L
             if (recordInProject) {
-                phase = "project_index"
+                setPhase("project_index")
                 val indexStarted = SystemClock.elapsedRealtimeNanos()
                 appendImportedUris(projectPath, listOf(uri.toString()))
                 indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
@@ -185,6 +217,7 @@ object Media {
                 "phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}",
             )
             Log.e(TAG, "event=media_import.failed phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
+            heartbeat?.cancel()
             cancellationHandle?.dispose()
             runCatching { cancellationSignal.cancel() }
             runCatching { input?.close() }
@@ -192,6 +225,7 @@ object Media {
             if (committed) destination?.delete()
             throw error
         } finally {
+            heartbeat?.cancel()
             cancellationHandle?.dispose()
             runCatching { input?.close() }
             reservation?.delete()
