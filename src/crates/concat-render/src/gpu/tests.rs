@@ -2509,8 +2509,24 @@ fn asynchronous_readbacks_preserve_frame_order() {
         panic!("third submitted frame should be collected");
     };
     assert_eq!(first.pixel(32, 16), Some([255, 0, 0, 255]));
+
+    // The first collected staging buffer is now unmapped and eligible for
+    // reuse. Submitting while the other two frames remain in flight exercises
+    // the mapped -> copied -> unmapped -> spare -> submitted lifecycle.
+    assert!(gpu.submit(&black), "a collected readback slot should be reusable");
+
+    let Some(crate::Drawn::Rgba(second)) = gpu.collect() else {
+        panic!("second submitted frame should be collected");
+    };
+    let Some(crate::Drawn::Rgba(third)) = gpu.collect() else {
+        panic!("third submitted frame should be collected");
+    };
+    let Some(crate::Drawn::Rgba(fourth)) = gpu.collect() else {
+        panic!("reused readback slot should be collected");
+    };
     assert_eq!(second.pixel(32, 16), Some([0, 0, 255, 255]));
     assert_eq!(third.pixel(32, 16), Some([0, 255, 0, 255]));
+    assert_eq!(fourth.pixel(32, 16), Some([0, 0, 0, 255]));
     assert!(gpu.collect().is_none(), "all submitted frames were collected");
 }
 
