@@ -174,7 +174,13 @@ impl Nv12Converter {
         {
             return None;
         }
-        Some(Self::on(device, queue))
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let converter = Self::on(device.clone(), queue);
+        if let Some(error) = pollster::block_on(validation.pop()) {
+            log::warn!("NV12 compute pipeline is unavailable on this adapter: {error}");
+            return None;
+        }
+        Some(converter)
     }
 
     /// Whether the adapter is a software renderer. The export path should
