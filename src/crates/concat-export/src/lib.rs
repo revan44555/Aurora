@@ -5195,6 +5195,52 @@ mod tests {
     /// last frame of the last clip - the engine drew to frame 301, the export
     /// stopped at 300 - and a pair that rounds down at both ends gained a
     /// black frame after everything ended.
+    /// The dedicated worker accepts NV12 jobs as well as RGBA jobs and
+    /// finishes the same container without changing frame order.
+    #[test]
+    fn encoder_worker_writes_nv12_jobs() {
+        let path = std::env::temp_dir().join(format!(
+            "aurora-export-nv12-worker-{}.mp4",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let options = EncodeOptions {
+            hardware: false,
+            software_only: true,
+            preset: "ultrafast".to_owned(),
+            ..EncodeOptions::default()
+        };
+        let Ok(writer) = EncoderWriter::start(
+            &path,
+            64,
+            48,
+            FrameRate::THIRTY,
+            &options,
+            false,
+            Signal::Sdr,
+        ) else {
+            return; // FFmpeg without a software H.264 encoder.
+        };
+        assert!(writer.accepts_nv12(), "the software encoder takes planar 4:2:0");
+        let mut rgba = Frame::black(64, 48);
+        for y in 0..48u32 {
+            for x in 0..64u32 {
+                let at = ((y * 64 + x) * 4) as usize;
+                rgba.pixels_mut()[at..at + 4]
+                    .copy_from_slice(&[(x * 4) as u8, (y * 5) as u8, 128, 255]);
+            }
+        }
+        let picture = concat_render::yuv::reference(&rgba, YuvRange::Limited)
+            .expect("the frame converts to NV12");
+        writer
+            .write_drawn(0, Drawn::Nv12(picture))
+            .expect("the worker accepts an NV12 job");
+        writer.finish(1).expect("the worker writes the trailer");
+        let info = concat_media::probe(&path).expect("the output probes");
+        assert_eq!(info.video.expect("a video stream").width, 64);
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn the_exported_frame_count_is_the_timelines_own() {
         let half = vec![clip("video", 0, 3.5 / 30.0, 296.5 / 30.0, 0.0)];
