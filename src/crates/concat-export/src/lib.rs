@@ -5310,7 +5310,7 @@ mod tests {
             48,
             FrameRate::THIRTY,
             &options,
-            false,
+            true,
             Signal::Sdr,
         ) else {
             return; // FFmpeg without a software H.264 encoder.
