@@ -40,6 +40,7 @@ use concat_core::animate::{Animation, Ease as AnimEase, Key as AnimKey, Track as
 use concat_core::frame::{Frame, Signal};
 use concat_core::shader::{RevealMap, ShaderPass};
 use concat_core::time::{FrameRate, Rational};
+use concat_core::yuv::{Nv12, YuvRange};
 use concat_core::timeline::{Clip, ClipId, MediaRef, Timeline, Track, TrackKind, Transform};
 use concat_effects::Catalogue;
 use concat_media::audio::{self, AudioClip};
@@ -1158,6 +1159,7 @@ const ENCODER_QUEUE: usize = 2;
 
 enum EncoderJob {
     Frame(i64, Frame),
+    Nv12(i64, Nv12),
     Finish,
 }
 
@@ -1173,6 +1175,7 @@ struct EncoderWriter {
     thread: Option<std::thread::JoinHandle<()>>,
     failure: Arc<Mutex<Option<EncoderFailure>>>,
     busy_nanos: Arc<AtomicU64>,
+    accepts_nv12: bool,
     /// Set when the writer is dropped before a successful finish (for example, cancellation).
     stop: Arc<AtomicBool>,
 }
@@ -1189,7 +1192,7 @@ impl EncoderWriter {
     ) -> Result<Self, String> {
         let (jobs, taken) = std::sync::mpsc::sync_channel::<EncoderJob>(ENCODER_QUEUE);
         let (opened, open_result) =
-            std::sync::mpsc::sync_channel::<Result<(String, bool), String>>(1);
+            std::sync::mpsc::sync_channel::<Result<(String, bool, bool), String>>(1);
         let failure = Arc::new(Mutex::new(None));
         let worker_failure = Arc::clone(&failure);
         let busy_nanos = Arc::new(AtomicU64::new(0));
@@ -1215,7 +1218,8 @@ impl EncoderWriter {
                 };
                 let name = encoder.encoder_name().to_owned();
                 let hardware = encoder.on_hardware();
-                if opened.send(Ok((name, hardware))).is_err() {
+                let accepts_nv12 = encoder.accepts_nv12();
+                if opened.send(Ok((name, hardware, accepts_nv12))).is_err() {
                     return;
                 }
 
@@ -1225,25 +1229,13 @@ impl EncoderWriter {
                     if worker_stop.load(Ordering::Relaxed) {
                         return;
                     }
-                    match job {
+                    let begun = Instant::now();
+                    let (frame, result) = match job {
                         EncoderJob::Frame(frame, picture) => {
-                            let begun = Instant::now();
-                            let result = encoder.write_frame(&picture);
-                            worker_busy_nanos.fetch_add(
-                                u64::try_from(begun.elapsed().as_nanos()).unwrap_or(u64::MAX),
-                                Ordering::Relaxed,
-                            );
-                            if let Err(error) = result {
-                                *worker_failure
-                                    .lock()
-                                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                                    Some(EncoderFailure {
-                                        frame,
-                                        message: error.to_string(),
-                                        stalled_on_hardware: error.stalled_on_hardware(),
-                                    });
-                                return;
-                            }
+                            (frame, encoder.write_frame(&picture))
+                        }
+                        EncoderJob::Nv12(frame, picture) => {
+                            (frame, encoder.write_nv12(&picture))
                         }
                         EncoderJob::Finish => {
                             if let Err(error) = encoder.finish() {
@@ -1258,12 +1250,27 @@ impl EncoderWriter {
                             }
                             return;
                         }
+                    };
+                    worker_busy_nanos.fetch_add(
+                        u64::try_from(begun.elapsed().as_nanos()).unwrap_or(u64::MAX),
+                        Ordering::Relaxed,
+                    );
+                    if let Err(error) = result {
+                        *worker_failure
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                            Some(EncoderFailure {
+                                frame,
+                                message: error.to_string(),
+                                stalled_on_hardware: error.stalled_on_hardware(),
+                            });
+                        return;
                     }
                 }
             })
             .map_err(|error| format!("could not start the encoder thread: {error}"))?;
 
-        let (name, hardware) = match open_result.recv() {
+        let (name, hardware, accepts_nv12) = match open_result.recv() {
             Ok(Ok(opened)) => opened,
             Ok(Err(error)) => {
                 let _ = thread.join();
@@ -1285,16 +1292,24 @@ impl EncoderWriter {
             thread: Some(thread),
             failure,
             busy_nanos,
+            accepts_nv12,
             stop,
         })
     }
 
-    fn write_frame(&self, frame: i64, picture: Frame) -> Result<(), EncoderFailure> {
+    fn accepts_nv12(&self) -> bool {
+        self.accepts_nv12
+    }
+
+    fn write_drawn(&self, frame: i64, picture: Drawn) -> Result<(), EncoderFailure> {
         let Some(jobs) = &self.jobs else {
             return Err(self.current_failure(frame));
         };
-        jobs.send(EncoderJob::Frame(frame, picture))
-            .map_err(|_| self.current_failure(frame))
+        let job = match picture {
+            Drawn::Rgba(picture) => EncoderJob::Frame(frame, picture),
+            Drawn::Nv12(picture) => EncoderJob::Nv12(frame, picture),
+        };
+        jobs.send(job).map_err(|_| self.current_failure(frame))
     }
 
     fn busy_micros(&self) -> u64 {
@@ -2245,6 +2260,16 @@ fn render_picture(
             let prepare_elapsed = prepare_started.elapsed();
             let composite_started = Instant::now();
             let mut completed = Vec::new();
+            let nv12_range = match request.color_range {
+                concat_media::ColorRange::Full => YuvRange::Full,
+                concat_media::ColorRange::Limited => YuvRange::Limited,
+            };
+            let use_nv12 = encoder.accepts_nv12()
+                && !hdr
+                && !request.codec.keeps_alpha()
+                && !compositor.is_software()
+                && request.width % 2 == 0
+                && request.height % 2 == 0;
             let has_transition = transitions.iter().any(|span| span.covers(time));
 
             // A transition needs two finished pictures and therefore stays on
@@ -2263,7 +2288,7 @@ fn render_picture(
                 }
                 completed.push((
                     index,
-                    render_with_recovery(
+                    Drawn::Rgba(render_with_recovery(
                         &mut compositor,
                         effect_offset,
                         &frame_plan,
@@ -2271,7 +2296,7 @@ fn render_picture(
                         hdr,
                         &treatments,
                         &transitions,
-                    )?,
+                    )?),
                 ));
             } else {
                 if in_flight.len() >= EXPORT_GPU_IN_FLIGHT {
@@ -2287,11 +2312,15 @@ fn render_picture(
                 }
 
                 let prepared = treated_plan(&frame_plan, &treatments);
-                let submitted = EffectClock {
+                let mut clock = EffectClock {
                     inner: &mut compositor,
                     offset: effect_offset,
-                }
-                .submit(&prepared);
+                };
+                let submitted = if use_nv12 {
+                    clock.submit_nv12(&prepared, nv12_range) || clock.submit(&prepared)
+                } else {
+                    clock.submit(&prepared)
+                };
                 if submitted {
                     in_flight.push_back((index, prepared));
                 } else {
@@ -2310,7 +2339,7 @@ fn render_picture(
                     }
                     completed.push((
                         index,
-                        render_with_recovery(
+                        Drawn::Rgba(render_with_recovery(
                             &mut compositor,
                             effect_offset,
                             &frame_plan,
@@ -2318,7 +2347,7 @@ fn render_picture(
                             hdr,
                             &treatments,
                             &transitions,
-                        )?,
+                        )?),
                     ));
                 }
             }
@@ -2329,7 +2358,7 @@ fn render_picture(
             let encode_started = Instant::now();
             let mut encode_failure = None;
             for (completed_index, completed_frame) in completed {
-                if let Err(error) = encoder.write_frame(completed_index, completed_frame) {
+                if let Err(error) = encoder.write_drawn(completed_index, completed_frame) {
                     encode_failure = Some(error);
                     break;
                 }
@@ -2422,7 +2451,7 @@ fn render_picture(
                 &transitions,
             )?;
             for (completed_index, completed_frame) in completed {
-                if let Err(error) = encoder.write_frame(completed_index, completed_frame) {
+                if let Err(error) = encoder.write_drawn(completed_index, completed_frame) {
                     encode_failure = Some(error);
                     break;
                 }
@@ -2533,7 +2562,7 @@ fn collect_gpu_frames(
     hdr: bool,
     treatments: &[Treatment],
     transitions: &[TransitionSpan],
-) -> Result<Vec<(i64, Frame)>, String> {
+) -> Result<Vec<(i64, Drawn)>, String> {
     let Some((index, plan)) = in_flight.pop_front() else {
         return Ok(Vec::new());
     };
@@ -2547,7 +2576,7 @@ fn collect_gpu_frames(
         replace_lost_compositor(compositor, losses, hdr)?;
         let mut frames = vec![(
             index,
-            render_with_recovery(
+            Drawn::Rgba(render_with_recovery(
                 compositor,
                 offset,
                 &plan,
@@ -2555,12 +2584,12 @@ fn collect_gpu_frames(
                 hdr,
                 treatments,
                 transitions,
-            )?,
+            )?),
         )];
         while let Some((queued_index, queued_plan)) = in_flight.pop_front() {
             frames.push((
                 queued_index,
-                render_with_recovery(
+                Drawn::Rgba(render_with_recovery(
                     compositor,
                     offset,
                     &queued_plan,
@@ -2568,14 +2597,14 @@ fn collect_gpu_frames(
                     hdr,
                     treatments,
                     transitions,
-                )?,
+                )?),
             ));
         }
         return Ok(frames);
     }
 
     match drawn {
-        Some(Drawn::Rgba(frame)) => Ok(vec![(index, frame)]),
+        Some(drawn) => Ok(vec![(index, drawn)]),
         None => Err(format!(
             "the GPU compositor had no completed readback for export frame {index}"
         )),
@@ -2680,6 +2709,18 @@ impl Compositor for EffectClock<'_> {
             layer.clip_start += self.offset;
         }
         self.inner.submit(&shifted)
+    }
+
+    fn submit_nv12(&mut self, plan: &FramePlan, range: YuvRange) -> bool {
+        if self.offset == Rational::ZERO {
+            return self.inner.submit_nv12(plan, range);
+        }
+        let mut shifted = plan.clone();
+        shifted.time += self.offset;
+        for layer in &mut shifted.layers {
+            layer.clip_start += self.offset;
+        }
+        self.inner.submit_nv12(&shifted, range)
     }
 
     fn collect(&mut self) -> Option<Drawn> {
