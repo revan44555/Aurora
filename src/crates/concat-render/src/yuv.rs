@@ -3,22 +3,20 @@
 
 //! Rec. 709 RGBA to NV12 on the GPU.
 //!
-//! The export path used to read every finished frame back as RGBA (about
-//! 6.2 MB at 1080x1440) and convert it to NV12 on the CPU, where the
-//! conversion alone cost about 15 ms a frame on the device it was measured
-//! on. This module does the conversion in two compute passes, one for luma
-//! and one for chroma, and reads back only the NV12 bytes: half the copy,
-//! and no CPU conversion.
+//! The export path resolves its final SDR picture into an RGBA8 GPU texture.
+//! This module converts that texture to NV12 in two compute passes, one for
+//! luma and one for chroma, then reads back only the NV12 bytes: about 37.5%
+//! of the RGBA readback size, with no CPU colour conversion. At 1080x1440,
+//! that is about 2.33 MB instead of 6.22 MB per frame.
 //!
 //! The arithmetic is the one the encoder's own scaler is set up for: the
 //! frame's gamma-encoded sRGB values go through the Rec. 709 coefficients
 //! with no linearisation, into video range (16-235, 16-240) unless full
 //! range is asked for. Chroma is the average of each 2x2 block, computed
 //! before rounding. Output rows are padded to whole 32-bit words, as the
-//! shader writes whole words; the padding is zero.
-//!
-//! This is the verified kernel. Wiring it into the export loop is a separate
-//! step: the encoder still takes RGBA frames until that step lands.
+//! shader writes whole words; the padding is zero. The standalone RGBA-frame
+//! adapter remains for parity tests; export passes the compositor texture
+//! directly into the same kernel.
 
 use std::sync::mpsc;
 
