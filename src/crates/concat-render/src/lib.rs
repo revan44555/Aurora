@@ -23,6 +23,7 @@ pub mod gpu;
 pub mod metrics;
 pub mod plan;
 pub mod upscale;
+pub mod yuv;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]
