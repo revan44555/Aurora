@@ -70,6 +70,10 @@ jobs:
           workspaces: src
           key: verify-export-engine
 
+      - name: Test reader-pool clear memory regression
+        working-directory: src
+        run: cargo test --locked -p concat-media --lib clear_releases_stills_held_only_in_memory
+
       - name: Test export engine and preview regressions
         working-directory: src
         run: cargo test --locked -p concat-export --lib
