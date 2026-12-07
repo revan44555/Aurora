@@ -1968,7 +1968,8 @@ impl FrameSink for Encoder {
         self.written += 1;
         let result = self.drain();
         let send_elapsed = send_started.elapsed();
-        if (writable_elapsed >= Duration::from_millis(50)
+        if (!converted_was_writable
+            || writable_elapsed >= Duration::from_millis(50)
             || copy_elapsed >= Duration::from_millis(50)
             || convert_elapsed >= Duration::from_millis(50)
             || send_elapsed >= Duration::from_millis(50))
