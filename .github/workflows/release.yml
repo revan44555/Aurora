@@ -74,8 +74,11 @@ jobs:
       # Cache Gradle distributions, dependency artifacts, transforms and build-cache entries.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 (Node.js 24)
 
+      # The GLES recovery test opens a GL context on Mesa's software rasteriser, so it needs
+      # the EGL and GL libraries as well as Vulkan. Without them the adapter is missing and
+      # CONCAT_REQUIRE_GL fails the job.
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
 
       # the Rust release src/rust-toolchain.toml names, with the phone's standard library
       - name: Install Rust
