@@ -278,11 +278,17 @@ impl Nv12Converter {
             .and_then(|words| words.checked_mul(4))
             .ok_or_else(|| "NV12 output buffer size overflow".to_owned())?;
         let limits = self.device.limits();
+        let luma_workgroups = yw.div_ceil(8);
+        let chroma_workgroups = uvw.div_ceil(8);
         if out_bytes > limits.max_buffer_size
             || out_bytes > u64::from(limits.max_storage_buffer_binding_size)
+            || luma_workgroups > limits.max_compute_workgroups_per_dimension
+            || height.div_ceil(8) > limits.max_compute_workgroups_per_dimension
+            || chroma_workgroups > limits.max_compute_workgroups_per_dimension
+            || (height / 2).div_ceil(8) > limits.max_compute_workgroups_per_dimension
         {
             return Err(format!(
-                "NV12 output buffer ({out_bytes} bytes) exceeds this device's storage-buffer limit"
+                "NV12 output or dispatch exceeds this device's compute/storage limits"
             ));
         }
         let uv_base = yw
