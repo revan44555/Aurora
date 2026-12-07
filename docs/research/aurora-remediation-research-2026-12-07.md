@@ -1,0 +1,402 @@
+# Aurora — remediation research and recommended solutions
+
+- Research date: 2026-12-07
+- Repository: https://github.com/revan44555/Aurora
+- Target branch: `main`
+- Source revision researched: `913290b96dd8955b52b27c1304bac9c1055f3a31`
+- Evidence baseline: `cf3794ff9baa42a9a538d37516dc4f4b634e02f4` deep-audit report and current source files on main
+- Scope: R1–R10 in `aurora-deep-audit-2026-12-07.md`
+- This document is a solution design, not a claim that the changes have been implemented or tested.
+
+## Executive recommendation
+
+Do not combine all remediations into one risky rewrite. Recommended order:
+
+1. Restore reliable CI evidence and release gates.
+2. Make media import crash-safe and cancellation-observable.
+3. Add repeatable device benchmarks before changing preview, memory or GPU policy.
+4. Introduce a coordinated, observable memory budget.
+5. Reduce NV12 per-frame resource churn only after profiling.
+6. Rework slow-frame diagnostics around actual playback deadlines; keep offline export throughput as a separate metric.
+7. Evaluate a GPU-to-MediaCodec Surface backend as a separate prototype, not a replacement for the current encoder path.
+8. Correct research metadata and preserve evidence snapshots.
+
+## R1 — CI and release verification
+
+### Recommended design
+
+Split validation from release packaging:
+
+- A fast `verify` workflow runs on every relevant push to `main`, pull request, and manual dispatch.
+- Keep the release workflow responsible for signed APK packaging and release artifacts.
+- The verify workflow should have explicit jobs: Rust unit/regression tests, Android Gradle compile/package checks, native ABI/link checks, and artifact/signature checks where applicable.
+- Use stable, uniquely named checks; make failures visible in job summaries.
+- Use `concurrency.cancel-in-progress: false` for expensive GPU/export regression jobs so a newer commit does not cancel the only evidence for an earlier commit.
+- Retain test logs, test summaries, APKs, toolchain versions, runner OS, and commit SHA as artifacts.
+- Add a scheduled/manual full validation job for broader workspace tests; avoid running the entire expensive suite on every documentation-only change.
+
+### Important repository-specific constraints
+
+The current release workflow deliberately runs selected NV12/GPU/export regression filters before building the APK. Preserve these tests. Do not replace them with a generic workspace test that omits their environment variables or software GPU requirements.
+
+The workspace has known rustfmt drift. A repository-wide `cargo fmt --all -- --check` was already tried and failed on unrelated files. Do not reintroduce that as a release blocker until the baseline is cleaned. First use targeted formatting checks for touched packages/files, then progressively clean the workspace.
+
+Branch protection is currently disabled. Required status checks are useful for PR merges, but do not pretend they block direct pushes if the workflow continues to write straight to `main`. If direct-to-main remains the working rule, the immediate practical control is a non-cancelled post-push verify workflow plus a documented rule that no optimization is considered complete until its exact commit has a successful run. A required-check policy can be added if the repository later adopts PR merges.
+
+### Tests and acceptance
+
+- Push a no-op/test-only commit and verify a run starts on the expected SHA.
+- Verify all jobs finish with `success`; check the exact SHA on each check-run.
+- Intentionally break a small isolated test in a disposable CI-only test commit or test fixture to prove failure propagation; do not land a broken production main.
+- Verify an APK artifact exists, its signature validates, and its version/ABI match the workflow summary.
+- Verify a cancelled or skipped run is never displayed as a pass.
+- Release gate: all required jobs successful for the exact release SHA, not merely a previous commit.
+
+## R2 — Media import cancellation, heartbeat and queue isolation
+
+### Root cause
+
+Kotlin coroutine cancellation is cooperative. Calling `ensureActive()` before and after `InputStream.read()` does not interrupt a read that is currently blocked. `runInterruptible` interrupts the executing thread, but it only solves the problem if the underlying blocking operation responds to interruption. A cloud-backed or third-party ContentProvider is not guaranteed to do so.
+
+The current `mediaIo = Dispatchers.IO.limitedParallelism(1)` also means one stuck provider read can hold the only media-import lane.
+
+### Recommended design
+
+Use three cooperating mechanisms rather than relying on one timeout:
+
+1. **Provider cancellation:** where supported, open through `ContentResolver.openAssetFileDescriptor(uri, "r", cancellationSignal)` and create an auto-closing input stream from its descriptor. Register coroutine cancellation to cancel the `CancellationSignal` and close the descriptor/stream. Keep a fallback path for providers that do not support an asset descriptor.
+2. **Bounded concurrency:** replace the single global import lane with a small bounded import scheduler (initially two concurrent imports, configurable for testing). Use a semaphore or fixed worker pool so a large batch cannot create unbounded concurrent streams or file writes. Keep engine command serialization separate.
+3. **Independent heartbeat:** a coroutine on a separate dispatcher reports elapsed time and the last completed phase while the copy worker is blocked. It must not claim bytes are progressing if no read has completed. Emit events such as `media_import.read_stall` with elapsed duration and bytes copied, rate-limited to avoid log spam.
+
+Use `runInterruptible` only as an additional best-effort measure around blocking calls known to respond to interruption. Do not treat it as the cancellation guarantee.
+
+Keep instrumentation phase-specific: metadata query, MIME lookup, descriptor open, read, write, flush/sync, commit, and project index. Record bytes only after successful writes. Avoid logging URI, path, display name or provider-supplied text.
+
+### Failure and race handling
+
+- Cancellation can occur while a read is blocked, while a write is blocked, after the last byte, during sync, or during commit.
+- Closing the stream from a cancellation callback can race with the read thread; make cleanup idempotent and preserve the original cancellation exception.
+- Some providers may ignore `CancellationSignal` or descriptor close; the heartbeat should expose this as a provider stall, not silently label it as a cancelled read.
+- Do not delete a file while a still-running worker may continue writing to it. Join/stop the worker and close its descriptor before cleanup.
+- A timeout should not silently discard an import; it should return a typed failure and leave no committed partial asset.
+
+### Tests and acceptance
+
+Create deterministic fake ContentProviders / InputStreams:
+- immediate local file;
+- slow but progressing stream;
+- stream that blocks until closed;
+- stream that ignores thread interruption;
+- stream that throws after N bytes;
+- zero-byte file;
+- cancellation at each copy phase;
+- multiple imports where one provider stalls and another finishes;
+- large file and cloud-backed provider on physical Android devices.
+
+Acceptance:
+- A blocked read produces a stall event at the configured interval.
+- Cancelling a cooperative provider closes it and terminates within a bounded target.
+- A non-cooperative provider is observable; unrelated import work can still proceed within the configured concurrency limit.
+- No partial final media file or project-index entry remains after failure/cancellation.
+- Import throughput and P95 completion time do not regress materially for normal local files.
+
+## R3 — Crash-safe media commit
+
+### Recommended design
+
+Do not stream bytes directly into the final media filename. Use a two-phase import:
+
+1. Select a collision-safe final name and reserve it with a sidecar reservation marker (or another atomic name-allocation primitive).
+2. Stream into a same-directory temporary file / Android `AtomicFile` staging target.
+3. Flush and sync the file descriptor; close the input and output resources.
+4. Validate basic invariants (copied byte count, non-empty if the format requires it, optional container sniffing; do not decode the whole video on the import thread).
+5. Commit with an atomic same-filesystem rename/AtomicFile `finishWrite`.
+6. Only after the media commit succeeds, update the project import index.
+7. Remove reservation metadata in a finally block.
+
+Android's `AtomicFile` is explicitly designed to write a new file, sync it, and commit it in place. It does not provide file locking; Aurora must keep its own per-destination reservation/serialization. For large media imports, use streaming writes; do not buffer the entire file in memory.
+
+Do not simply create a placeholder final file then write into it. If the process dies, that placeholder can be mistaken for a completed zero-byte asset. Prefer a distinct reservation sidecar and a staging file.
+
+### Project index consistency
+
+The media file and `imported.txt` currently form two separate writes. A media file can commit while index append fails, leaving an orphan; or an index append can be partial if interrupted. Better options:
+
+- Treat the media file as authoritative and make the index a rebuildable derived index; append through a temp-file + atomic replacement under a project-level mutex.
+- Or use a small transactional metadata store if project metadata is expected to grow and concurrent updates matter.
+
+Do not silently swallow index-write failures. Emit a distinct `media_import.index_failed` event and either roll back the committed media file or mark it as committed-but-unindexed for startup repair. Choose one policy and test it.
+
+### Startup recovery
+
+At project open:
+- identify stale staging files and reservation markers;
+- never delete a valid final asset based only on age;
+- verify whether a matching final file exists before removing a marker;
+- clean abandoned staging files after a conservative age threshold;
+- rebuild or reconcile the import index against committed media assets.
+
+### Tests and acceptance
+
+Inject process death / simulated crash after each state transition: reservation, first write, partial write, sync, rename, index temp write, index commit. After restart, the project must contain either the old valid state or the fully committed new asset, never a truncated final asset presented as complete.
+
+## R4 — Preview pixel copies and 16-bit precision
+
+### Recommended design
+
+Separate two distinct goals:
+
+- **Reduce copies/allocations for the existing SDR preview.**
+- **Preserve HDR/high-bit-depth information where the product actually needs it.**
+
+For the current 8-bit SDR UI, keep the three reusable Bitmap buffers and measure the copy cost. Reuse a direct/native byte buffer only if the JNI/UniFFI API can safely expose a stable lifetime; a direct buffer by itself does not eliminate the copy into a software Bitmap.
+
+For HDR/high-bit-depth preview, do not silently reinterpret a high byte as a complete 8-bit pipeline and call it HDR. Either:
+- explicitly tone-map/convert to SDR in the native render pipeline before crossing the bridge; or
+- add a separate RGBA_F16 / hardware-buffer preview path with explicit color-space metadata and a tested fallback.
+
+A Surface/AHardwareBuffer path can remove CPU pixel copies, but it changes ownership, synchronization, lifecycle and color-format semantics. It should be a separately gated backend, not a small patch to `intoBitmap`.
+
+### Recommended sequence
+
+1. Instrument native render time, JNI transfer time, Bitmap copy time, UI upload/draw time separately.
+2. Compare current 3-buffer Bitmap path with an RGBA_F16 path only on HDR devices/content.
+3. Prototype Surface/AHardwareBuffer interop on a small supported device matrix.
+4. Retain Bitmap fallback for unsupported devices and all error paths.
+
+### Tests and acceptance
+
+- SDR pixel parity within defined tolerance.
+- HDR color bars / PQ / HLG test vectors with color-space validation.
+- portrait/landscape, stride, row alignment and buffer lifetime stress.
+- rapid seek while old frame buffers are still in use.
+- memory pressure and Activity recreation.
+- no use-after-free or GPU fence wait on the UI thread.
+- report actual CPU copy bytes/frame and P95 copy duration.
+
+## R5 — Coordinated CPU/GPU/decoder/export memory budget
+
+### Recommended design
+
+Replace independent static cache ceilings with a shared native memory-budget coordinator. The coordinator should track *accounted allocations* by owner:
+
+- decoded source frames;
+- treated/composited frames;
+- GPU texture pool;
+- GPU readback ring;
+- decoder working sets / FFmpeg buffers where measurable;
+- export encoder queue and in-flight frame payloads;
+- Android Bitmap preview buffers;
+- thumbnails/waveforms and AI model caches.
+
+Every pool reports current bytes, peak bytes, allocation count and eviction count. Use conservative estimates for third-party decoder allocations and label them estimated, not exact.
+
+The coordinator should expose a budget snapshot and a pressure level. Allocation policy should prioritize the active playback working set over speculative thumbnails/prefetch and over discardable caches. Under pressure:
+1. stop or reduce speculative prefetch;
+2. evict cold source/treated frames;
+3. reduce thumbnail cache;
+4. reduce preview resolution / in-flight count if necessary;
+5. shrink idle GPU texture pools;
+6. never evict buffers still referenced by an in-flight GPU command or encoder job.
+
+Keep hard safety caps for GPU and decoder resources; the coordinator is not permission to allocate the whole app budget to one pool.
+
+### Budget calibration
+
+Do not assume `memoryClass / 4` is the correct total application budget. Calibrate on low-memory and high-memory physical devices using PSS/RSS, native heap, Java heap, GPU allocation telemetry where available, peak decode concurrency and export workloads.
+
+The Android memory-budget APIs documented for Android 17 QPR2 (API 37.2) are optional and must be runtime-gated. Aurora's minSdk is lower, so keep `onTrimMemory`, ActivityManager and existing cache controls as the compatibility path. If adopting the newer API, callbacks must be fast, lock-free, allocation-light and dispatched away from UI/render threads.
+
+### Tests and acceptance
+
+- long 4K timeline with many clips/effects;
+- playback + thumbnail generation + waveform + export contention;
+- background/foreground and `onTrimMemory` levels;
+- low storage and low memory;
+- integrated GPU shared-memory device;
+- repeated open/close project cycles.
+
+Acceptance: no unbounded cache growth, no eviction of in-flight resources, stable PSS after warm-up, and predictable fallback under pressure.
+
+## R6 — Deadline-aware preview diagnostics; separate offline export throughput
+
+### Correct interpretation
+
+The 50 ms preview slow-event threshold can miss frames that exceed a 30 FPS interval (~33.3 ms). However, the Android playback summary already records deadline misses, so do not duplicate that counter blindly.
+
+The 100 ms export slow-event threshold is not automatically a defect: offline export is not a real-time 30 FPS playback stream. Export should be judged by throughput, queue wait, total duration and stability, not by a playback deadline.
+
+### Recommended design
+
+- For playback, compute the frame budget from actual target cadence (display refresh / playback FPS), and record deadline overrun separately from decode/render duration.
+- Keep event logging sampled/rate-limited; aggregate histograms or fixed-size rolling distributions and emit summaries at playback stop / interval.
+- Record P50/P90/P95/P99 for request latency, decode, composite, JNI/Bitmap copy, and total frame presentation where possible.
+- For export, report frames/sec, media-seconds per wall-second, encoder queue wait, GPU readback wait, encode time, dropped/retried frames, and ETA stability. Keep a slow-frame threshold only as a diagnostic heuristic, not as a pass/fail deadline.
+- Correlate frame metrics with thermal status, process memory, CPU load, preview resolution and source codec.
+
+Android Macrobenchmark `FrameTimingMetric` reports P50/P90/P95/P99 CPU frame duration and, on Android 12+, frame deadline overrun. Use it for UI journeys; instrument native engine sections separately with trace sections / Perfetto and structured event summaries.
+
+### Tests and acceptance
+
+- 30/60/90/120 Hz displays where available;
+- 24/25/30/50/60 FPS source material;
+- variable frame rate and long GOP;
+- complex effects and transitions;
+- thermal soak run, not only a cold 30-second run.
+
+Acceptance: P95/P99 frame overrun and preview dropped-frame rate improve without sacrificing visual quality or causing excessive thermal throttling.
+
+## R7 — NV12 per-frame allocation/resource churn
+
+### Recommended design
+
+Apply wgpu's own performance guidance: avoid creating many buffers/bind groups per frame; pool/reuse staging resources and group bindings by update frequency.
+
+1. Keep the existing bounded readback ring and queue capacities.
+2. Create a per-slot NV12 parameter uniform buffer once; update the slot's parameter range with `Queue::write_buffer`.
+3. Create stable bind groups per slot or use a single parameter buffer with dynamic offsets that satisfy `min_uniform_buffer_offset_alignment`.
+4. Do not overwrite a slot until its previous GPU submission has completed and the encoder consumer has released the corresponding CPU payload.
+5. Replace per-frame `data.to_vec()` allocation with a bounded reusable CPU `Vec<u8>` pool sized to the NV12 output layout. Copy mapped bytes into a checked-out vector, send it to the encoder worker, and return it to the pool only after encoding has consumed it.
+6. Keep map/copy/unmap order and error cleanup exactly correct. A mapped GPU buffer is CPU-owned and cannot be used by GPU commands until unmapped; do not try to hand a borrowed mapped range to another thread unless the API/lifetime contract explicitly permits it.
+
+The CPU copy from mapped GPU memory may remain necessary. The first target should be eliminating repeated allocation, not claiming zero-copy. Profile buffer map wait, memcpy duration, allocation count, queue wait and encoder write time separately.
+
+### Tests and acceptance
+
+- ring wrap-around under encoder backpressure;
+- delayed encoder worker;
+- cancellation while slots are mapped;
+- map failure/device loss;
+- repeated resolution changes;
+- 4K frame allocation count and peak memory;
+- exact NV12 plane/stride parity with the RGBA reference.
+
+## R8 — NV12 eligibility and transition/HDR fallback
+
+### Recommended design
+
+Keep fallback correctness-first. Do not force NV12 for HDR, alpha, odd dimensions, unsupported encoders or adapters.
+
+Next step is to classify fallback reasons in diagnostics:
+- unsupported encoder input format;
+- software adapter policy;
+- HDR/alpha;
+- odd dimensions;
+- transition path;
+- allocation limit;
+- converter initialization or runtime failure.
+
+Then quantify how often each occurs in real projects.
+
+For transitions, first inspect whether the transition result can be represented as the final opaque SDR compositor texture. If yes, a later design can feed that final texture into the same NV12 converter; do not add a separate transition-only converter. If the transition path needs CPU-side blending or alpha semantics, retain RGBA fallback.
+
+For HDR, a correct color pipeline needs explicit transfer function, matrix, range, primaries and metadata handling. A simple NV12 byte conversion is not enough to preserve HDR. Keep HDR on the current verified path until colorimetry is validated.
+
+### Tests and acceptance
+
+- transition boundaries and overlapping clips;
+- SDR Rec.709, full/limited range;
+- HDR PQ/HLG and tone mapping;
+- alpha and transparent overlays;
+- odd/even dimensions and stride padding;
+- hardware and software encoders;
+- pixel/color parity and audio/video timestamp sync.
+
+## R9 — Representative benchmark coverage
+
+### Recommended benchmark suite
+
+Extend Macrobenchmark beyond cold/warm launch with deterministic journeys and a checked-in small media fixture set:
+
+1. cold start to first interactive editor frame;
+2. project open to engine-ready;
+3. first preview frame;
+4. paused seek/scrub;
+5. continuous playback at target frame rate;
+6. timeline scroll/zoom with filmstrip;
+7. import local file and cloud-provider file;
+8. export short SDR clip, transition-heavy clip and high-resolution clip;
+9. background/foreground restore;
+10. long soak with thermal and memory pressure.
+
+For each run record:
+- app build SHA, Android build, device model, ABI, GPU/driver, refresh rate;
+- source codec, resolution, FPS, duration, bitrate, color space;
+- project complexity (clip count, effects, transitions, overlays);
+- cold/warm cache state;
+- charging/battery and thermal status;
+- P50/P90/P95/P99, peak memory and error counts.
+
+Use `StartupTimingMetric` for startup and `FrameTimingMetric` for UI frame timing. Add trace sections around JNI/native phases and export start/end. Macrobenchmark compilation alone is not a benchmark run: run it on physical devices or a controlled device lab. Emulator data is useful for correctness/automation but must not be presented as real device performance.
+
+### Before/after protocol
+
+- Same device, OS, app build mode, source fixture and project.
+- At least five warm iterations after a controlled warm-up; more for noisy export measurements.
+- Alternate A/B order where possible to reduce thermal/order bias.
+- Capture a baseline before code change and rerun after.
+- Report medians and tail percentiles with sample counts; do not report a single best run.
+- Keep raw result files and traces in CI artifacts or a benchmark evidence folder.
+
+## R10 — Research document revision accuracy
+
+Update `docs/research/android-export-performance.md` to identify the exact commit it describes, or mark it as a historical snapshot and link to the current audit. Every research report should include:
+- exact HEAD SHA;
+- date and toolchain;
+- source files examined;
+- commands/tests actually run;
+- successful/failed/cancelled/not-run status;
+- hardware details for measurements;
+- measured values separated from theoretical calculations.
+
+Do not rewrite historical measurements as if they were taken on the current code.
+
+## Surface-based Android encoder path — separate exploratory track
+
+Android `MediaCodec.createInputSurface()` can provide an encoder input Surface, but it must be rendered using a hardware-accelerated API. This is not a drop-in replacement for Aurora's current wgpu readback + encoder buffer path.
+
+A prototype would need to validate:
+- whether the wgpu Android backend can render/import/export the required Android Surface/HardwareBuffer on supported devices;
+- EGL/Vulkan interop and explicit synchronization/fences;
+- color format, dataspace, HDR metadata and presentation timestamps;
+- codec capabilities and vendor-specific behavior;
+- Surface lifecycle, cancellation, EOS and codec errors;
+- fallback to current NV12/RGBA buffer input.
+
+Build it behind a runtime capability gate and compare end-to-end export time, power, thermal state, memory and visual parity. Only adopt if it beats the existing path on a representative device matrix.
+
+## External technical references
+
+1. AndroidX AtomicFile: https://developer.android.com/reference/androidx/core/util/AtomicFile.html
+   - Atomic staging write, sync and commit; no locking guarantee.
+2. Kotlin coroutine cancellation: https://github.com/Kotlin/kotlinx.coroutines/blob/master/docs/topics/coroutines-cancellation.md
+   - Cancellation is cooperative; blocking code may need interruption or explicit resource closure.
+3. `runInterruptible`: https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/run-interruptible.html
+   - Interrupts the blocking block when cancellation occurs; depends on underlying operation responding to interruption.
+4. Android coroutine best practices: https://developer.android.com/kotlin/coroutines/coroutines-best-practices
+   - Explicit cancellation checks around blocking operations.
+5. Android Macrobenchmark metrics: https://developer.android.com/topic/performance/benchmarking/macrobenchmark-metrics
+   - Startup and frame metrics; P50/P90/P95/P99; frame overrun.
+6. Android memory budgets: https://developer.android.com/topic/performance/memory/app-memory-budgets
+   - Memory budget declaration and runtime APIs; MemoryBudgetManager is available from Android 17 QPR2/API 37.2, so gate it on devices that support it.
+7. Android thermal status: https://developer.android.com/reference/android/os/PowerManager
+   - Thermal status query and listener.
+8. Android MediaCodec input Surface: https://developer.android.com/reference/android/media/MediaCodec#createInputSurface()
+   - Encoder Surface input and hardware-accelerated rendering requirement.
+9. wgpu 30 best practices: https://wgpu.rs/doc/wgpu/documentation/best_practices/dos_and_donts/index.html
+   - Avoid creating many resources per frame; reuse staging resources; group bindings by change frequency.
+10. wgpu 30 Buffer mapping: https://wgpu.rs/doc/wgpu/api/buffer/struct.Buffer.html
+    - Mapping callback/poll requirements and exclusive CPU/GPU ownership while mapped.
+
+## Implementation gate
+
+No remediation is complete until:
+- code review confirms all failure and fallback paths;
+- unit/integration tests pass on the exact commit;
+- CI run is successful and retained;
+- Android device tests cover the relevant providers/codecs/GPUs;
+- before/after metrics are available for performance changes;
+- logs are privacy-safe and bounded;
+- rollback/fallback remains functional.
+
+Research status: solution designs completed; implementation and physical-device validation not yet performed.
