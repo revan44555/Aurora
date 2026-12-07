@@ -3748,7 +3748,14 @@ impl WgpuCompositor {
             let row_bytes = width as usize * 8;
             let mut pixels = Vec::with_capacity(row_bytes * height as usize);
             {
-                let data = slice.get_mapped_range().ok()?;
+                let data = match slice.get_mapped_range() {
+                    Ok(data) => data,
+                    Err(error) => {
+                        log::error!("GPU readback: the mapped HDR frame could not be accessed: {error}");
+                        staging.unmap();
+                        return None;
+                    }
+                };
                 for row in 0..height as usize {
                     let from = &data[row * padded_row..row * padded_row + row_bytes];
                     pixels.extend_from_slice(from);
@@ -3760,8 +3767,14 @@ impl WgpuCompositor {
         let row_bytes = width as usize * 4;
         let mut pixels = Vec::with_capacity(row_bytes * height as usize);
         {
-            // A range that will not map is a failed map, as above.
-            let data = slice.get_mapped_range().ok()?;
+            let data = match slice.get_mapped_range() {
+                Ok(data) => data,
+                Err(error) => {
+                    log::error!("GPU readback: the mapped frame could not be accessed: {error}");
+                    staging.unmap();
+                    return None;
+                }
+            };
             for row in 0..height as usize {
                 let from = &data[row * padded_row..row * padded_row + row_bytes];
                 pixels.extend_from_slice(from);
