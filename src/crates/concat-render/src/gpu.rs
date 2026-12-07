@@ -946,6 +946,15 @@ impl WgpuCompositor {
         Self::own_api_first(true)
     }
 
+    /// A hardware compositor using OpenGL / OpenGL ES only. Android uses
+    /// this after a Vulkan device loss: a phone commonly has no software
+    /// adapter, but may still be able to reopen the same GPU through its
+    /// GLES driver. Returning None keeps recovery explicit when GL is not
+    /// available rather than silently selecting Vulkan again.
+    pub fn gl() -> Option<Self> {
+        Self::on_backends(wgpu::Backends::GL, false)
+    }
+
     /// [`WgpuCompositor::new`]'s order of asking: the platform's own API,
     /// then every API wgpu was built with. `software_only` leaves the
     /// hardware adapters out.
