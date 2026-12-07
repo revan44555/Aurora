@@ -106,6 +106,7 @@ object Media {
                 if (cause is CancellationException) {
                     runCatching { cancellationSignal.cancel() }
                     input?.let { stream -> runCatching { stream.close() } }
+                    output?.let { stream -> runCatching { stream.close() } }
                 }
             }
             val openStarted = SystemClock.elapsedRealtimeNanos()
@@ -173,6 +174,7 @@ object Media {
                     }
                 }
             }
+            coroutineContext.ensureActive()
             cancellationHandle?.dispose()
             cancellationHandle = null
             input = null
@@ -180,10 +182,12 @@ object Media {
             setPhase("sync_stage")
             stagingOutput.flush()
             stagingOutput.fd.sync()
+            coroutineContext.ensureActive()
             setPhase("commit_media")
             requireNotNull(atomic).finishWrite(stagingOutput)
             output = null
             committed = true
+            coroutineContext.ensureActive()
 
             // The index is derived metadata. Update it atomically only after the media
             // file is durable; if the index cannot be committed, roll back this media file.
