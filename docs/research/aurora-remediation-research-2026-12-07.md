@@ -430,3 +430,36 @@ No remediation is complete until:
 - rollback/fallback remains functional.
 
 Research status: remediation designs completed; selected CI, import, memory-policy, diagnostics and NV12 resource changes implemented on main; release verification and physical-device validation still pending.
+
+
+## Additional source and CI findings — 2026-12-07
+
+The follow-up review found and fixed four additional issues after the initial R1–R10 pass.
+
+| Finding | Root cause | Change on main | Validation / remaining |
+|---|---|---|---|
+| R11 — bounded caption import | `importCaptions` called `readBytes()` before enforcing the existing 4 MiB limit, allowing an oversized provider stream to allocate without bound. | Added `Media.readBoundedBytes`; rejects the first byte beyond the limit. Added exact-limit and oversized-stream tests. | Android JVM tests are included in the Release Gradle task, but have not yet completed on the latest commit. |
+| R12 — Fit/Fill no-op | `fillAll` sent scale 1.0 for both `fill=true` and `fill=false`. | Uses the engine's `frameClip` command with `fill` or `fit`; applies at the clip's first frame so later keys remain intact. | Android compilation/Gradle validation is pending; the existing Rust framing implementation is reused. |
+| R13 — caption I/O on engine lane | ContentResolver stream reading ran inside the serialized native-engine dispatcher. | Moved bounded provider reads to `Threads.mediaIo`; only `s.importCaptions` runs on `Threads.commands`. | Android compilation/Gradle validation is pending. |
+| R14 — Release host FFmpeg mismatch | Ubuntu 24.04 supplies FFmpeg 6.1, while `concat-media` requires FFmpeg 7+ APIs (`av_frame_side_data_new`, `AVCodecContext.decoded_side_data`, `nb_decoded_side_data`). | Release APK job now uses supported `ubuntu-26.04` and asserts minimum `libavcodec 61.2.100` / `libavutil 59.3.100` with pkg-config before compiling. | New Release run is queued; successful APK build and signature/16 KB checks are not yet confirmed. |
+
+### Follow-up commits on main
+
+- `89df9691e77c69e7fab7a4441897a5cb7761f6fe` — bounded caption reader.
+- `e3ec0659236ee52af0d73247804b32c74255e9da` — stream-time 4 MiB enforcement in caption import.
+- `51b362fe9ae0c9b534e96ffadbd50c33f4c7f514` — bounded-reader regression tests.
+- `2033a56c2def73db4effec7fe692727c9857f334` — real Fit/Fill framing command.
+- `344d68b45fc5653a9b9df16bf386553bccaa7337` — move caption provider I/O off the engine dispatcher.
+- `6dee89567aba51c4fb409080e7dad7fd1bad9350` — FFmpeg-compatible Release runner and version gate.
+
+### CI evidence at the time of this update
+
+- Verify run **47875708173** succeeded on `89df9691...`.
+- Verify run **47875767010** succeeded on `51b362fe...`.
+- Verify run **47876209435** succeeded on `2033a56c...`.
+- Verify run **47876692166** for `344d68b...` is still running; the Verify workflow covers Rust core and GPU memory-policy tests, not Android JVM tests.
+- Release run **47875708144** failed during native compilation because the Ubuntu 24.04 FFmpeg 6.1 headers do not provide the FFmpeg 7+ APIs used by `concat-media`. The failing symbols and fields were confirmed in the compiler output.
+- Release run **47876209425** is still running on the old Ubuntu 24.04 runner; its result does not validate the runner fix.
+- Release run **47876858884** for `6dee8956...` is queued and is the relevant validation of the Ubuntu 26.04 / FFmpeg 8 host fix.
+
+No Android physical-device test or Macrobenchmark result is claimed. The outstanding R2 provider cancellation matrix, R3 process-death recovery, R4 zero-copy/HDR path, R5 global live allocation accounting, R6 refresh-rate/Perfetto validation, R7 remaining NV12 allocation reduction, R8 real-world fallback matrix and R9 editor/export journey benchmarks remain open as described above.
