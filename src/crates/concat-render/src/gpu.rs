@@ -38,8 +38,10 @@ use concat_core::frame::Frame;
 use concat_core::mask::MaskUniform;
 use concat_core::shader::{Lut, RevealMap, ShaderPass, TransitionPass};
 use concat_core::timeline::Blend;
+use concat_core::yuv::{Nv12, YuvRange};
 
 use crate::compositor::Compositor;
+use crate::yuv::Nv12Converter;
 use crate::plan::{FramePlan, Geometry, PlannedLayer, PlannedTreatment, Shading};
 
 static LAST_SLOW_GPU_READBACK_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
@@ -737,6 +739,7 @@ struct Readback {
     mapped: std::sync::mpsc::Receiver<(Instant, Result<(), wgpu::BufferAsyncError>)>,
     submitted_at: Instant,
     queue_depth: usize,
+    nv12: Option<(YuvRange, usize)>,
     failed: bool,
 }
 
@@ -895,6 +898,10 @@ pub struct WgpuCompositor {
     in_flight: VecDeque<Readback>,
     /// Unmapped buffers retained for reuse at the same size.
     spare: Vec<wgpu::Buffer>,
+    /// Initialized lazily, only when an export requests NV12 output.
+    nv12_converter: Option<Nv12Converter>,
+    nv12_attempted: bool,
+    nv12_disabled: bool,
     presentable: Option<Presentable>,
     /// The two pictures a packaged transition combines, drawn and kept on
     /// the GPU for [`WgpuCompositor::render_transition_texture`]: their own
@@ -1564,6 +1571,9 @@ impl WgpuCompositor {
             target: None,
             in_flight: VecDeque::new(),
             spare: Vec::new(),
+            nv12_converter: None,
+            nv12_attempted: false,
+            nv12_disabled: false,
             presentable: None,
             stages: None,
             idle: HashMap::new(),
@@ -2478,7 +2488,9 @@ impl WgpuCompositor {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             let padded_row = (width as usize * bytes).div_ceil(ROW_ALIGN) * ROW_ALIGN;
@@ -3810,105 +3822,11 @@ impl Compositor for WgpuCompositor {
     }
 
     fn submit(&mut self, plan: &FramePlan) -> bool {
-        if self.dead || self.in_flight.len() >= READBACKS {
-            return false;
-        }
+        self.submit_output(plan, None)
+    }
 
-        let uncaught = self.uncaught.load(std::sync::atomic::Ordering::Relaxed);
-        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let (draws, vertices) = self.prepare(plan);
-        self.write_vertices(&vertices);
-
-        self.target(plan.width, plan.height);
-        let (texture, padded_row) = {
-            let target = self.current_target();
-            (target.texture.clone(), target.padded_row)
-        };
-        let deep = self.delivering_hdr();
-        let size = (padded_row * plan.height as usize) as u64;
-        let staging = match self.spare.iter().position(|buffer| buffer.size() == size) {
-            Some(index) => self.spare.swap_remove(index),
-            None => self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("aurora async readback"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            }),
-        };
-
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let (canvas, canvas_texture, canvas_view) = self.canvas(plan.width, plan.height);
-        let mut encoder = self.encode(&canvas_view, &canvas_texture, &draws, clear_of(plan.canvas));
-        self.resolve(&mut encoder, (plan.width, plan.height), canvas, &view);
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_row as u32),
-                    rows_per_image: Some(plan.height),
-                },
-            },
-            wgpu::Extent3d {
-                width: plan.width,
-                height: plan.height,
-                depth_or_array_layers: 1,
-            },
-        );
-        // Submit every GPU use of the staging buffer before requesting its
-        // CPU read mapping. A pending map makes the buffer unavailable to
-        // Queue::submit; starting map_async first triggers validation on
-        // devices such as Adreno/Vulkan ("buffer ... is still mapped").
-        let submission = self.queue.submit([encoder.finish()]);
-        let (mapped_tx, mapped) = std::sync::mpsc::channel();
-        staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = mapped_tx.send((Instant::now(), result));
-        });
-
-        let refused = pollster::block_on(validation.pop());
-        let exhausted = pollster::block_on(memory.pop());
-        let mut failed = false;
-        for error in [exhausted, refused].into_iter().flatten() {
-            log::error!("GPU composite at {:.3}s failed: {error}", plan.time.as_f64());
-            failed = true;
-        }
-        if self.uncaught.load(std::sync::atomic::Ordering::Relaxed) != uncaught {
-            log::error!(
-                "GPU composite at {:.3}s was drawn while the device reported an error",
-                plan.time.as_f64()
-            );
-            failed = true;
-        }
-        let submitted_at = Instant::now();
-        let queue_depth = self.in_flight.len() + 1;
-        self.in_flight.push_back(Readback {
-            width: plan.width,
-            height: plan.height,
-            padded_row,
-            deep,
-            see_through: self.see_through,
-            output: self.output,
-            staging,
-            submission,
-            mapped,
-            submitted_at,
-            queue_depth,
-            failed,
-        });
-        if failed {
-            // Stop accepting more work after an error under this submission.
-            // The exporter will collect, observe the lost state, and redraw.
-            self.dead = true;
-        }
-        self.retire();
-        true
+    fn submit_nv12(&mut self, plan: &FramePlan, range: YuvRange) -> bool {
+        self.submit_output(plan, Some(range))
     }
 
     fn collect(&mut self) -> Option<crate::compositor::Drawn> {
@@ -4104,8 +4022,162 @@ impl Compositor for WgpuCompositor {
 }
 
 impl WgpuCompositor {
+    /// Submits an RGBA or NV12 readback without waiting for completion.
+    /// NV12 conversion is recorded after resolve, against the same GPU
+    /// texture and command encoder, before any bytes reach CPU memory.
+    fn submit_output(&mut self, plan: &FramePlan, nv12: Option<YuvRange>) -> bool {
+        if self.dead || self.in_flight.len() >= READBACKS || self.nv12_disabled && nv12.is_some() {
+            return false;
+        }
+        if nv12.is_some()
+            && (plan.width == 0
+                || plan.height == 0
+                || plan.width % 2 != 0
+                || plan.height % 2 != 0
+                || self.delivering_hdr())
+        {
+            return false;
+        }
+
+        let uncaught = self.uncaught.load(std::sync::atomic::Ordering::Relaxed);
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let (draws, vertices) = self.prepare(plan);
+        self.write_vertices(&vertices);
+
+        if nv12.is_some() && self.see_through {
+            return false;
+        }
+        if nv12.is_some() && !self.nv12_attempted {
+            self.nv12_converter =
+                Nv12Converter::try_on(self.device.clone(), self.queue.clone());
+            self.nv12_attempted = true;
+        }
+        if nv12.is_some() && self.nv12_converter.is_none() {
+            self.nv12_disabled = true;
+            return false;
+        }
+
+        self.target(plan.width, plan.height);
+        let (texture, rgba_padded_row) = {
+            let target = self.current_target();
+            (target.texture.clone(), target.padded_row)
+        };
+        let deep = self.delivering_hdr();
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (canvas, canvas_texture, canvas_view) = self.canvas(plan.width, plan.height);
+        let mut encoder = self.encode(&canvas_view, &canvas_texture, &draws, clear_of(plan.canvas));
+        self.resolve(&mut encoder, (plan.width, plan.height), canvas, &view);
+
+        let (staging, padded_row, nv12_info) = if let Some(range) = nv12 {
+            let converted = self
+                .nv12_converter
+                .as_ref()
+                .expect("the NV12 converter was initialized")
+                .encode_texture(&view, plan.width, plan.height, range, &mut encoder);
+            let (output, stride, bytes) = match converted {
+                Ok(converted) => converted,
+                Err(error) => {
+                    log::warn!("GPU NV12 conversion unavailable; using RGBA readback: {error}");
+                    self.nv12_disabled = true;
+                    return false;
+                }
+            };
+            let staging = match self.spare.iter().position(|buffer| buffer.size() == bytes) {
+                Some(index) => self.spare.swap_remove(index),
+                None => self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aurora nv12 async readback"),
+                    size: bytes,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                }),
+            };
+            encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes);
+            (staging, stride, Some((range, stride)))
+        } else {
+            let size = (rgba_padded_row * plan.height as usize) as u64;
+            let staging = match self.spare.iter().position(|buffer| buffer.size() == size) {
+                Some(index) => self.spare.swap_remove(index),
+                None => self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aurora async readback"),
+                    size,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                }),
+            };
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &staging,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(rgba_padded_row as u32),
+                        rows_per_image: Some(plan.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: plan.width,
+                    height: plan.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            (staging, rgba_padded_row, None)
+        };
+
+        // Submit every GPU use of the staging buffer before requesting its
+        // CPU read mapping. A pending map makes the buffer unavailable to
+        // Queue::submit on several mobile drivers.
+        let submission = self.queue.submit([encoder.finish()]);
+        let (mapped_tx, mapped) = std::sync::mpsc::channel();
+        staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            let _ = mapped_tx.send((Instant::now(), result));
+        });
+
+        let refused = pollster::block_on(validation.pop());
+        let exhausted = pollster::block_on(memory.pop());
+        let mut failed = false;
+        for error in [exhausted, refused].into_iter().flatten() {
+            log::error!("GPU composite at {:.3}s failed: {error}", plan.time.as_f64());
+            failed = true;
+        }
+        if self.uncaught.load(std::sync::atomic::Ordering::Relaxed) != uncaught {
+            log::error!(
+                "GPU composite at {:.3}s was drawn while the device reported an error",
+                plan.time.as_f64()
+            );
+            failed = true;
+        }
+        let submitted_at = Instant::now();
+        let queue_depth = self.in_flight.len() + 1;
+        self.in_flight.push_back(Readback {
+            width: plan.width,
+            height: plan.height,
+            padded_row,
+            deep,
+            see_through: self.see_through,
+            output: self.output,
+            staging,
+            submission,
+            mapped,
+            submitted_at,
+            queue_depth,
+            nv12: nv12_info,
+            failed,
+        });
+        if failed {
+            self.dead = true;
+        }
+        self.retire();
+        true
+    }
+
     /// Draws into the readback target and copies it out: one submit, one
-    /// wait. `None` when the device did not deliver the pixels.
+    /// wait. None when the device did not deliver the pixels.
     fn render_and_read(
         &mut self,
         width: u32,
