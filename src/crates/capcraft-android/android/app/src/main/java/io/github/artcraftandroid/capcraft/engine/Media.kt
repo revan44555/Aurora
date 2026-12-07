@@ -111,9 +111,13 @@ object Media {
                 }
             }
             val openStarted = SystemClock.elapsedRealtimeNanos()
-            input = openCancellableInput(resolver, uri, cancellationSignal)
+            val openedInput = openCancellableInput(resolver, uri, cancellationSignal)
+            input = openedInput.first
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
-            diagnosticEvent("media_import.input_opened", "elapsed_ms=$openElapsedMs descriptor_cancellation=true")
+            diagnosticEvent(
+                "media_import.input_opened",
+                "elapsed_ms=$openElapsedMs descriptor_cancellation=${openedInput.second}",
+            )
 
             // Closing the provider stream from the Job cancellation callback is important:
             // ensureActive() alone cannot interrupt a read that is already blocked.
@@ -326,14 +330,16 @@ object Media {
         resolver: ContentResolver,
         uri: Uri,
         signal: CancellationSignal,
-    ): InputStream {
+    ): Pair<InputStream, Boolean> {
         val descriptor = try {
             resolver.openAssetFileDescriptor(uri, "r", signal)
         } catch (_: UnsupportedOperationException) {
             null
-        } ?: return resolver.openInputStream(uri)
+        }
+        if (descriptor != null) return AssetFileDescriptor.AutoCloseInputStream(descriptor) to true
+        val stream = resolver.openInputStream(uri)
             ?: throw IllegalStateException("Could not read the file.")
-        return AssetFileDescriptor.AutoCloseInputStream(descriptor)
+        return stream to false
     }
 
     private fun reserveDestination(dir: File, name: String): Pair<File, File> {
