@@ -47,16 +47,11 @@ struct Params {
 };
 
 @group(0) @binding(0) var<uniform> p: Params;
-@group(0) @binding(1) var<storage, read> src: array<u32>;
+@group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var<storage, read_write> dst: array<u32>;
 
 fn rgb_at(x: u32, y: u32) -> vec3<f32> {
-    let c = src[y * p.width + x];
-    return vec3<f32>(
-        f32(c & 255u),
-        f32((c >> 8u) & 255u),
-        f32((c >> 16u) & 255u),
-    ) / 255.0;
+    return textureLoad(src, vec2<i32>(i32(x), i32(y)), 0).rgb;
 }
 
 fn luma_of(rgb: vec3<f32>) -> f32 {
@@ -162,9 +157,24 @@ impl Nv12Converter {
             }),
         )
         .ok()?;
-        let mut converter = Self::on(device, queue);
+        let mut converter = Self::try_on(device, queue)?;
         converter.software = software;
         Some(converter)
+    }
+
+    /// Makes a converter only where compute and storage buffers are supported.
+    /// OpenGL ES implementations without compute fall back to the RGBA path.
+    pub(crate) fn try_on(device: wgpu::Device, queue: wgpu::Queue) -> Option<Self> {
+        let limits = device.limits();
+        if limits.max_storage_buffers_per_shader_stage < 1
+            || limits.max_compute_workgroups_per_dimension == 0
+            || limits.max_compute_workgroup_size_x < 8
+            || limits.max_compute_workgroup_size_y < 8
+            || limits.max_compute_invocations_per_workgroup < 64
+        {
+            return None;
+        }
+        Some(Self::on(device, queue))
     }
 
     /// Whether the adapter is a software renderer. The export path should
@@ -194,7 +204,16 @@ impl Nv12Converter {
             label: Some("nv12"),
             entries: &[
                 entry(0, wgpu::BufferBindingType::Uniform),
-                entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
                 entry(2, wgpu::BufferBindingType::Storage { read_only: false }),
             ],
         });
@@ -225,17 +244,29 @@ impl Nv12Converter {
         }
     }
 
-    /// Converts `frame` to NV12 at `range`. Errors for odd dimensions, which
-    /// NV12 cannot hold, and for a device that fails the work.
-    pub fn convert(&self, frame: &Frame, range: YuvRange) -> Result<Nv12, String> {
-        let (width, height) = (frame.width(), frame.height());
+    /// Records conversion of an already-resolved RGBA8 texture into an NV12
+    /// storage buffer. The caller may append the buffer copy to the same
+    /// command encoder as the compositor's resolve pass, avoiding an RGBA
+    /// CPU readback entirely.
+    pub(crate) fn encode_texture(
+        &self,
+        source: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        range: YuvRange,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<(wgpu::Buffer, usize, u64), String> {
         if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
-            return Err(format!("NV12 needs even dimensions, not {width}x{height}"));
+            return Err(format!("NV12 needs non-zero even dimensions, not {width}x{height}"));
         }
         let yw = words_per_row(width);
         let uvw = words_per_row(width);
-        let luma_words = u64::from(yw) * u64::from(height);
-        let chroma_words = u64::from(uvw) * u64::from(height / 2);
+        let luma_words = u64::from(yw)
+            .checked_mul(u64::from(height))
+            .ok_or_else(|| "NV12 luma size overflow".to_owned())?;
+        let chroma_words = u64::from(uvw)
+            .checked_mul(u64::from(height / 2))
+            .ok_or_else(|| "NV12 chroma size overflow".to_owned())?;
         let out_bytes = luma_words
             .checked_add(chroma_words)
             .and_then(|words| words.checked_mul(4))
@@ -267,30 +298,14 @@ impl Nv12Converter {
                 label: Some("nv12 params"),
                 contents: &params
                     .iter()
-                    .flat_map(|w| w.to_le_bytes())
+                    .flat_map(|word| word.to_le_bytes())
                     .collect::<Vec<u8>>(),
                 usage: wgpu::BufferUsages::UNIFORM,
-            });
-        // Frame pixels are already tightly packed RGBA8 bytes. WGSL reads
-        // them as little-endian u32 words, so materialising an intermediate
-        // Vec<u32> and flattening it back to bytes only doubled CPU allocations.
-        let source = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("nv12 source"),
-                contents: frame.pixels(),
-                usage: wgpu::BufferUsages::STORAGE,
             });
         let output = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("nv12 output"),
             size: out_bytes,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("nv12 staging"),
-            size: out_bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -303,7 +318,7 @@ impl Nv12Converter {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: source.as_entire_binding(),
+                    resource: wgpu::BindingResource::TextureView(source),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -311,12 +326,6 @@ impl Nv12Converter {
                 },
             ],
         });
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("nv12"),
-            });
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("nv12"),
@@ -328,6 +337,67 @@ impl Nv12Converter {
             pass.set_pipeline(&self.chroma);
             pass.dispatch_workgroups(uvw.div_ceil(8), (height / 2).div_ceil(8), 1);
         }
+        Ok((output, yw as usize * 4, out_bytes))
+    }
+
+    /// Converts an RGBA frame to NV12. Export uses the texture method directly
+    /// on the compositor's resolved texture; this method remains the CPU-frame
+    /// adapter used by parity tests and standalone callers.
+    pub fn convert(&self, frame: &Frame, range: YuvRange) -> Result<Nv12, String> {
+        let (width, height) = (frame.width(), frame.height());
+        if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
+            return Err(format!("NV12 needs even dimensions, not {width}x{height}"));
+        }
+        let bytes_per_row = width
+            .checked_mul(4)
+            .ok_or_else(|| "RGBA source row size overflow".to_owned())?;
+        let source = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("nv12 source"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &source,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            frame.pixels(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = source.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("nv12"),
+            });
+        let (output, stride, out_bytes) =
+            self.encode_texture(&view, width, height, range, &mut encoder)?;
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("nv12 staging"),
+            size: out_bytes,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, out_bytes);
         self.queue.submit([encoder.finish()]);
 
@@ -355,8 +425,8 @@ impl Nv12Converter {
             width,
             height,
             range,
-            y_stride: yw as usize * 4,
-            uv_stride: uvw as usize * 4,
+            y_stride: stride,
+            uv_stride: stride,
             data,
         })
     }
