@@ -1,6 +1,6 @@
 # Aurora modular architecture roadmap
 
-**Status:** first modularization pass staged across project, media, playback, shader, and text domains. CI execution is pending publication.
+**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress.
 **Baseline:** `5146d53ef36395d7cef086a661653d016e130647` on `main`.
 **Constraint:** preserve document compatibility, public crate APIs, playback/render/export behavior, and current performance characteristics unless a separately measured change is justified.
 
@@ -41,7 +41,7 @@
 ### 3. Render and export
 
 - `src/crates/concat-render/src/gpu.rs`: inspect production code separately from embedded tests and shader/pipeline setup. Split device/resource lifecycle, render pass execution, readback, and export-facing frame submission only where ownership is real. Keep GPU resource limits and device-loss fallback intact.
-- `src/crates/concat-export/src/lib.rs`: retain the public export facade; separate export orchestration, timeline resolution, frame scheduling/readback, audio muxing, and encoder handoff. Preserve bounded in-flight frames and backpressure.
+- `src/crates/concat-export/src/lib.rs`: retain the public export facade; preview planning/source preparation now lives in `preview.rs` behind root re-exports. Next separate export orchestration, timeline resolution, frame scheduling/readback, audio muxing, and encoder handoff. Preserve bounded in-flight frames and backpressure.
 - `src/crates/concat-effects/src/shader.rs`: manifest/host binding contract, validation/budget checks, and transition shader compilation. The WGSL source library is isolated in `shader/source.rs`; preserve generated shader strings and binding contracts with tests.
 - `src/crates/concat-text/src/lib.rs`: font discovery/fallback, layout/wrapping, glyph rasterization, decoration painting, and canvas composition. Shape figure types and shape rasterization now live in `shapes.rs`, re-exported through the existing crate API. Keep RTL, emoji, and multilingual output covered while splitting remaining font/layout responsibilities.
 
@@ -69,6 +69,7 @@
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
 - [ ] Refactor decode/encode/export orchestration behind stable APIs.
+- [x] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports.
 - [x] Isolate the shared WGSL source library in `shader/source.rs` while retaining the shader host contract and public API.
 - [x] Isolate text shape types and shape-canvas rendering in `concat-text/src/shapes.rs` without changing the public crate API.
 - [ ] Refactor render/effects/text modules with golden and contract tests.
