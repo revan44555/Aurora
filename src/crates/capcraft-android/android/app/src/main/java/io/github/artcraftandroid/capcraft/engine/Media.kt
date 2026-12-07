@@ -13,7 +13,6 @@ import androidx.core.util.AtomicFile
 import io.github.artcraftandroid.capcraft.core.mediaFolder
 import io.github.artcraftandroid.capcraft.core.diagnosticEvent
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -79,7 +78,7 @@ object Media {
 
             // Closing the provider stream from the Job cancellation callback is important:
             // ensureActive() alone cannot interrupt a read that is already blocked.
-            val activeInput = input
+            val activeInput = requireNotNull(input)
             cancellationHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
                 if (cause is CancellationException) {
                     runCatching { cancellationSignal.cancel() }
@@ -88,7 +87,8 @@ object Media {
             }
 
             phase = "stage_open"
-            output = requireNotNull(atomic).startWrite()
+            val stagingOutput = requireNotNull(atomic).startWrite()
+            output = stagingOutput
             val copyStarted = SystemClock.elapsedRealtimeNanos()
             var copiedBytes = 0L
             var readNanos = 0L
@@ -115,7 +115,7 @@ object Media {
                     if (count == 0) continue
                     phase = "copy_write"
                     val writeStarted = SystemClock.elapsedRealtimeNanos()
-                    output.write(buffer, 0, count)
+                    stagingOutput.write(buffer, 0, count)
                     val writeElapsed = SystemClock.elapsedRealtimeNanos() - writeStarted
                     writeNanos += writeElapsed
                     maxWriteNanos = maxOf(maxWriteNanos, writeElapsed)
@@ -144,21 +144,22 @@ object Media {
             input = null
             val copyElapsedMs = (SystemClock.elapsedRealtimeNanos() - copyStarted) / 1_000_000L
             phase = "sync_stage"
-            output.flush()
-            output.fd.sync()
+            stagingOutput.flush()
+            stagingOutput.fd.sync()
             phase = "commit_media"
-            requireNotNull(atomic).finishWrite(output)
+            requireNotNull(atomic).finishWrite(stagingOutput)
             output = null
             committed = true
 
             // The index is derived metadata. Update it atomically only after the media
             // file is durable; if the index cannot be committed, roll back this media file.
+            var indexElapsedMs = 0L
             if (recordInProject) {
                 phase = "project_index"
+                val indexStarted = SystemClock.elapsedRealtimeNanos()
                 appendImportedUris(projectPath, listOf(uri.toString()))
+                indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
             }
-
-            val indexElapsedMs = 0L
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             val throughputMbps = if (copyElapsedMs > 0) copiedBytes * 8.0 / (copyElapsedMs * 1000.0) else 0.0
             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
