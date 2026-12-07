@@ -34,7 +34,7 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: ae4cc905db34f39483852da7d7721024ddce99b4.
+Repository revision inspected: 6c50f212e845f4fc1a99d2cf188bd3fa8c545987.
 
 ### Implementation status on main (2026-12-07)
 
@@ -50,6 +50,7 @@ The encoder worker, bounded asynchronous GPU readback pipeline, and reusable enc
 - Cancellation abandons the compositor's pending readback buffers by dropping the compositor and tells the encoder worker to discard frames still queued. A frame already executing inside FFmpeg is allowed to finish before the worker joins.
 - The GPU's original synchronous `render_and_read()/read_back()` path remains for preview and synchronous composition. GPU-side NV12/I420 conversion and Android MediaCodec Surface input are not implemented.
 - Asynchronous readback diagnostics now separate `wait_us` (time spent polling the oldest GPU submission), `map_ready_us` (map callback timestamp relative to submission), `copy_us` (mapped-buffer to owned RGBA frame copy), and `submit_to_collect_us` (end-to-end latency). Each slow record also includes queue depth, raw frame bytes, and padded staging bytes. These are event samples, not percentile aggregates.
+- Both synchronous and asynchronous GPU readback paths now allocate output pixel vectors with capacity and append only the copied row bytes. This avoids zero-initializing an entire RGBA/RGBA16 frame before overwriting every pixel from the mapped staging buffer. Opaque output still forces alpha to 255; see-through output preserves alpha. The asynchronous odd-width test checks exact pixel values and row-padding handling.
 
 A GPU test now covers three simultaneous submissions, row padding on odd output dimensions, ordered collection, and backpressure on a fourth submission. The test has been added but has not yet completed in CI. Recent Release workflow attempts were cancelled before the Rust build step; there is no successful build result for this revision yet. No physical-device benchmark has been run, so no speedup is claimed.
 
