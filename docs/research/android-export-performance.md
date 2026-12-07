@@ -34,13 +34,14 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: ec475703b527266806513b7a44d80ca7b1a3d3ef.
+Repository revision inspected: e28cec831780ffad4f71e4e01cde36e05bf3623c.
 
 ### Implementation status on main (2026-12-07)
 
 The encoder worker and the first bounded asynchronous GPU readback pipeline are now present on `main`. This is not yet a validated performance release:
 
 - `concat-export/src/lib.rs` opens and uses the FFmpeg encoder on a dedicated `aurora-export-encoder` thread.
+- `concat-media/src/encode.rs` now retains both the RGBA input frame and the encoder-format YUV output AVFrame for the encoder lifetime. Before reusing the output AVFrame it calls `av_frame_make_writable`, because libavcodec may still hold a reference to a submitted frame. This avoids unconditional AVFrame construction per frame when the buffer is writable; when the encoder retains a reference FFmpeg may still allocate/copy to preserve correctness. Slow-frame diagnostics expose `output_frame_was_writable` and `make_writable_us`. This is allocation reuse, not GPU YUV conversion, and no speedup has yet been measured.
 - The encoder worker receives frames through a bounded synchronous channel with capacity 2. Slow-frame diagnostics distinguish `encoder_queue_wait_us` from cumulative `encoder_busy_us_total`; the latter is the worker's completed `write_frame` time observed at log time, not a per-frame duration.
 - `concat-render/src/compositor.rs` now exposes `submit` and ordered `collect` operations. The GPU implementation gives each submitted frame its own staging buffer and map callback, retaining the submission index, dimensions, padded row stride, SDR/HDR depth, signal and alpha policy until collection.
 - The GPU readback ring is capped at 3 slots. The export loop currently keeps at most 2 frames in flight, collects in submission order, and applies backpressure before submitting more work.
@@ -67,7 +68,7 @@ A GPU test now covers three simultaneous submissions, row padding on odd output 
 
 ### Phase B — remove avoidable CPU work
 
-1. Reuse encoder-side RGBA and converted AVFrame allocations where FFmpeg permits safe reuse.
+1. Reuse encoder-side RGBA and converted AVFrame allocations where FFmpeg permits safe reuse. The converted output AVFrame is now retained and made writable before each conversion; confirm its reuse rate and cost in device logs.
 2. Measure whether CPU RGBA-to-NV12 conversion is material after Phase A. If so, add a GPU YUV conversion path only after validating range, matrix, chroma siting, rotation, and HDR behavior.
 3. Reuse CPU frame allocations only with strict ownership; never reuse a frame still held by the encoder.
 
