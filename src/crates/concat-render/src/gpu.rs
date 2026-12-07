@@ -734,7 +734,7 @@ struct Readback {
     output: concat_core::frame::Signal,
     staging: wgpu::Buffer,
     submission: wgpu::SubmissionIndex,
-    mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+    mapped: std::sync::mpsc::Receiver<(Instant, Result<(), wgpu::BufferAsyncError>)>,
     submitted_at: Instant,
     queue_depth: usize,
     failed: bool,
@@ -3857,7 +3857,7 @@ impl Compositor for WgpuCompositor {
         );
         let (mapped_tx, mapped) = std::sync::mpsc::channel();
         staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = mapped_tx.send(result);
+            let _ = mapped_tx.send((Instant::now(), result));
         });
         let submission = self.queue.submit([encoder.finish()]);
 
@@ -3931,9 +3931,11 @@ impl Compositor for WgpuCompositor {
             return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
         }
         let elapsed = started.elapsed();
-        match mapped.try_recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
+        let mapped_ready_us = match mapped.try_recv() {
+            Ok((mapped_at, Ok(()))) => mapped_at
+                .saturating_duration_since(submitted_at)
+                .as_micros(),
+            Ok((_, Err(error))) => {
                 log::error!("GPU readback buffer map failed: {error}");
                 self.dead = true;
                 return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
@@ -3943,7 +3945,7 @@ impl Compositor for WgpuCompositor {
                 self.dead = true;
                 return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
             }
-        }
+        };
 
         let copy_started = Instant::now();
         let Some(data) = staging.slice(..).get_mapped_range().ok() else {
@@ -3987,8 +3989,9 @@ impl Compositor for WgpuCompositor {
             && should_log_slow_gpu_readback()
         {
             log::warn!(
-                "DIAGNOSTIC event=gpu.readback_slow wait_us={} copy_us={} submit_to_collect_us={} width={} height={} hdr={} queue_depth={} raw_bytes={} staging_bytes={}",
+                "DIAGNOSTIC event=gpu.readback_slow wait_us={} map_ready_us={} copy_us={} submit_to_collect_us={} width={} height={} hdr={} queue_depth={} raw_bytes={} staging_bytes={}",
                 elapsed.as_micros(),
+                mapped_ready_us,
                 copy_elapsed.as_micros(),
                 latency.as_micros(),
                 width,
