@@ -3843,6 +3843,7 @@ impl Compositor for WgpuCompositor {
             mapped,
             submitted_at,
             queue_depth,
+            nv12,
             failed,
         } = readback;
 
@@ -3883,7 +3884,23 @@ impl Compositor for WgpuCompositor {
             staging.unmap();
             return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
         };
-        let result = if deep {
+        let result = if let Some((range, stride)) = nv12 {
+            let picture = Nv12 {
+                width,
+                height,
+                range,
+                y_stride: stride,
+                uv_stride: stride,
+                data: data.to_vec(),
+            };
+            match picture.validate_layout() {
+                Ok(()) => Some(crate::compositor::Drawn::Nv12(picture)),
+                Err(error) => {
+                    log::error!("GPU NV12 readback produced an invalid layout: {error}");
+                    None
+                }
+            }
+        } else if deep {
             let row_bytes = width as usize * 8;
             let mut pixels = Vec::with_capacity(row_bytes * height as usize);
             for row in 0..height as usize {
@@ -3891,6 +3908,7 @@ impl Compositor for WgpuCompositor {
                 pixels.extend_from_slice(from);
             }
             Frame::from_rgba64(width, height, pixels, output)
+                .map(crate::compositor::Drawn::Rgba)
         } else {
             let row_bytes = width as usize * 4;
             let mut pixels = Vec::with_capacity(row_bytes * height as usize);
@@ -3903,27 +3921,43 @@ impl Compositor for WgpuCompositor {
                     pixel[3] = 255;
                 }
             }
-            Frame::from_rgba(width, height, pixels)
+            Frame::from_rgba(width, height, pixels).map(crate::compositor::Drawn::Rgba)
         };
         drop(data);
         staging.unmap();
         let copy_elapsed = copy_started.elapsed();
         let latency = submitted_at.elapsed();
-        let raw_bytes = width as u64 * height as u64 * if deep { 8 } else { 4 };
-        let staging_bytes = padded_row as u64 * height as u64;
+        let raw_bytes = if nv12.is_some() {
+            width as u64 * height as u64 * 3 / 2
+        } else {
+            width as u64 * height as u64 * if deep { 8 } else { 4 }
+        };
+        let staging_bytes = if nv12.is_some() {
+            padded_row as u64 * (height as u64 + height as u64 / 2)
+        } else {
+            padded_row as u64 * height as u64
+        };
+        let format = if nv12.is_some() {
+            "nv12"
+        } else if deep {
+            "rgba16"
+        } else {
+            "rgba8"
+        };
         if (elapsed >= Duration::from_millis(50)
             || copy_elapsed >= Duration::from_millis(50)
             || latency >= Duration::from_millis(100))
             && should_log_slow_gpu_readback()
         {
             log::warn!(
-                "DIAGNOSTIC event=gpu.readback_slow wait_us={} map_ready_us={} copy_us={} submit_to_collect_us={} width={} height={} hdr={} queue_depth={} raw_bytes={} staging_bytes={}",
+                "DIAGNOSTIC event=gpu.readback_slow wait_us={} map_ready_us={} copy_us={} submit_to_collect_us={} width={} height={} format={} hdr={} queue_depth={} raw_bytes={} staging_bytes={}",
                 elapsed.as_micros(),
                 mapped_ready_us,
                 copy_elapsed.as_micros(),
                 latency.as_micros(),
                 width,
                 height,
+                format,
                 deep,
                 queue_depth,
                 raw_bytes,
@@ -3934,7 +3968,7 @@ impl Compositor for WgpuCompositor {
             self.spare.push(staging);
         }
         match result {
-            Some(frame) => Some(crate::compositor::Drawn::Rgba(frame)),
+            Some(drawn) => Some(drawn),
             None => {
                 self.dead = true;
                 Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)))
