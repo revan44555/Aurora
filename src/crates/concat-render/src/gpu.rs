@@ -4080,6 +4080,8 @@ impl WgpuCompositor {
         self.write_vertices(&vertices);
 
         if nv12.is_some() && self.see_through {
+            let _ = pollster::block_on(validation.pop());
+            let _ = pollster::block_on(memory.pop());
             return false;
         }
         if nv12.is_some() && !self.nv12_attempted {
@@ -4089,6 +4091,8 @@ impl WgpuCompositor {
         }
         if nv12.is_some() && self.nv12_converter.is_none() {
             self.nv12_disabled = true;
+            let _ = pollster::block_on(validation.pop());
+            let _ = pollster::block_on(memory.pop());
             return false;
         }
 
@@ -4114,6 +4118,8 @@ impl WgpuCompositor {
                 Err(error) => {
                     log::warn!("GPU NV12 conversion unavailable; using RGBA readback: {error}");
                     self.nv12_disabled = true;
+                    let _ = pollster::block_on(validation.pop());
+                    let _ = pollster::block_on(memory.pop());
                     return false;
                 }
             };
