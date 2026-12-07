@@ -16,9 +16,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
-// ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, which the SDK marks as deprecated. The value is
+// ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, which the SDK marks as deprecated. Named
+// differently: an inherited constant of the same name would shadow this one. The value is
 // fixed platform ABI (10), and this app still needs the signal on every API level it supports.
-private const val TRIM_MEMORY_RUNNING_LOW = 10
+private const val RUNNING_LOW_TRIM_LEVEL = 10
 
 class CapCraftApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -71,7 +72,7 @@ class CapCraftApplication : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (!engineLoaded || level < TRIM_MEMORY_RUNNING_LOW) return
+        if (!engineLoaded || level < RUNNING_LOW_TRIM_LEVEL) return
 
         // The native preview monitor owns decoded CPU frames and reader state. Android's
         // RUNNING_LOW signal arrives before the process is in the background, so release that
