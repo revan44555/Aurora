@@ -345,7 +345,7 @@ object Media {
         return stream to false
     }
 
-    private fun reserveDestination(dir: File, name: String): Pair<File, File> {
+    internal fun reserveDestination(dir: File, name: String): Pair<File, File> {
         if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Could not create project media folder.")
         recoverStaleReservations(dir)
         val stem = name.substringBeforeLast('.')
