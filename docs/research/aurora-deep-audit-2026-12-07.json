@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "audit_date": "2026-12-07",
+  "repository": "revan44555/Aurora",
+  "repository_url": "https://github.com/revan44555/Aurora",
+  "branch": "main",
+  "head_sha_at_audit": "cf3794ff9baa42a9a538d37516dc4f4b634e02f4",
+  "baseline_sha": "76b45bc2140ac1822b1c5d3c75e00e7f7c7aac9a",
+  "compare": {
+    "status": "ahead",
+    "ahead_by": 41,
+    "behind_by": 0,
+    "changed_files_returned": 6,
+    "changed_paths": [
+      ".github/workflows/release.yml",
+      "src/crates/concat-export/src/lib.rs",
+      "src/crates/concat-render/src/compositor.rs",
+      "src/crates/concat-render/src/gpu.rs",
+      "src/crates/concat-render/src/gpu/tests.rs",
+      "src/crates/concat-render/src/yuv.rs"
+    ]
+  },
+  "repository_snapshot": {
+    "visibility": "public",
+    "default_branch": "main",
+    "archived": false,
+    "recursive_tree_entries": 1611,
+    "tree_truncated": false
+  },
+  "ci_snapshot": {
+    "release_workflow_state": "active",
+    "workflow_runs_total_count": 0,
+    "head_check_runs_total_count": 0,
+    "main_branch_protected": false,
+    "branch_protection_enabled": false,
+    "required_status_checks": [],
+    "conclusion": "CI success for audited HEAD is not verified",
+    "notes": [
+      "The workflow source contains NV12 layout, GPU readback/GLES, encoder worker, NV12 export, and Android APK build steps.",
+      "The workflow compiles Macrobenchmark Kotlin sources but does not run connectedCheck.",
+      "The workflow does not run cargo fmt or cargo clippy.",
+      "The workflow push and pull_request path filters include src/** and .github/workflows/release.yml; docs-only commits do not trigger it."
+    ]
+  },
+  "verified_architecture": {
+    "android_ui": "Kotlin and Jetpack Compose",
+    "native_engine": "Rust via UniFFI",
+    "gpu": "wgpu 30",
+    "media": "FFmpeg decode/encode",
+    "min_android_api": 29,
+    "preview_bitmap_buffers": 3,
+    "gpu_readback_ring_slots": 3,
+    "export_gpu_in_flight_limit": 2,
+    "encoder_worker_queue_capacity": 2
+  },
+  "verified_instrumentation": {
+    "media_import": [
+      "metadata/display-name timing",
+      "MIME lookup timing",
+      "input stream open timing",
+      "read/write cumulative and maximum timing",
+      "read/write call counts",
+      "copied bytes",
+      "throughput",
+      "native media registration timing",
+      "progress event every 16 MiB or 2 seconds after a completed read/write iteration"
+    ],
+    "preview": [
+      "plan/source/pixel composition timings",
+      "decode and seek counters",
+      "source/treated cache hits, misses and evictions",
+      "prefetch queue depth and queue wait",
+      "playback FPS, skipped frames, engine request and Bitmap copy timings",
+      "process CPU, PSS, Java/native heap, GC and thermal status",
+      "frame deadline overrun counters"
+    ],
+    "export": [
+      "GPU readback wait/map/copy/submit-to-collect timings",
+      "raw and staging byte counts",
+      "encoder worker busy time and queue wait",
+      "slow frame diagnostics"
+    ]
+  },
+  "verified_risks": [
+    {
+      "id": "R1",
+      "severity": "high",
+      "title": "CI/release validation not verified",
+      "evidence": [
+        "GitHub Actions API returned zero workflow runs.",
+        "HEAD commit check-runs API returned zero check-runs.",
+        "main branch API reports protected=false and no required checks."
+      ]
+    },
+    {
+      "id": "R2",
+      "severity": "medium",
+      "title": "Import progress has no heartbeat while blocking read/write is in progress",
+      "evidence": [
+        "InputStream.read is checked for coroutine cancellation only before and after the blocking call.",
+        "Progress events are emitted only after read/write returns.",
+        "mediaIo uses limitedParallelism(1), so a slow provider can hold the single import lane."
+      ]
+    },
+    {
+      "id": "R3",
+      "severity": "medium",
+      "title": "Import writes directly to the final destination path",
+      "evidence": [
+        "uniqueFile reserves the final filename before copying.",
+        "An abrupt process termination may bypass exception cleanup and leave a partial file."
+      ]
+    },
+    {
+      "id": "R4",
+      "severity": "medium",
+      "title": "Preview still copies RGBA bytes into Bitmap and reduces 16-bit samples to 8-bit",
+      "evidence": [
+        "Picture.of extracts the high byte from 16-bit channel samples.",
+        "intoBitmap uses copyPixelsFromBuffer; bitmap reuse avoids allocation but not the full pixel copy."
+      ]
+    },
+    {
+      "id": "R5",
+      "severity": "medium",
+      "title": "CPU frame-cache and GPU texture-pool budgets are independent",
+      "evidence": [
+        "Android memory class caps the CPU frame-cache budget.",
+        "GPU pool uses a separate adapter-type budget: discrete 512 MiB, integrated/virtual/other 256 MiB, CPU 128 MiB.",
+        "No shared global process working-set budget is demonstrated."
+      ]
+    },
+    {
+      "id": "R6",
+      "severity": "medium",
+      "title": "Slow-event thresholds can miss frame-deadline misses",
+      "evidence": [
+        "Rust preview slow event threshold is 50 ms.",
+        "Export slow frame threshold is 100 ms.",
+        "At 30 FPS the frame interval is approximately 33.3 ms."
+      ]
+    },
+    {
+      "id": "R7",
+      "severity": "medium",
+      "title": "NV12 path retains per-frame CPU allocations/copies",
+      "evidence": [
+        "Mapped NV12 readback is copied into a new Vec with data.to_vec().",
+        "NV12 compute path creates a params uniform buffer and bind group per frame."
+      ]
+    },
+    {
+      "id": "R8",
+      "severity": "informational",
+      "title": "NV12 path is conditional, not universal",
+      "evidence": [
+        "Requires SDR, opaque output, even dimensions and a compatible encoder/adapter.",
+        "Transitions remain on synchronous RGBA path; unsupported cases fall back."
+      ]
+    },
+    {
+      "id": "R9",
+      "severity": "medium",
+      "title": "Macrobenchmark covers only cold/warm startup",
+      "evidence": [
+        "Five cold-start and five warm-start iterations.",
+        "No project-open, engine-ready, scrub, playback or export journey.",
+        "Release workflow does not run connectedCheck."
+      ]
+    },
+    {
+      "id": "R10",
+      "severity": "low",
+      "title": "Existing export research note references an older inspected revision",
+      "evidence": [
+        "docs/research/android-export-performance.md lists 646509591db0f1bcdfb9aceb5656e5b9a6b40566.",
+        "Audited main HEAD is cf3794ff9baa42a9a538d37516dc4f4b634e02f4."
+      ]
+    }
+  ],
+  "theoretical_payload_calculation": {
+    "formula": {
+      "rgba8_bytes_per_pixel": 4,
+      "nv12_bytes_per_pixel": 1.5,
+      "raw_payload_reduction_percent": 62.5
+    },
+    "frames": [
+      {
+        "width": 1920,
+        "height": 1080,
+        "rgba8_bytes": 8294400,
+        "nv12_bytes": 3110400,
+        "reduction_bytes": 5184000
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "rgba8_bytes": 6220800,
+        "nv12_bytes": 2332800,
+        "reduction_bytes": 3888000
+      },
+      {
+        "width": 3840,
+        "height": 2160,
+        "rgba8_bytes": 33177600,
+        "nv12_bytes": 12441600,
+        "reduction_bytes": 20736000
+      }
+    ],
+    "measurement_status": "theoretical byte counts only; no device speedup measured"
+  },
+  "external_sources": [
+    {
+      "topic": "Android Macrobenchmark",
+      "url": "https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview"
+    },
+    {
+      "topic": "Android Macrobenchmark metrics",
+      "url": "https://developer.android.com/topic/performance/benchmarking/macrobenchmark-metrics"
+    },
+    {
+      "topic": "MediaCodec encoder input Surface",
+      "url": "https://developer.android.com/reference/android/media/MediaCodec#createInputSurface()"
+    },
+    {
+      "topic": "Android thermal status",
+      "url": "https://developer.android.com/reference/android/os/PowerManager"
+    },
+    {
+      "topic": "Android app memory budgets",
+      "url": "https://developer.android.com/topic/performance/app-memory-budgets"
+    },
+    {
+      "topic": "wgpu buffer mapping",
+      "url": "https://docs.rs/wgpu/latest/wgpu/struct.Buffer.html"
+    },
+    {
+      "topic": "wgpu error scopes",
+      "url": "https://docs.rs/wgpu/latest/wgpu/struct.Device.html"
+    },
+    {
+      "topic": "WebGPU specification",
+      "url": "https://www.w3.org/TR/2026/CRD-webgpu-20260512/"
+    }
+  ],
+  "validation_statement": "No successful CI run, Android physical-device benchmark, or measured export speedup is established by this evidence snapshot."
+}
