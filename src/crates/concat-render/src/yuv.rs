@@ -21,7 +21,6 @@
 use std::sync::mpsc;
 
 use concat_core::frame::Frame;
-use wgpu::util::DeviceExt;
 
 pub use concat_core::yuv::{Nv12, YuvRange};
 
@@ -131,6 +130,8 @@ pub struct Nv12Converter {
     layout: wgpu::BindGroupLayout,
     luma: wgpu::ComputePipeline,
     chroma: wgpu::ComputePipeline,
+    /// One updated-in-place parameter block; queue ordering keeps each submitted dispatch's values ordered.
+    params_buffer: wgpu::Buffer,
     software: bool,
 }
 
@@ -241,12 +242,19 @@ impl Nv12Converter {
         };
         let luma = pipeline("luma");
         let chroma = pipeline("chroma");
+        let params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("nv12 reusable params"),
+            size: 8 * std::mem::size_of::<u32>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Self {
             device,
             queue,
             layout,
             luma,
             chroma,
+            params_buffer,
             software: false,
         }
     }
@@ -322,23 +330,21 @@ impl Nv12Converter {
             0,
             0,
         ];
-        let params_buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("nv12 params"),
-                contents: &params
-                    .iter()
-                    .flat_map(|word| word.to_le_bytes())
-                    .collect::<Vec<u8>>(),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        // Reuse the converter-owned uniform buffer instead of allocating a
+        // new GPU buffer and temporary Vec for every exported frame.
+        let mut params_bytes = [0u8; 8 * std::mem::size_of::<u32>()];
+        for (index, word) in params.iter().enumerate() {
+            let offset = index * std::mem::size_of::<u32>();
+            params_bytes[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        self.queue.write_buffer(&self.params_buffer, 0, &params_bytes);
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("nv12"),
             layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params_buffer.as_entire_binding(),
+                    resource: self.params_buffer.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
