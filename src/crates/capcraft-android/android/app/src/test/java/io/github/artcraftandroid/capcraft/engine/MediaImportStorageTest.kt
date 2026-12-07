@@ -23,7 +23,7 @@ class MediaImportStorageTest {
             first.second.delete()
             second.second.delete()
         } finally {
-            directory.deleteRecursively()
+            project.deleteRecursively()
         }
     }
 
@@ -47,7 +47,7 @@ class MediaImportStorageTest {
             )
             assertEquals(
                 listOf("content://provider/clip-a", "content://provider/clip-a", "content://provider/clip-b"),
-                directory.resolve(Media.IMPORTED).readLines(),
+                project.resolve(Media.IMPORTED).readLines(),
             )
 
             Media.removeImportedUris(
@@ -65,7 +65,8 @@ class MediaImportStorageTest {
 
     @Test
     fun staleCommittedReservationRepairsTheProjectIndex() {
-        val directory = Files.createTempDirectory("aurora-import-recovery").toFile()
+        val project = Files.createTempDirectory("aurora-import-recovery").toFile()
+        val directory = project.resolve("media").apply { mkdirs() }
         try {
             val finalFile = directory.resolve("recovered.mp4")
             finalFile.writeText("committed-media")
