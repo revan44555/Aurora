@@ -88,7 +88,7 @@ object Media {
             val nameElapsedMs = (SystemClock.elapsedRealtimeNanos() - nameStarted) / 1_000_000L
 
             setPhase("reserve_destination")
-            val reserved = reserveDestination(dir, name)
+            val reserved = reserveDestination(dir, name, uri.toString())
             destination = reserved.first
             reservation = reserved.second
             reservationRef.set(reserved.second)
@@ -349,7 +349,7 @@ object Media {
         return stream to false
     }
 
-    internal fun reserveDestination(dir: File, name: String): Pair<File, File> {
+    internal fun reserveDestination(dir: File, name: String, sourceUri: String): Pair<File, File> {
         if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Could not create project media folder.")
         recoverStaleReservations(dir)
         val stem = name.substringBeforeLast('.')
@@ -364,22 +364,44 @@ object Media {
             val candidate = File(dir, candidateName)
             val marker = File(dir, ".${candidate.name}$RESERVATION_SUFFIX")
             if (!candidate.exists() && marker.createNewFile()) {
-                if (!candidate.exists()) return candidate to marker
+                try {
+                    marker.writeText(sourceUri, Charsets.UTF_8)
+                    if (!candidate.exists()) return candidate to marker
+                } catch (error: Exception) {
+                    marker.delete()
+                    throw error
+                }
                 marker.delete()
             }
             index++
         }
     }
 
-    /** Removes only old orphan markers; active imports and committed files are never touched. */
+    /** Reconciles only stale markers; the live import heartbeat keeps active reservations fresh. */
     private fun recoverStaleReservations(dir: File) {
         val cutoff = System.currentTimeMillis() - STALE_RESERVATION_MS
+        val projectPath = dir.parentFile?.absolutePath
         dir.listFiles { file -> file.name.startsWith(".") && file.name.endsWith(RESERVATION_SUFFIX) }
             .orEmpty()
             .forEach { marker ->
+                if (marker.lastModified() >= cutoff) return@forEach
                 val finalName = marker.name.removePrefix(".").removeSuffix(RESERVATION_SUFFIX)
                 val finalFile = File(dir, finalName)
-                if (finalFile.exists() || marker.lastModified() < cutoff) marker.delete()
+                if (finalFile.exists() && projectPath != null) {
+                    val sourceUri = runCatching { marker.readText(Charsets.UTF_8) }.getOrNull()
+                    if (!sourceUri.isNullOrBlank() && !imported(projectPath).contains(sourceUri)) {
+                        val repaired = runCatching { appendImportedUris(projectPath, listOf(sourceUri)) }
+                        if (repaired.isFailure) {
+                            diagnosticEvent(
+                                "media_import.recovery_index_failed",
+                                "error=${repaired.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"}",
+                            )
+                            return@forEach
+                        }
+                        diagnosticEvent("media_import.recovered_commit", "index_repaired=true")
+                    }
+                }
+                marker.delete()
             }
     }
 
