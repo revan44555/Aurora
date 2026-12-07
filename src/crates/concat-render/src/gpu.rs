@@ -4067,8 +4067,7 @@ impl WgpuCompositor {
             && (plan.width == 0
                 || plan.height == 0
                 || plan.width % 2 != 0
-                || plan.height % 2 != 0
-                || self.delivering_hdr())
+                || plan.height % 2 != 0)
         {
             return false;
         }
@@ -4079,7 +4078,7 @@ impl WgpuCompositor {
         let (draws, vertices) = self.prepare(plan);
         self.write_vertices(&vertices);
 
-        if nv12.is_some() && self.see_through {
+        if nv12.is_some() && (self.delivering_hdr() || self.see_through) {
             let _ = pollster::block_on(validation.pop());
             let _ = pollster::block_on(memory.pop());
             return false;
