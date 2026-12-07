@@ -303,6 +303,33 @@ object Media {
         }
     }
 
+    /** Reads at most [maxBytes] plus one detection byte, rejecting oversized provider streams before allocation. */
+    internal fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
+        require(maxBytes > 0) { "Maximum input size must be positive." }
+        val output = java.io.ByteArrayOutputStream(minOf(maxBytes, 8 * 1024))
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val remainingWithSentinel = maxBytes - total + 1
+            val count = input.read(buffer, 0, minOf(buffer.size, remainingWithSentinel))
+            if (count < 0) break
+            if (count == 0) {
+                val next = input.read()
+                if (next < 0) break
+                if (total == maxBytes) throw IllegalArgumentException("That file is too big to be captions.")
+                output.write(next)
+                total++
+                continue
+            }
+            if (count > maxBytes - total) {
+                throw IllegalArgumentException("That file is too big to be captions.")
+            }
+            output.write(buffer, 0, count)
+            total += count
+        }
+        return output.toByteArray()
+    }
+
     fun displayName(resolver: ContentResolver, uri: Uri): String {
         runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
