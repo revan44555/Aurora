@@ -59,6 +59,9 @@ use serde::Deserialize;
 /// another source of render latency on slower mobile devices.
 static LAST_SLOW_EXPORT_FRAME_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
+#[cfg(test)]
+static NV12_EXPORT_JOBS_FOR_TEST: AtomicU64 = AtomicU64::new(0);
+
 fn should_log_slow_export_frame() -> bool {
     let slot = LAST_SLOW_EXPORT_FRAME_LOG.get_or_init(|| Mutex::new(None));
     let mut last = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1305,11 +1308,18 @@ impl EncoderWriter {
         let Some(jobs) = &self.jobs else {
             return Err(self.current_failure(frame));
         };
+        #[cfg(test)]
+        let is_nv12 = matches!(&picture, Drawn::Nv12(_));
         let job = match picture {
             Drawn::Rgba(picture) => EncoderJob::Frame(frame, picture),
             Drawn::Nv12(picture) => EncoderJob::Nv12(frame, picture),
         };
-        jobs.send(job).map_err(|_| self.current_failure(frame))
+        jobs.send(job).map_err(|_| self.current_failure(frame))?;
+        #[cfg(test)]
+        if is_nv12 {
+            NV12_EXPORT_JOBS_FOR_TEST.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
     }
 
     fn busy_micros(&self) -> u64 {
@@ -2264,10 +2274,12 @@ fn render_picture(
                 concat_media::ColorRange::Full => YuvRange::Full,
                 concat_media::ColorRange::Limited => YuvRange::Limited,
             };
+            let allow_software_nv12 = cfg!(test)
+                && std::env::var_os("CONCAT_TEST_NV12").is_some();
             let use_nv12 = encoder.accepts_nv12()
                 && !hdr
                 && !request.codec.keeps_alpha()
-                && !compositor.is_software()
+                && (!compositor.is_software() || allow_software_nv12)
                 && request.width % 2 == 0
                 && request.height % 2 == 0;
             let has_transition = transitions.iter().any(|span| span.covers(time));
@@ -4242,6 +4254,85 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_file(&source);
+    }
+
+    /// Exercise the complete GPU resolve -> NV12 readback -> encoder-worker
+    /// path, including the export's format selection. CI opts into the
+    /// software adapter so this runs on hosted Mesa as well as real GPUs.
+    #[test]
+    fn export_path_sends_nv12_frames_to_the_encoder() {
+        if std::env::var_os("CONCAT_TEST_NV12").is_none() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!(
+            "aurora-export-nv12-e2e-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&root);
+        let source = root.join("source.mp4");
+        let output = root.join("out.mp4");
+        let source_options = EncodeOptions {
+            hardware: false,
+            software_only: true,
+            preset: "ultrafast".to_owned(),
+            ..EncodeOptions::default()
+        };
+        let Ok(mut source_encoder) = Encoder::create(
+            &source,
+            64,
+            64,
+            FrameRate::THIRTY,
+            &source_options,
+        ) else {
+            let _ = std::fs::remove_dir_all(&root);
+            return; // no software H.264 encoder in this FFmpeg build
+        };
+        for frame in 0..6 {
+            let mut picture = Frame::black(64, 64);
+            picture.fill([frame as u8 * 24, 80, 180, 255]);
+            source_encoder.write_frame(&picture).expect("source frame writes");
+        }
+        source_encoder.finish().expect("source finishes");
+
+        let mut footage = clip("video", 0, 0.0, 0.2, 0.0);
+        footage.path = source.to_string_lossy().into_owned();
+        footage.media_width = Some(64);
+        footage.media_height = Some(64);
+        footage.has_audio = Some(false);
+        let request = ExportRequest {
+            canvas: [0, 0, 0, 255],
+            output: output.to_string_lossy().into_owned(),
+            width: 64,
+            height: 64,
+            rate_num: 30,
+            rate_den: 1,
+            crf: 30,
+            preset: "ultrafast".into(),
+            codec: VideoCodec::H264,
+            ten_bit: false,
+            rate_mode: RateMode::Vbr,
+            bitrate_kbps: 0,
+            color_range: concat_media::ColorRange::Limited,
+            color_space: ColorSpace::Sdr,
+            hdr: false,
+            effect_time_offset: 0.0,
+            clips: vec![footage],
+        };
+        NV12_EXPORT_JOBS_FOR_TEST.store(0, Ordering::Relaxed);
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        let reporter = Reporter {
+            progress: &mut progress,
+            cancel: &cancel,
+        };
+        render_on(&request, None, reporter).expect("the NV12 export finishes");
+        assert!(
+            NV12_EXPORT_JOBS_FOR_TEST.load(Ordering::Relaxed) > 0,
+            "the export must send at least one NV12 frame to the encoder worker"
+        );
+        let info = concat_media::probe(&output).expect("the exported file probes");
+        assert_eq!(info.video.expect("a video stream").width, 64);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A compositor that fails a frame - one the device refused, or did not
