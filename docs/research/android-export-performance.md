@@ -34,7 +34,7 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: 1b5a6a8c084aed3e4b94958bae199f3cb8085cb9.
+Repository revision inspected: 646509591db0f1bcdfb9aceb5656e5b9a6b40566.
 
 ### Implementation status on main (2026-12-07)
 
@@ -42,7 +42,7 @@ The encoder worker, bounded asynchronous GPU readback pipeline, and reusable enc
 
 - `concat-export/src/lib.rs` opens and uses the FFmpeg encoder on a dedicated `aurora-export-encoder` thread.
 - `concat-media/src/encode.rs` now retains both the RGBA input frame and the encoder-format YUV output AVFrame for the encoder lifetime. Before reusing the output AVFrame it calls `av_frame_make_writable`, because libavcodec may still hold a reference to a submitted frame. This avoids unconditional pixel-buffer allocation per frame when the buffer is writable; when the encoder retains a reference FFmpeg may still allocate/copy to preserve correctness. Slow-frame diagnostics expose `output_frame_was_writable` and `make_writable_us`; sampled events are also emitted whenever the encoder retained the prior frame and the output buffer had to be detached, even if that operation took less than 50 ms. The software-encoder regression test now checks the preallocated YUV frame format and dimensions and writes multiple frames. This is allocation reuse, not GPU YUV conversion, and no speedup has yet been measured.
-- Encoder completion now emits one `encoder.summary` record with total frame count and cumulative RGBA copy, output-frame writable/detach, RGBA-to-YUV conversion, and send/drain microseconds. This aggregate makes it possible to quantify the current CPU conversion cost over a whole export rather than infer it from sampled slow frames. It is diagnostic only; no speedup is claimed.
+- Encoder completion now emits one `encoder.summary` record with the actual encoder pixel format and color range, total frame count, and cumulative RGBA copy, output-frame writable/detach, RGBA-to-YUV conversion, and send/drain microseconds. This aggregate makes it possible to quantify the current CPU conversion cost over a whole export rather than infer it from sampled slow frames. It is diagnostic only; no speedup is claimed.
 - The encoder worker receives frames through a bounded synchronous channel with capacity 2. Slow-frame diagnostics distinguish `encoder_queue_wait_us` from cumulative `encoder_busy_us_total`; the latter is the worker's completed `write_frame` time observed at log time, not a per-frame duration.
 - `concat-render/src/compositor.rs` now exposes `submit` and ordered `collect` operations. The GPU implementation gives each submitted frame its own staging buffer and map callback, retaining the submission index, dimensions, padded row stride, SDR/HDR depth, signal and alpha policy until collection.
 - The GPU readback ring is capped at 3 slots. The export loop currently keeps at most 2 frames in flight, collects in submission order, and applies backpressure before submitting more work.
