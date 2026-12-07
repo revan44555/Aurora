@@ -1925,12 +1925,35 @@ fn recovered(losses: u32, hdr: bool) -> Result<WgpuCompositor, String> {
     Ok(compositor)
 }
 
+/// The headless compositor, made by the first preview that needs one or by
+/// [`warm_previews`] ahead of it. `None` once tried on a machine with no GPU.
+static HEADLESS: OnceLock<Option<Mutex<WgpuCompositor>>> = OnceLock::new();
+
+/// Makes the headless compositor now, off the path of the first preview.
+///
+/// On a phone the device takes well over a second to come up, and the first
+/// frame used to wait for it on whichever thread asked. Calling this from a
+/// background thread at start-up moves that wait out of the user's way. It is
+/// safe to call again. Returns whether previews can be drawn at all.
+pub fn warm_previews() -> bool {
+    headless(|gpu| {
+        // A blank frame: it brings the device and its queue up without
+        // needing a clip, and the result is discarded.
+        let _ = gpu.render(&FramePlan::empty(2, 2));
+    })
+    .is_ok()
+}
+
+/// Whether the headless compositor has been made, so a preview would not wait
+/// for a device.
+pub fn previews_warmed() -> bool {
+    HEADLESS.get().is_some_and(Option::is_some)
+}
+
 /// A compositor for the frames drawn without a window: the API's and the
 /// command line's previews. Made once and kept, since making a device is
 /// far slower than drawing one small frame on it.
 fn headless<T>(draw: impl FnOnce(&mut WgpuCompositor) -> T) -> Result<T, String> {
-    static HEADLESS: std::sync::OnceLock<Option<std::sync::Mutex<WgpuCompositor>>> =
-        std::sync::OnceLock::new();
     // A machine with nothing to draw on stays so for the process; why is
     // in the log above this line, adapter by adapter.
     let slot = HEADLESS
@@ -5142,5 +5165,21 @@ mod tests {
         let (end, frames) = timeline_extent(&down, FrameRate::THIRTY, 0.0);
         assert_eq!(end, Rational::new(299, 30));
         assert_eq!(frames, 299, "no black frame past the end");
+    }
+}
+
+#[cfg(test)]
+mod warm_tests {
+    use super::*;
+
+    #[test]
+    fn warming_keeps_one_compositor_for_every_later_preview() {
+        if !warm_previews() {
+            return; // no GPU on this machine: nothing to keep
+        }
+        assert!(previews_warmed(), "a warmed compositor is kept");
+        // Asking again must not make a second device.
+        assert!(warm_previews());
+        assert!(HEADLESS.get().is_some_and(Option::is_some));
     }
 }

@@ -306,6 +306,16 @@ impl log::Log for Logger {
         }
         // Concat's own lines at the level asked for; the crates underneath
         // at warnings and up, unless the environment asked for everything.
+        // wgpu reports every optional downlevel flag a device lacks, as a
+        // warning and a dump of the whole capability set, each time a device
+        // comes up. The engine does not use those flags, so the warning is
+        // noise a user cannot act on. Errors from wgpu still come through.
+        if metadata.level() == log::Level::Warn
+            && metadata.target().starts_with("wgpu_core::instance")
+            && !firehose()
+        {
+            return false;
+        }
         own(metadata.target()) || firehose() || metadata.level() <= log::Level::Warn
     }
 

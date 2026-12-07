@@ -165,6 +165,18 @@ pub fn init(files_dir: String, cache_dir: String) -> Result<(), MobileError> {
         exporter: concat_host::export::Exporter::new(),
         playback: Mutex::new(None),
     });
+    // The preview compositor's device comes up now, on its own thread, not
+    // under the first frame the user waits on (see `warm_previews`).
+    let _ = std::thread::Builder::new()
+        .name("capcraft-warm".to_owned())
+        .spawn(|| {
+            let started = std::time::Instant::now();
+            let ready = concat_export::warm_previews();
+            log::info!(
+                "DIAGNOSTIC event=previews.warm ready={ready} elapsed_ms={}",
+                started.elapsed().as_millis()
+            );
+        });
     log::info!(
         "CapCraft engine {} started in {files_dir}",
         env!("CARGO_PKG_VERSION")
