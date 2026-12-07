@@ -412,7 +412,9 @@ pub struct CacheStats {
     pub seek_total_ns: u64,
 }
 
-/// Current cache occupancy and its separate source/treated budgets.
+/// Current source/treated LRU occupancy and budgets. This is not total pool
+/// memory: held stills, decoder/native allocations and GPU resources are not
+/// included.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct CacheMemory {
     /// Bytes in the source-frame cache.
@@ -698,7 +700,8 @@ impl ReaderPool {
         }
     }
 
-    /// Bytes of decoded frames currently cached, source and treated.
+    /// Bytes held by the source and treated frame caches only. This excludes
+    /// held stills and decoder/native or GPU allocations.
     pub fn cached_bytes(&self) -> usize {
         self.cache_memory().cached_bytes()
     }
