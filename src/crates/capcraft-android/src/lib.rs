@@ -237,18 +237,22 @@ pub fn trim_memory() {
         let held_before = scheduler.held_ahead();
         let pending_before = scheduler.pending(concat_media::Priority::Playback);
         let started = std::time::Instant::now();
-        context.monitor.clear();
+        context.monitor.trim_memory();
         let after = scheduler.pool().cache_memory();
         log::info!(
-            "DIAGNOSTIC event=memory.trim elapsed_us={} source_before={} treated_before={} budget={} held_before={} pending_before={} source_after={} treated_after={} held_after={} pending_after={}",
+            "DIAGNOSTIC event=memory.trim elapsed_us={} source_before={} treated_before={} still_before={} managed_before={} budget={} held_before={} pending_before={} source_after={} treated_after={} still_after={} managed_after={} held_after={} pending_after={}",
             started.elapsed().as_micros(),
             before.source_bytes,
             before.treated_bytes,
-            before.budget_bytes(),
+            before.still_bytes,
+            before.managed_bytes(),
+            before.managed_budget_bytes(),
             held_before,
             pending_before,
             after.source_bytes,
             after.treated_bytes,
+            after.still_bytes,
+            after.managed_bytes(),
             scheduler.held_ahead(),
             scheduler.pending(concat_media::Priority::Playback),
         );

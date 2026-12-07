@@ -1348,6 +1348,28 @@ impl ReaderPool {
         Ok(opened)
     }
 
+    /// Releases decoded pixel buffers and warm decoders under memory pressure.
+    ///
+    /// Unlike `clear`, this keeps probed media facts and the project's proxy
+    /// and scrub mappings, so a memory trim does not silently change which
+    /// media representation playback and scrubbing use.
+    pub fn trim_memory(&self) {
+        if let Ok(mut readers) = self.readers.lock() {
+            readers.warm.clear();
+        }
+        if let Ok(mut cache) = self.sources.lock() {
+            let budget = cache.budget;
+            *cache = FrameCache::new(budget);
+        }
+        if let Ok(mut cache) = self.treated.lock() {
+            let budget = cache.budget;
+            *cache = FrameCache::new(budget);
+        }
+        if let Ok(mut held) = self.memory.lock() {
+            held.clear();
+        }
+    }
+
     /// Drops every warm reader, cached frame, held still and adopted proxy
     /// or scrub mapping - for when the media set changes wholesale, like
     /// closing a project.

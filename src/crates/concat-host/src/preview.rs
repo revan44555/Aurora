@@ -570,6 +570,27 @@ impl Monitor {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
+    /// Releases decoded frames, warm readers and GPU intermediates under
+    /// system memory pressure while retaining project proxy/scrub mappings.
+    pub fn trim_memory(&self) {
+        crate::scheduler().release_ahead();
+        self.pool.trim_memory();
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_ref() {
+            gpu.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .trim_memory();
+        }
+        *self
+            .plan
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        self.early
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+    }
+
     /// Forgets every cached frame, reader and plan, for when the project
     /// closes.
     pub fn clear(&self) {

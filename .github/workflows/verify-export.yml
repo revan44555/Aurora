@@ -14,6 +14,8 @@ on:
       - 'src/crates/concat-render/**'
       - 'src/crates/concat-export/**'
       - 'src/crates/concat-vision/**'
+      - 'src/crates/concat-host/**'
+      - 'src/crates/capcraft-android/**'
       - '.github/workflows/verify-export.yml'
   pull_request:
     paths:
@@ -27,6 +29,8 @@ on:
       - 'src/crates/concat-render/**'
       - 'src/crates/concat-export/**'
       - 'src/crates/concat-vision/**'
+      - 'src/crates/concat-host/**'
+      - 'src/crates/capcraft-android/**'
       - '.github/workflows/verify-export.yml'
   workflow_dispatch:
 
@@ -70,9 +74,15 @@ jobs:
           workspaces: src
           key: verify-export-engine
 
-      - name: Test reader-pool clear memory regression
+      - name: Test reader-pool still and memory-trim regressions
         working-directory: src
-        run: cargo test --locked -p concat-media --lib still
+        run: |
+          cargo test --locked -p concat-media --lib still
+          cargo test --locked -p concat-media --lib trim_memory
+
+      - name: Check Android bridge integration
+        working-directory: src
+        run: cargo check --locked -p capcraft-android --lib
 
       - name: Test export engine and preview regressions
         working-directory: src

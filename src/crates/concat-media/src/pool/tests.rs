@@ -174,6 +174,42 @@
         );
     }
 
+    /// A memory trim releases pixel buffers but must not discard project
+    /// mappings needed to keep proxy playback and scrub-copy selection stable.
+    #[test]
+    fn trim_memory_releases_stills_and_preserves_project_media_mappings() {
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let still_path = PathBuf::from("memory://titles/trimmed");
+        let original = PathBuf::from("media/original.mp4");
+        let proxy = PathBuf::from("cache/proxy.mp4");
+        let scrub = PathBuf::from("cache/scrub.mp4");
+        let frame = Arc::new(Frame::black(32, 32));
+        let weak = Arc::downgrade(&frame);
+
+        pool.hold_still(&still_path, Arc::clone(&frame));
+        pool.adopt_proxy(&original, proxy.clone());
+        pool.adopt_scrub(&original, scrub.clone());
+        drop(frame);
+
+        let before = pool.cache_memory();
+        assert!(before.still_bytes > 0);
+        pool.trim_memory();
+
+        let after = pool.cache_memory();
+        assert_eq!(after.still_bytes, 0);
+        assert_eq!(after.source_bytes, 0);
+        assert_eq!(after.treated_bytes, 0);
+        assert_eq!(after.source_budget, before.source_budget);
+        assert_eq!(after.treated_budget, before.treated_budget);
+        assert!(weak.upgrade().is_none(), "trim releases held still pixels");
+        assert_eq!(pool.proxy_of(&original), Some(proxy));
+        assert_eq!(pool.scrub_of(&original), Some(scrub));
+        assert!(
+            pool.facts.lock().expect("facts lock").contains_key(&still_path),
+            "small probed metadata survives the pixel-buffer trim"
+        );
+    }
+
     /// Closing a project must release title/still frames that are not in either LRU.
     #[test]
     fn clear_releases_stills_held_only_in_memory() {

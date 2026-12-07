@@ -68,8 +68,10 @@
   - [x] Make `ReaderPool::clear()` release held in-memory still frames; add a `Weak<Frame>` regression test.
   - [x] Bound held-still pixel buffers by a dedicated byte budget as well as the 24-entry cap; expose still and combined managed-byte counters and test byte eviction, replacement accounting, and the single-oversized-frame exception.
   - [x] Remove the low-memory Android cache floor and size normal frame/still retention as one combined allowance (frame cache receives 8/9; retained stills receive 1/9; the documented single-oversized-still exception remains).
+  - [x] Separate memory-pressure trimming from project teardown: release decoded frames/readers/stills while preserving media facts and proxy/scrub mappings; add a regression test.
   - [ ] Feed `ActivityManager.getMemoryClass()` into the Rust host before scheduler creation; the Android application/Kotlin source and call site are not present in this repository snapshot.
-  - [ ] Apply `onTrimMemory()` pressure levels to reduce future cache budgets as well as clear current retained frames.
+  - [ ] Wire Android `ComponentCallbacks2.onTrimMemory()` levels into the native bridge and reduce future cache budgets according to pressure; the current exported `trim_memory()` hook is a full cache trim without a pressure-level argument.
+  - [ ] Verify the revised budget policy and trim/mapping behavior with Rust CI and low-memory Android device tests.
   - [ ] Verify the revised budget policy with Rust CI and low-memory Android device tests.
 - [x] Move playback, shader, text, and export regression suites into dedicated test modules.
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
