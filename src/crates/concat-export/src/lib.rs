@@ -4284,6 +4284,8 @@ mod tests {
             64,
             FrameRate::THIRTY,
             &source_options,
+            true,
+            Signal::Sdr,
         ) else {
             let _ = std::fs::remove_dir_all(&root);
             return; // no software H.264 encoder in this FFmpeg build
