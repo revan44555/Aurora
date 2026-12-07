@@ -245,6 +245,24 @@
     }
 
     #[test]
+    fn replacing_a_still_refreshes_its_eviction_recency() {
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let first = PathBuf::from("memory://titles/first");
+        let second = PathBuf::from("memory://titles/second");
+        let newest = PathBuf::from("memory://titles/newest");
+        pool.hold_still(&first, Arc::new(Frame::black(1024, 512)));
+        pool.hold_still(&second, Arc::new(Frame::black(1024, 512)));
+        pool.hold_still(&first, Arc::new(Frame::black(512, 512)));
+        pool.hold_still(&newest, Arc::new(Frame::black(1536, 1024)));
+
+        let held = pool.memory.lock().expect("still lock");
+        assert!(!held.frames.contains_key(&second), "least-recent still evicted");
+        assert!(held.frames.contains_key(&first), "refreshed still survives");
+        assert!(held.frames.contains_key(&newest));
+        assert_eq!(held.bytes, 7 * 1024 * 1024);
+    }
+
+    #[test]
     fn an_oversized_frame_is_served_but_never_cached() {
         let mut cache = FrameCache::new(8);
         cache.insert(
