@@ -2481,6 +2481,11 @@ impl WgpuCompositor {
             } else {
                 (wgpu::TextureFormat::Rgba8Unorm, 4)
             };
+            let mut usage =
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+            if !deep {
+                usage |= wgpu::TextureUsages::TEXTURE_BINDING;
+            }
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("concat output"),
                 size: wgpu::Extent3d {
@@ -2492,9 +2497,7 @@ impl WgpuCompositor {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage,
                 view_formats: &[],
             });
             let padded_row = (width as usize * bytes).div_ceil(ROW_ALIGN) * ROW_ALIGN;
