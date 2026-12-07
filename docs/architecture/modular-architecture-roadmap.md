@@ -1,6 +1,6 @@
 # Aurora modular architecture roadmap
 
-**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress.
+**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress. A targeted export-engine CI workflow is being added so export refactors are tested without making the fast Verify job slower.
 **Baseline:** `5146d53ef36395d7cef086a661653d016e130647` on `main`.
 **Constraint:** preserve document compatibility, public crate APIs, playback/render/export behavior, and current performance characteristics unless a separately measured change is justified.
 
@@ -69,7 +69,8 @@
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
 - [ ] Refactor decode/encode/export orchestration behind stable APIs.
-- [ ] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports (awaiting CI validation).
+- [ ] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports (fast Verify passed; targeted export tests pending).
+- [ ] Add targeted `Verify Export Engine` CI for `concat-export` and its native/GPU dependencies.
 - [x] Isolate the shared WGSL source library in `shader/source.rs` while retaining the shader host contract and public API.
 - [x] Isolate text shape types and shape-canvas rendering in `concat-text/src/shapes.rs` without changing the public crate API.
 - [ ] Refactor render/effects/text modules with golden and contract tests.
