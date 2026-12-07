@@ -449,6 +449,12 @@ private fun rememberFrames(
             val frameClockSamples = ArrayList<Long>(128)
             var firstFrameLatencyMs = -1.0
             val frameBudgetNanos = (den.toDouble() * 1_000_000_000.0 / num.toDouble()).toLong().coerceAtLeast(1L)
+            val displayRefreshRateHz = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                context.display?.refreshRate?.toDouble()?.takeIf { it > 0.0 } ?: 60.0
+            } else {
+                60.0
+            }
+            val displayRefreshBudgetNanos = (1_000_000_000.0 / displayRefreshRateHz).toLong().coerceAtLeast(1L)
             val playbackStartedAt = System.nanoTime()
             var lastProcessCpuMs = android.os.Process.getElapsedCpuTime()
 
@@ -512,7 +518,7 @@ private fun rememberFrames(
                     if (lastFrameClockAt != 0L) {
                         val frameClockDelta = frameClockAt - lastFrameClockAt
                         addTimingSample(frameClockSamples, frameClockDelta)
-                        if (frameClockDelta > frameBudgetNanos) frameClockOverBudget++
+                        if (frameClockDelta > displayRefreshBudgetNanos) frameClockOverBudget++
                     }
                     lastFrameClockAt = frameClockAt
                     val frame = frameAt(vm.playhead)
@@ -575,7 +581,8 @@ private fun rememberFrames(
                             "engine_p50_ms=${percentileMs(engineSamples, 0.50)} engine_p95_ms=${percentileMs(engineSamples, 0.95)} " +
                                 "engine_p99_ms=${percentileMs(engineSamples, 0.99)} bitmap_copy_p50_ms=${percentileMs(bitmapSamples, 0.50)} " +
                                 "bitmap_copy_p95_ms=${percentileMs(bitmapSamples, 0.95)} render_total_p95_ms=${percentileMs(renderSamples, 0.95)} " +
-                                "display_interval_p95_ms=${percentileMs(displayIntervalSamples, 0.95)} frame_clock_interval_p95_ms=${percentileMs(frameClockSamples, 0.95)}",
+                                "display_interval_p95_ms=${percentileMs(displayIntervalSamples, 0.95)} frame_clock_interval_p95_ms=${percentileMs(frameClockSamples, 0.95)} " +
+                                "display_refresh_hz=$displayRefreshRateHz display_refresh_budget_ms=${displayRefreshBudgetNanos / 1e6}",
                         )
                         android.util.Log.d(
                             "CapCraft",
