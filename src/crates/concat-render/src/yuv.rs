@@ -236,20 +236,28 @@ impl Nv12Converter {
         let uvw = words_per_row(width);
         let luma_words = u64::from(yw) * u64::from(height);
         let chroma_words = u64::from(uvw) * u64::from(height / 2);
-        let out_bytes = (luma_words + chroma_words) * 4;
-
-        let pixels: Vec<u32> = frame
-            .pixels()
-            .chunks_exact(4)
-            .map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]))
-            .collect();
+        let out_bytes = luma_words
+            .checked_add(chroma_words)
+            .and_then(|words| words.checked_mul(4))
+            .ok_or_else(|| "NV12 output buffer size overflow".to_owned())?;
+        let limits = self.device.limits();
+        if out_bytes > limits.max_buffer_size
+            || out_bytes > u64::from(limits.max_storage_buffer_binding_size)
+        {
+            return Err(format!(
+                "NV12 output buffer ({out_bytes} bytes) exceeds this device's storage-buffer limit"
+            ));
+        }
+        let uv_base = yw
+            .checked_mul(height)
+            .ok_or_else(|| "NV12 plane offset overflow".to_owned())?;
         let params: [u32; 8] = [
             width,
             height,
             u32::from(range == YuvRange::Limited),
             yw,
             uvw,
-            yw * height,
+            uv_base,
             0,
             0,
         ];
@@ -263,14 +271,14 @@ impl Nv12Converter {
                     .collect::<Vec<u8>>(),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
+        // Frame pixels are already tightly packed RGBA8 bytes. WGSL reads
+        // them as little-endian u32 words, so materialising an intermediate
+        // Vec<u32> and flattening it back to bytes only doubled CPU allocations.
         let source = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("nv12 source"),
-                contents: &pixels
-                    .iter()
-                    .flat_map(|w| w.to_le_bytes())
-                    .collect::<Vec<u8>>(),
+                contents: frame.pixels(),
                 usage: wgpu::BufferUsages::STORAGE,
             });
         let output = self.device.create_buffer(&wgpu::BufferDescriptor {
