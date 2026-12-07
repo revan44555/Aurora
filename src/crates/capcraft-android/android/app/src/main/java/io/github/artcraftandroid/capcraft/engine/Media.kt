@@ -52,6 +52,7 @@ object Media {
         fun setPhase(value: String) {
             phase = value
             phaseRef.set(value)
+            lastActivityNanos.set(SystemClock.elapsedRealtimeNanos())
         }
         var destination: File? = null
         var reservation: File? = null
@@ -243,12 +244,9 @@ object Media {
         val imported = mutableListOf<Pair<Uri, File>>()
         try {
             for (uri in uris) {
-                imported += uri to importUri(context, projectPath, uri, recordInProject = false)
+                imported += uri to importUri(context, projectPath, uri, recordInProject = true)
             }
             currentCoroutineContext().ensureActive()
-            if (imported.isNotEmpty()) {
-                appendImportedUris(projectPath, imported.map { it.first.toString() })
-            }
             diagnosticEvent(
                 "media_import.batch_completed",
                 "items=${imported.size} bytes=${imported.sumOf { it.second.length() }}",
@@ -256,6 +254,14 @@ object Media {
             return imported.map { it.second }
         } catch (error: Throwable) {
             imported.forEach { (_, file) -> file.delete() }
+            runCatching { removeImportedUris(projectPath, imported.map { it.first.toString() }) }
+                .onFailure { rollbackError ->
+                    error.addSuppressed(rollbackError)
+                    diagnosticEvent(
+                        "media_import.index_rollback_failed",
+                        "error=${rollbackError.javaClass.simpleName}",
+                    )
+                }
             diagnosticEvent(
                 "media_import.batch_rolled_back",
                 "items=${imported.size} error=${error.javaClass.simpleName}",
@@ -362,6 +368,35 @@ object Media {
                 val finalFile = File(dir, finalName)
                 if (finalFile.exists() || marker.lastModified() < cutoff) marker.delete()
             }
+    }
+
+    /** Removes only the newest matching index entries, preserving older imports of the same URI. */
+    private fun removeImportedUris(projectPath: String, uris: List<String>) {
+        if (uris.isEmpty()) return
+        synchronized(indexLock) {
+            val atomic = AtomicFile(File(projectPath, IMPORTED))
+            val previous = try {
+                atomic.openRead().use { it.readBytes().toString(Charsets.UTF_8) }
+            } catch (_: FileNotFoundException) {
+                return
+            }
+            val lines = previous.split('\n').toMutableList()
+            uris.forEach { uri ->
+                val last = lines.indexOfLast { it == uri }
+                if (last >= 0) lines.removeAt(last)
+            }
+            val stream = atomic.startWrite()
+            try {
+                stream.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
+                stream.flush()
+                stream.fd.sync()
+                atomic.finishWrite(stream)
+            } catch (error: Exception) {
+                atomic.failWrite(stream)
+                diagnosticEvent("media_import.index_rollback_failed", "error=${error.javaClass.simpleName}")
+                throw error
+            }
+        }
     }
 
     private fun appendImportedUris(projectPath: String, uris: List<String>) {
