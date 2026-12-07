@@ -6,7 +6,7 @@
 - Source revision researched: `913290b96dd8955b52b27c1304bac9c1055f3a31`
 - Evidence baseline: `cf3794ff9baa42a9a538d37516dc4f4b634e02f4` deep-audit report and current source files on main
 - Scope: R1–R10 in `aurora-deep-audit-2026-12-07.md`
-- This document is a solution design, not a claim that the changes have been implemented or tested.
+- This document began as a solution design. Implementation progress and the exact validation evidence are recorded at the end; proposed work is not marked complete without a successful exact-SHA test.
 
 ## Executive recommendation
 
@@ -388,6 +388,33 @@ Build it behind a runtime capability gate and compare end-to-end export time, po
 10. wgpu 30 Buffer mapping: https://wgpu.rs/doc/wgpu/api/buffer/struct.Buffer.html
     - Mapping callback/poll requirements and exclusive CPU/GPU ownership while mapped.
 
+## Implementation progress — 2026-12-07
+
+- Latest source snapshot at the time of this update: `d508cd17e1c1bd40b83774908dc80a2564cd8635` (main).
+- All changes were committed directly to `main`; no feature branch was created.
+- This is a partial remediation pass. The statuses below distinguish implemented code from remaining device validation and unfinished architecture work.
+
+| Finding | Implemented in this pass | Remaining / not yet proven |
+|---|---|---|
+| R1 CI | Added a fast `Verify` workflow for Rust core and GPU memory-policy tests. Expanded release host dependencies with FFmpeg development packages. Added Android release unit-test task to packaging workflow. | Branch protection remains disabled to preserve direct-main workflow. Latest release run with dependency fix is queued; Android compile/unit tests are not yet confirmed. |
+| R2 import cancellation | Added provider `CancellationSignal` descriptor open where supported, cancellation callback stream close, interruptible open fallback, bounded two-import dispatcher, independent stall heartbeat and phase/byte telemetry. | Real third-party/cloud ContentProvider cancellation behavior and concurrent-device import tests remain unverified. A provider that ignores cancellation/close can still remain blocked; heartbeat exposes it. |
+| R3 crash-safe commit | Replaced direct final-path writes with AndroidX `AtomicFile` staging, same-directory sidecar reservation, file sync before commit, atomic index append, and batch index rollback. Added reservation/name-safety JVM unit tests. | Startup reconciliation is conservative and runs when a later import allocates a name; full project-open recovery and process-death fault-injection tests remain to be added/run. |
+| R4 preview copies / precision | Added bounded preview timing samples and P50/P95/P99 summaries for engine request, Bitmap copy, render total, display interval and frame-clock interval. | No zero-copy Surface/AHardwareBuffer path or RGBA_F16 HDR path was introduced. JNI transfer is not yet isolated from native request time; no physical-device before/after measurement exists. |
+| R5 memory | GPU texture-pool ceiling now also derives from `AURORA_APP_MEMORY_LIMIT_BYTES` (one-eighth of app memory class, clamped to 16–64 MiB). Added deterministic policy tests. Existing CPU frame cache remains bounded by one-quarter app memory class. | This is coordinated by a common process memory-class ceiling, not yet a live shared allocator accounting every decoder, Bitmap, GPU and encoder allocation. PSS/RSS/GPU measurements and low-memory device calibration remain outstanding. |
+| R6 diagnostics | Added bounded P50/P95/P99 preview timing summaries and separated display-vsync deadline from content-frame cadence using the device refresh rate. Export's 100 ms heuristic remains separate. | Needs 30/60/90/120 Hz physical-device validation and Perfetto correlation. No measured P95/P99 improvement is claimed. |
+| R7 NV12 | NV12 converter now reuses its parameter uniform buffer and updates it with `Queue::write_buffer` instead of allocating a parameter buffer and temporary byte vector each frame. | Per-frame bind-group creation and mapped-readback `data.to_vec()` allocation/copy remain. A bounded CPU Vec return-to-pool design is not implemented; no allocation-count benchmark is claimed. |
+| R8 fallback | Added rate-limited structured NV12 fallback reason events for disabled adapter/resolution, odd dimensions, HDR, alpha, compute adapter, device limits and conversion failure. | Need transition/HDR/encoder matrix validation and fallback-frequency telemetry from real projects. |
+| R9 benchmark | Cold and warm startup Macrobenchmarks now include `FrameTimingMetric`. | Open-project, engine-ready, scrub, playback, import and export journeys are not yet implemented or run on physical devices. |
+| R10 evidence | This report now records the exact implementation snapshot and distinguishes test status from proposed work. | Keep updating exact SHA, workflow run IDs, device/toolchain and raw benchmark artifacts after each implementation batch. |
+
+### Validation evidence available at this update
+
+- `Verify` run **47816269650** on `8f1c3c8355146bd514475a7beb908529321d9cbe`: completed successfully. The core regression test and Android-aware GPU memory-policy test both passed.
+- `Release` run **47815796305** on `1a80c908...`: failed before export tests completed because the Ubuntu host lacked the FFmpeg `libavutil` development package. This identified a CI environment defect, not a source regression.
+- The release workflow was then amended to install FFmpeg development packages and to run `:app:testReleaseUnitTest` before packaging. The run for the amended workflow was pending at the time of this report update; do not infer success from the workflow definition.
+- No physical Android Macrobenchmark run has been performed. No speedup, lower P95, or battery improvement is claimed.
+- No source-level R4 Surface/HDR path or R5 global live allocation coordinator is considered complete.
+
 ## Implementation gate
 
 No remediation is complete until:
@@ -399,4 +426,4 @@ No remediation is complete until:
 - logs are privacy-safe and bounded;
 - rollback/fallback remains functional.
 
-Research status: solution designs completed; implementation and physical-device validation not yet performed.
+Research status: remediation designs completed; selected CI, import, memory-policy, diagnostics and NV12 resource changes implemented on main; release verification and physical-device validation still pending.
