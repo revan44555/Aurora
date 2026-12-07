@@ -903,6 +903,7 @@ pub struct WgpuCompositor {
     nv12_converter: Option<Nv12Converter>,
     nv12_attempted: bool,
     nv12_disabled: bool,
+    nv12_disabled_size: Option<(u32, u32)>,
     /// Storage buffers returned after their NV12 readback has completed.
     spare_nv12_outputs: Vec<wgpu::Buffer>,
     presentable: Option<Presentable>,
@@ -1577,6 +1578,7 @@ impl WgpuCompositor {
             nv12_converter: None,
             nv12_attempted: false,
             nv12_disabled: false,
+            nv12_disabled_size: None,
             spare_nv12_outputs: Vec::new(),
             presentable: None,
             stages: None,
@@ -4091,7 +4093,12 @@ impl WgpuCompositor {
     /// NV12 conversion is recorded after resolve, against the same GPU
     /// texture and command encoder, before any bytes reach CPU memory.
     fn submit_output(&mut self, plan: &FramePlan, nv12: Option<YuvRange>) -> bool {
-        if self.dead || self.in_flight.len() >= READBACKS || self.nv12_disabled && nv12.is_some() {
+        if self.dead
+            || self.in_flight.len() >= READBACKS
+            || nv12.is_some()
+                && (self.nv12_disabled
+                    || self.nv12_disabled_size == Some((plan.width, plan.height)))
+        {
             return false;
         }
         let nv12_layout = if nv12.is_some() {
@@ -4122,7 +4129,7 @@ impl WgpuCompositor {
                 Ok(layout) => Some(layout),
                 Err(error) => {
                     log::warn!("GPU NV12 output is unsupported at this size: {error}");
-                    self.nv12_disabled = true;
+                    self.nv12_disabled_size = Some((plan.width, plan.height));
                     return false;
                 }
             }
@@ -4175,7 +4182,7 @@ impl WgpuCompositor {
                 &mut encoder,
             ) {
                 log::warn!("GPU NV12 conversion unavailable; using RGBA readback: {error}");
-                self.nv12_disabled = true;
+                self.nv12_disabled_size = Some((plan.width, plan.height));
                 if self.spare_nv12_outputs.len() < READBACKS {
                     self.spare_nv12_outputs.push(output);
                 }
