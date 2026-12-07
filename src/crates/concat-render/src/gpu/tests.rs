@@ -2497,10 +2497,6 @@ fn a_background_is_wiped_with_its_picture() {
     );
 }
 
-/// Two submitted frames keep independent readback buffers and are collected
-/// in submission order, even while the second frame is already in flight.
-#[test]
-
 /// The compositor resolves its final RGBA8 texture to NV12 on the GPU,
 /// and the asynchronous readback ring preserves both layout and frame order.
 #[test]
@@ -2567,6 +2563,9 @@ fn asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference() {
     assert!(gpu.collect().is_none(), "all NV12 frames were collected");
 }
 
+/// Submitted frames keep independent readback buffers and are collected
+/// in submission order, even while later frames are already in flight.
+#[test]
 fn asynchronous_readbacks_preserve_frame_order() {
     let Some(mut gpu) = gpu() else { return };
     // Odd dimensions exercise row padding as well as independent buffers.
