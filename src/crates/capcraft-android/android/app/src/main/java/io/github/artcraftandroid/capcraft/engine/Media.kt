@@ -2,27 +2,50 @@ package io.github.artcraftandroid.capcraft.engine
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.graphics.Bitmap
+import android.os.CancellationSignal
 import android.os.SystemClock
 import android.util.Log
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.util.AtomicFile
 import io.github.artcraftandroid.capcraft.core.mediaFolder
 import io.github.artcraftandroid.capcraft.core.diagnosticEvent
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.InputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /** Picked files copied into a project, so the project keeps working whatever happens to the originals. */
 object Media {
-    /** Copies [uri] into the project's media folder and returns the copy. */
+    private const val TAG = "CapCraftMedia"
+    private const val RESERVATION_SUFFIX = ".aurora-importing"
+    private const val STALE_RESERVATION_MS = 24L * 60 * 60 * 1000
+    private val indexLock = Any()
+
+    /** The file in a project's folder listing the phone's media brought into it, a URI a line. */
+    const val IMPORTED = "imported.txt"
+
+    /** Copies [uri] into the project's media folder and returns the committed copy. */
     suspend fun importUri(context: Context, projectPath: String, uri: Uri, recordInProject: Boolean = true): File {
         val coroutineContext = currentCoroutineContext()
         val started = SystemClock.elapsedRealtimeNanos()
         val resolver = context.contentResolver
-        var out: File? = null
         var phase = "metadata"
+        var destination: File? = null
+        var reservation: File? = null
+        var atomic: AtomicFile? = null
+        var output: FileOutputStream? = null
+        var committed = false
+        var input: InputStream? = null
+        var cancellationHandle: kotlinx.coroutines.DisposableHandle? = null
+        val cancellationSignal = CancellationSignal()
         diagnosticEvent("media_import.start", "source=content_resolver")
         Log.i(TAG, "event=media_import.start source=content_resolver")
         try {
@@ -31,8 +54,12 @@ object Media {
             val nameStarted = SystemClock.elapsedRealtimeNanos()
             val name = safeName(displayName(resolver, uri))
             val nameElapsedMs = (SystemClock.elapsedRealtimeNanos() - nameStarted) / 1_000_000L
-            val destination = uniqueFile(dir, name)
-            out = destination
+
+            phase = "reserve_destination"
+            val reserved = reserveDestination(dir, name)
+            destination = reserved.first
+            reservation = reserved.second
+            atomic = AtomicFile(destination)
 
             phase = "mime_lookup"
             val mimeStarted = SystemClock.elapsedRealtimeNanos()
@@ -46,9 +73,22 @@ object Media {
 
             phase = "open_input"
             val openStarted = SystemClock.elapsedRealtimeNanos()
-            val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Could not read the file.")
+            input = openCancellableInput(resolver, uri, cancellationSignal)
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
-            diagnosticEvent("media_import.input_opened", "elapsed_ms=$openElapsedMs")
+            diagnosticEvent("media_import.input_opened", "elapsed_ms=$openElapsedMs descriptor_cancellation=true")
+
+            // Closing the provider stream from the Job cancellation callback is important:
+            // ensureActive() alone cannot interrupt a read that is already blocked.
+            val activeInput = input
+            cancellationHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) {
+                    runCatching { cancellationSignal.cancel() }
+                    runCatching { activeInput.close() }
+                }
+            }
+
+            phase = "stage_open"
+            output = requireNotNull(atomic).startWrite()
             val copyStarted = SystemClock.elapsedRealtimeNanos()
             var copiedBytes = 0L
             var readNanos = 0L
@@ -59,54 +99,66 @@ object Media {
             var writeCalls = 0L
             var lastProgressBytes = 0L
             var lastProgressAt = copyStarted
-            input.use { source ->
-                FileOutputStream(destination).use { output ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        phase = "copy_read"
-                        val readStarted = SystemClock.elapsedRealtimeNanos()
-                        val count = source.read(buffer)
-                        val readElapsed = SystemClock.elapsedRealtimeNanos() - readStarted
-                        readNanos += readElapsed
-                        maxReadNanos = maxOf(maxReadNanos, readElapsed)
-                        readCalls++
-                        coroutineContext.ensureActive()
-                        if (count < 0) break
-                        if (count == 0) continue
-                        phase = "copy_write"
-                        val writeStarted = SystemClock.elapsedRealtimeNanos()
-                        output.write(buffer, 0, count)
-                        val writeElapsed = SystemClock.elapsedRealtimeNanos() - writeStarted
-                        writeNanos += writeElapsed
-                        maxWriteNanos = maxOf(maxWriteNanos, writeElapsed)
-                        writeCalls++
-                        copiedBytes += count
-                        val now = SystemClock.elapsedRealtimeNanos()
-                        if (copiedBytes - lastProgressBytes >= 16L * 1024 * 1024 ||
-                            now - lastProgressAt >= 2_000_000_000L
-                        ) {
-                            val elapsedMs = (now - copyStarted) / 1_000_000L
-                            val throughputMbps = if (elapsedMs > 0) copiedBytes * 8.0 / (elapsedMs * 1000.0) else 0.0
-                            val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
-                            diagnosticEvent(
-                                "media_import.progress",
-                                "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput " +
-                                    "read_ms=${readNanos / 1_000_000L} write_ms=${writeNanos / 1_000_000L} " +
-                                    "read_calls=$readCalls write_calls=$writeCalls",
-                            )
-                            lastProgressBytes = copiedBytes
-                            lastProgressAt = now
-                        }
+            activeInput.use { source ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    phase = "copy_read"
+                    val readStarted = SystemClock.elapsedRealtimeNanos()
+                    val count = source.read(buffer)
+                    val readElapsed = SystemClock.elapsedRealtimeNanos() - readStarted
+                    readNanos += readElapsed
+                    maxReadNanos = maxOf(maxReadNanos, readElapsed)
+                    readCalls++
+                    coroutineContext.ensureActive()
+                    if (count < 0) break
+                    if (count == 0) continue
+                    phase = "copy_write"
+                    val writeStarted = SystemClock.elapsedRealtimeNanos()
+                    output.write(buffer, 0, count)
+                    val writeElapsed = SystemClock.elapsedRealtimeNanos() - writeStarted
+                    writeNanos += writeElapsed
+                    maxWriteNanos = maxOf(maxWriteNanos, writeElapsed)
+                    writeCalls++
+                    copiedBytes += count
+                    val now = SystemClock.elapsedRealtimeNanos()
+                    if (copiedBytes - lastProgressBytes >= 16L * 1024 * 1024 ||
+                        now - lastProgressAt >= 2_000_000_000L
+                    ) {
+                        val elapsedMs = (now - copyStarted) / 1_000_000L
+                        val throughputMbps = if (elapsedMs > 0) copiedBytes * 8.0 / (elapsedMs * 1000.0) else 0.0
+                        val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
+                        diagnosticEvent(
+                            "media_import.progress",
+                            "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput " +
+                                "read_ms=${readNanos / 1_000_000L} write_ms=${writeNanos / 1_000_000L} " +
+                                "read_calls=$readCalls write_calls=$writeCalls",
+                        )
+                        lastProgressBytes = copiedBytes
+                        lastProgressAt = now
                     }
                 }
             }
+            cancellationHandle?.dispose()
+            cancellationHandle = null
+            input = null
             val copyElapsedMs = (SystemClock.elapsedRealtimeNanos() - copyStarted) / 1_000_000L
-            // kept so the picker can mark what is in this project already
-            phase = "project_index"
-            val indexStarted = SystemClock.elapsedRealtimeNanos()
-            if (recordInProject) runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
-            val indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
+            phase = "sync_stage"
+            output.flush()
+            output.fd.sync()
+            phase = "commit_media"
+            requireNotNull(atomic).finishWrite(output)
+            output = null
+            committed = true
+
+            // The index is derived metadata. Update it atomically only after the media
+            // file is durable; if the index cannot be committed, roll back this media file.
+            if (recordInProject) {
+                phase = "project_index"
+                appendImportedUris(projectPath, listOf(uri.toString()))
+            }
+
+            val indexElapsedMs = 0L
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             val throughputMbps = if (copyElapsedMs > 0) copiedBytes * 8.0 / (copyElapsedMs * 1000.0) else 0.0
             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
@@ -124,17 +176,28 @@ object Media {
                 "event=media_import.completed bytes=$copiedBytes total_ms=$elapsedMs open_ms=$openElapsedMs " +
                     "copy_ms=$copyElapsedMs throughput_mbps=$throughput",
             )
-            return destination
+            return requireNotNull(destination)
         } catch (error: Exception) {
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
-            diagnosticEvent("media_import.failed", "phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
+            diagnosticEvent(
+                "media_import.failed",
+                "phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}",
+            )
             Log.e(TAG, "event=media_import.failed phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}")
-            out?.delete()
+            cancellationHandle?.dispose()
+            runCatching { cancellationSignal.cancel() }
+            runCatching { input?.close() }
+            output?.let { stream -> runCatching { atomic?.failWrite(stream) } }
+            if (committed) destination?.delete()
             throw error
+        } finally {
+            cancellationHandle?.dispose()
+            runCatching { input?.close() }
+            reservation?.delete()
         }
     }
 
-    /** Copies a batch as one operation; if any copy is cancelled or fails, earlier copies are rolled back. */
+    /** Copies a batch as one operation; failed index commit rolls back every newly committed file. */
     suspend fun importUris(context: Context, projectPath: String, uris: List<Uri>): List<File> {
         val imported = mutableListOf<Pair<Uri, File>>()
         try {
@@ -143,9 +206,7 @@ object Media {
             }
             currentCoroutineContext().ensureActive()
             if (imported.isNotEmpty()) {
-                runCatching {
-                    File(projectPath, IMPORTED).appendText(imported.joinToString(separator = "") { "${it.first}\n" })
-                }
+                appendImportedUris(projectPath, imported.map { it.first.toString() })
             }
             diagnosticEvent(
                 "media_import.batch_completed",
@@ -162,11 +223,6 @@ object Media {
         }
     }
 
-    private const val TAG = "CapCraftMedia"
-
-    /** The file in a project's folder listing the phone's media brought into it, a URI a line. */
-    const val IMPORTED = "imported.txt"
-
     /** The media brought into the project at [projectPath], by URI. */
     fun imported(projectPath: String): Set<String> =
         runCatching { File(projectPath, IMPORTED).readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet())
@@ -175,9 +231,17 @@ object Media {
     fun saveCover(projectPath: String, bitmap: Bitmap) {
         runCatching {
             val file = File(projectPath, "cover.jpg")
-            val tmp = File(projectPath, "cover.jpg.tmp")
-            FileOutputStream(tmp).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-            tmp.renameTo(file)
+            val atomic = AtomicFile(file)
+            val stream = atomic.startWrite()
+            try {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)) {
+                    throw IllegalStateException("Could not encode project cover.")
+                }
+                atomic.finishWrite(stream)
+            } catch (error: Exception) {
+                atomic.failWrite(stream)
+                throw error
+            }
         }
     }
 
@@ -193,6 +257,7 @@ object Media {
     fun safeName(name: String): String =
         name.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { "media" }.take(80)
 
+    /** Kept for callers that need a simple exclusive empty-file reservation. */
     fun uniqueFile(dir: File, name: String): File {
         dir.mkdirs()
         val stem = name.substringBeforeLast('.')
@@ -205,9 +270,84 @@ object Media {
                 else -> "$stem ($i).$ext"
             }
             val candidate = File(dir, candidateName)
-            // Reserve the destination atomically so concurrent imports cannot overwrite one another.
             if (candidate.createNewFile()) return candidate
             i++
+        }
+    }
+
+    private fun openCancellableInput(
+        resolver: ContentResolver,
+        uri: Uri,
+        signal: CancellationSignal,
+    ): InputStream {
+        val descriptor = try {
+            resolver.openAssetFileDescriptor(uri, "r", signal)
+        } catch (_: UnsupportedOperationException) {
+            null
+        } ?: return resolver.openInputStream(uri)
+            ?: throw IllegalStateException("Could not read the file.")
+        return AssetFileDescriptor.AutoCloseInputStream(descriptor)
+    }
+
+    private fun reserveDestination(dir: File, name: String): Pair<File, File> {
+        if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Could not create project media folder.")
+        recoverStaleReservations(dir)
+        val stem = name.substringBeforeLast('.')
+        val ext = name.substringAfterLast('.', "")
+        var index = 0
+        while (true) {
+            val candidateName = when {
+                index == 0 -> name
+                ext.isEmpty() -> "$stem ($index)"
+                else -> "$stem ($index).$ext"
+            }
+            val candidate = File(dir, candidateName)
+            val marker = File(dir, ".${candidate.name}$RESERVATION_SUFFIX")
+            if (!candidate.exists() && marker.createNewFile()) {
+                if (!candidate.exists()) return candidate to marker
+                marker.delete()
+            }
+            index++
+        }
+    }
+
+    /** Removes only old orphan markers; active imports and committed files are never touched. */
+    private fun recoverStaleReservations(dir: File) {
+        val cutoff = System.currentTimeMillis() - STALE_RESERVATION_MS
+        dir.listFiles { file -> file.name.startsWith(".") && file.name.endsWith(RESERVATION_SUFFIX) }
+            .orEmpty()
+            .forEach { marker ->
+                val finalName = marker.name.removePrefix(".").removeSuffix(RESERVATION_SUFFIX)
+                val finalFile = File(dir, finalName)
+                if (finalFile.exists() || marker.lastModified() < cutoff) marker.delete()
+            }
+    }
+
+    private fun appendImportedUris(projectPath: String, uris: List<String>) {
+        if (uris.isEmpty()) return
+        synchronized(indexLock) {
+            val indexFile = File(projectPath, IMPORTED)
+            val atomic = AtomicFile(indexFile)
+            val previous = try {
+                atomic.openRead().use { it.readBytes().toString(Charsets.UTF_8) }
+            } catch (_: FileNotFoundException) {
+                ""
+            }
+            val stream = atomic.startWrite()
+            try {
+                stream.write(previous.toByteArray(Charsets.UTF_8))
+                for (uri in uris) {
+                    stream.write(uri.toByteArray(Charsets.UTF_8))
+                    stream.write('\n'.code)
+                }
+                stream.flush()
+                stream.fd.sync()
+                atomic.finishWrite(stream)
+            } catch (error: Exception) {
+                atomic.failWrite(stream)
+                diagnosticEvent("media_import.index_failed", "error=${error.javaClass.simpleName}")
+                throw error
+            }
         }
     }
 }
