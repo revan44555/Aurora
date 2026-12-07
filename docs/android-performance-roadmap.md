@@ -112,19 +112,25 @@ This section records the source-level fixes made after the initial audit and the
   ./gradlew -Pcapcraft.unsigned=true :macrobenchmark:connectedCheck
   A release pipeline should provide the release keystore and credentials instead; do not store those secrets in the repository.
 
-### Memory policy: next implementation, not yet changed
+### Memory policy: partially implemented; shared live accounting remains open
 
-The current Rust frame-cache budget is based on physical RAM (RAM / 16, clamped to 256 MiB–1 GiB). Android physical RAM is not the same as the memory budget available to this app process. On a low-memory phone, a 256 MiB minimum for decoded frames can compete with decoder buffers, Compose/Java heap, native allocations, GPU textures, export buffers, and the operating system.
+The Android app now passes `ActivityManager.getMemoryClass()` to Rust before native engine initialization through `AURORA_APP_MEMORY_LIMIT_BYTES`. The current policy has three coordinated *ceilings*, not one live allocator:
 
-The safe next design is a coordinated process working-set budget, not an arbitrary smaller cache:
-1. Read Android ActivityManager.MemoryClass / largeMemoryClass and current process PSS alongside physical RAM.
-2. Reserve measured headroom for Java/Kotlin, decoder working buffers, GPU resources, and export. Count only reclaimable preview caches against the remaining budget.
-3. Give source-frame and treated-frame caches explicit sub-budgets; expose current bytes, budget, high-water mark, hit/miss, and eviction counters.
-4. On TRIM_MEMORY_RUNNING_LOW and stronger pressure, trim reclaimable preview caches first; do not interrupt export or discard project state.
-5. Validate with repeated editor open/close, 4K media, large stills, concurrent export, and injected trim callbacks on low-memory physical devices.
-6. Keep the current budget until measurements establish a safe replacement. A smaller cache can cause decoder reopen/seek churn and worsen tail latency.
+1. The CPU frame-cache plus retained-still allowance is capped at one quarter of the app memory class. The frame cache receives 8/9 of that allowance and retained stills 1/9; the machine-RAM policy remains the fallback for non-Android callers.
+2. The GPU texture pool is independently capped at one eighth of the app memory class, clamped to 16–64 MiB, and also respects the adapter-class ceiling.
+3. On Android `onTrimMemory(RUNNING_LOW)` and stronger signals, the app logs available memory, Java heap and native heap, then asks the native preview monitor to release reclaimable cache/reader state.
 
-Acceptance: no OOM or process kill in the test matrix; no project/media loss; cache stays within its declared budget; p95/p99 preview latency and export time do not regress beyond an agreed tolerance.
+This is safer than the former independent large defaults, but it is not yet a global process allocator. Decoder/FFmpeg working sets, in-flight export frames, Android Bitmaps, thumbnails, AI models and GPU allocations are not all charged to a single live counter. The trim hook also performs a full preview-cache trim; it does not yet scale future cache budgets according to the exact trim level.
+
+Next steps:
+
+1. Add read-only current/peak/estimated bytes by owner: source frames, treated frames, retained stills, GPU textures/readback, decoder buffers, encoder queues, Android Bitmap previews, thumbnails/waveforms and model caches.
+2. Keep measured allocations distinct from estimated third-party decoder/GPU allocations; do not claim exact global usage where the API cannot expose it.
+3. Introduce a process-level pressure snapshot and priority policy. Preserve active playback/export resources; trim speculative prefetch and cold preview caches first. Never evict resources referenced by in-flight GPU/encoder work.
+4. Map Android trim levels to bounded pressure states and adjust future cache ceilings conservatively, without doing expensive work on the callback/UI thread.
+5. Validate repeated editor open/close, 4K timelines, large stills, concurrent export, low storage, and injected trim callbacks on low-memory physical devices.
+
+Acceptance: no OOM/process kill or project/media loss; no unbounded cache growth; no in-flight resource eviction; stable PSS after warm-up; and no material p95/p99 preview or export regression. Deterministic policy tests are present, but exact-current-SHA CI and low-memory device calibration remain required.
 
 ### Startup, editor and native-engine observability
 
