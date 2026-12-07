@@ -541,9 +541,9 @@ impl HeldStills {
     fn insert(&mut self, path: PathBuf, frame: Arc<Frame>) {
         if let Some(previous) = self.frames.insert(path.clone(), Arc::clone(&frame)) {
             self.bytes = self.bytes.saturating_sub(previous.pixels().len());
-        } else {
-            self.order.push_back(path);
         }
+        self.order.retain(|existing| existing != &path);
+        self.order.push_back(path);
         self.bytes = self.bytes.saturating_add(frame.pixels().len());
 
         // Keep the newest still even when that one frame alone exceeds the
@@ -659,10 +659,10 @@ impl ReaderPool {
         before - readers.warm.len()
     }
 
-    /// Makes `frame` the still at `path`, a name no file has, until
-    /// [`STILLS_HELD`] newer ones have come. Frames already cut from an
-    /// earlier still of that name are let go, so the name never shows
-    /// stale pixels.
+    /// Makes `frame` the still at `path`, a name no file has. The newest
+    /// stills are retained up to [`STILLS_HELD`] entries and the pool's
+    /// still-byte budget; a single oversized still may be retained alone.
+    /// Frames cut from an earlier still of that name are let go.
     pub fn hold_still(&self, path: &Path, frame: Arc<Frame>) {
         if let Ok(mut held) = self.memory.lock() {
             held.insert(path.to_path_buf(), frame);
