@@ -1,6 +1,6 @@
 # Aurora modular architecture roadmap
 
-**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress. The targeted Export Engine workflow is now present on `main`, uses Ubuntu 26.04 for the FFmpeg 7 API requirement, and watches `concat-vision` as well as the export engine's other native dependencies. Its first post-fix execution is still awaiting a GitHub Actions run.
+**Status:** first modularization pass landed; Verify CI passed historically on `920087f`. The `Verify` and `Verify Export Engine` workflows were subsequently removed from `main` on 2026-12-08 by repository-owner request. Only the tag/manual `Release` workflow remains; it is not an automatic per-push or pull-request CI gate. Follow-up modularization is in progress.
 **Baseline:** `5146d53ef36395d7cef086a661653d016e130647` on `main`.
 **Constraint:** preserve document compatibility, public crate APIs, playback/render/export behavior, and current performance characteristics unless a separately measured change is justified.
 
@@ -59,7 +59,7 @@
 - [x] Inventory actual production-code and test boundaries; identify the first safe extraction.
 - [x] Extract the project crate regression suite from `lib.rs` into `tests.rs`.
 - [x] Extract the clip model into `model/clip.rs`, preserving `model::Clip`.
-- [x] Add the project crate regression suite to Verify CI.
+- [x] (Historical; the Verify workflow was removed from `main` on 2026-12-08.) Add the project crate regression suite to Verify CI.
 - [x] Complete the first project model boundaries: clip, timeline, media, settings, and project facade; next inspect command boundaries.
 - [x] Move media decode/encode/cache regression suites into dedicated test modules; preserve test visibility and parent-module access.
 - [x] Extract the reusable byte-budgeted frame LRU into `pool/cache.rs` without changing the `pool::FrameCache` API.
@@ -78,8 +78,8 @@
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
 - [ ] Refactor decode/encode/export orchestration behind stable APIs.
-- [x] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports (fast Verify passed; targeted export tests pending).
-- [x] Add targeted `Verify Export Engine` CI for `concat-export` and its native/GPU dependencies, including `concat-vision` path filters (workflow is active; successful post-fix run pending).
+- [x] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports (historical fast Verify passed; targeted export tests were pending at that snapshot).
+- [x] (Historical; the workflow was removed from `main` on 2026-12-08.) Add targeted `Verify Export Engine` CI for `concat-export` and its native/GPU dependencies, including `concat-vision` path filters.
 - [x] Isolate the shared WGSL source library in `shader/source.rs` while retaining the shader host contract and public API.
 - [x] Isolate text shape types and shape-canvas rendering in `concat-text/src/shapes.rs` without changing the public crate API.
 - [ ] Refactor render/effects/text modules with golden and contract tests.

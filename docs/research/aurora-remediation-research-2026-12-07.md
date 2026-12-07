@@ -513,3 +513,14 @@ The `Verify` workflow's `Record verification identity` step wrapped shell variab
 - The two older runs **47899995477** and **47900580567** still had no job objects. They remain unresolved stale queue entries, not test failures.
 - Android JVM tests for the latest Kotlin changes and all physical-device validation remain unconfirmed. No release APK success is claimed.
 
+
+
+## Workflow retirement — 2026-12-08
+
+At the repository owner's explicit request, the automatic verification workflows were removed from `main`:
+
+- `.github/workflows/verify.yml` — deleted.
+- `.github/workflows/verify-export.yml` — deleted.
+- `.github/workflows/release.yml` — retained. Its triggers remain version tags (`v*`) and manual dispatch; its Rust regression, Android unit-test/build, GPU/export checks and APK validation steps remain unchanged.
+
+**Operational consequence:** ordinary pushes to `main` and pull requests no longer start these two verification suites. The Release workflow is not a replacement for a per-push check because it does not run on normal branch pushes or pull requests. Historical run IDs and workflow changes recorded earlier in this document remain historical evidence, not active workflows. No source code, Rust tests, Android bridge, release packaging steps, signing configuration, or release triggers were changed in this retirement.
