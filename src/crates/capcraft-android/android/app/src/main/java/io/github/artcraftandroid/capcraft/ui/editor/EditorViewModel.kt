@@ -973,10 +973,10 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch {
             val result = withContext(Threads.commands) {
                 runCatching {
-                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("Could not read the file.")
-                    // caption files are small; anything big is not one
-                    if (bytes.size > 4 shl 20) error("That file is too big to be captions.")
+                    // Enforce the limit while streaming: checking after readBytes() can OOM on a huge provider file.
+                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+                        Media.readBoundedBytes(it, 4 shl 20)
+                    } ?: error("Could not read the file.")
                     s.importCaptions(String(bytes, Charsets.UTF_8))
                 }
             }
