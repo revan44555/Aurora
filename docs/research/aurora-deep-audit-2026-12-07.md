@@ -243,3 +243,13 @@ Platform research implications:
 ## 8. Kabul kriteri
 
 Bir optimizasyon ancak aynı cihaz/OS/build/media/project/power/thermal/cache koşullarında before/after ölçülüp; correctness, output parity, memory stability, cancellation ve fallback testleri geçtikten sonra “iyileştirme” olarak işaretlenir. Bu raporda henüz hiçbir gerçek cihaz hızlanması iddia edilmemektedir.
+
+
+## 9. Clarification added by remediation research (2026-12-07)
+
+The R6 finding needs one precision note:
+
+- The 50 ms Rust preview slow-event threshold can fail to emit a slow-event sample for a 30 FPS frame that takes 33.3–50 ms. Android playback diagnostics already count frame-deadline misses, so the best fix is to expose deadline-based percentile summaries and correlate them with engine phases—not to duplicate the same counter.
+- The 100 ms export slow-event threshold is an offline-export diagnostic heuristic. Offline export is not required to finish each frame within a 30 FPS playback interval. Treating 100 ms as a missed playback deadline would be incorrect. Export should be evaluated using frames/second, media-seconds per wall-second, total duration, encoder/GPU queue wait, stability and thermal behavior.
+
+See [the remediation research](aurora-remediation-research-2026-12-07.md) for the recommended design and acceptance tests.
