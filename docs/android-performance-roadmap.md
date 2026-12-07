@@ -186,7 +186,7 @@ The following source-level changes have been pushed directly to `main`. They imp
 - The Android session no longer creates a new operating-system thread for each preview prefetch request. Prefetch scheduling runs inline and actual decoding remains on the shared bounded scheduler workers; a slow scheduling call emits a diagnostic event.
 - GPU asynchronous readback now submits the command buffer before calling `map_async`, preventing a pending CPU mapping from blocking a queue submission. The readback-ring regression test now also collects a frame, reuses its unmapped staging slot while two other frames remain in flight, and verifies ordered output.
 - Android export recovery now tries a fresh default adapter after the first device loss, then explicitly tries the OpenGL ES backend after a second loss before attempting a software adapter. This gives Android a hardware fallback path on devices without a software WGPU adapter.
-- The release workflow now installs Mesa's Vulkan driver and runs the asynchronous readback/reuse and explicit GL-backend regression tests with adapter availability required before the Android APK build.
+- The release workflow now installs Mesa's Vulkan driver and runs the asynchronous readback/reuse and explicit GL-backend render/readback regression test with adapter availability required before the Android APK build.
 
 #### Validation still required
 
