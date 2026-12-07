@@ -2279,7 +2279,7 @@ fn render_picture(
             let use_nv12 = encoder.accepts_nv12()
                 && !hdr
                 && !request.codec.keeps_alpha()
-                && (!compositor.is_software() || allow_software_nv12)
+                && (!compositor.on_software_adapter() || allow_software_nv12)
                 && request.width % 2 == 0
                 && request.height % 2 == 0;
             let has_transition = transitions.iter().any(|span| span.covers(time));
