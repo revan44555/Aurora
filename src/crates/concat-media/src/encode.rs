@@ -1990,7 +1990,7 @@ impl FrameSink for Encoder {
         self.send_drain_us_total = self
             .send_drain_us_total
             .saturating_add(send_elapsed.as_micros());
-        if !converted_was_writable
+        if (!converted_was_writable
             || writable_elapsed >= Duration::from_millis(50)
             || copy_elapsed >= Duration::from_millis(50)
             || convert_elapsed >= Duration::from_millis(50)
