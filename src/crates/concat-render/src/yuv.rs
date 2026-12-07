@@ -255,14 +255,12 @@ impl Nv12Converter {
     /// storage buffer. The caller may append the buffer copy to the same
     /// command encoder as the compositor's resolve pass, avoiding an RGBA
     /// CPU readback entirely.
-    pub(crate) fn encode_texture(
+    /// The packed NV12 layout and storage-buffer size accepted by this device.
+    pub(crate) fn output_layout(
         &self,
-        source: &wgpu::TextureView,
         width: u32,
         height: u32,
-        range: YuvRange,
-        encoder: &mut wgpu::CommandEncoder,
-    ) -> Result<(wgpu::Buffer, usize, u64), String> {
+    ) -> Result<(usize, u64), String> {
         if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 {
             return Err(format!("NV12 needs non-zero even dimensions, not {width}x{height}"));
         }
@@ -288,10 +286,32 @@ impl Nv12Converter {
             || chroma_workgroups > limits.max_compute_workgroups_per_dimension
             || (height / 2).div_ceil(8) > limits.max_compute_workgroups_per_dimension
         {
+            return Err("NV12 output or dispatch exceeds this device's compute/storage limits".into());
+        }
+        Ok((yw as usize * 4, out_bytes))
+    }
+
+    /// Records conversion of an already-resolved RGBA8 texture into a caller-
+    /// owned NV12 storage buffer. The caller can recycle that buffer after
+    /// its readback completes, avoiding per-frame GPU allocation churn.
+    pub(crate) fn encode_texture_into(
+        &self,
+        source: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        range: YuvRange,
+        output: &wgpu::Buffer,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<(usize, u64), String> {
+        let (stride, out_bytes) = self.output_layout(width, height)?;
+        if output.size() < out_bytes {
             return Err(format!(
-                "NV12 output or dispatch exceeds this device's compute/storage limits"
+                "NV12 output buffer is too small: {} bytes for {out_bytes}",
+                output.size()
             ));
         }
+        let yw = words_per_row(width);
+        let uvw = yw;
         let uv_base = yw
             .checked_mul(height)
             .ok_or_else(|| "NV12 plane offset overflow".to_owned())?;
@@ -315,12 +335,6 @@ impl Nv12Converter {
                     .collect::<Vec<u8>>(),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let output = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("nv12 output"),
-            size: out_bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("nv12"),
             layout: &self.layout,
@@ -350,7 +364,28 @@ impl Nv12Converter {
             pass.set_pipeline(&self.chroma);
             pass.dispatch_workgroups(uvw.div_ceil(8), (height / 2).div_ceil(8), 1);
         }
-        Ok((output, yw as usize * 4, out_bytes))
+        Ok((stride, out_bytes))
+    }
+
+    /// Allocating adapter used by standalone callers and the CPU-frame parity
+    /// tests. The export path uses encode_texture_into with its reusable pool.
+    pub(crate) fn encode_texture(
+        &self,
+        source: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        range: YuvRange,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<(wgpu::Buffer, usize, u64), String> {
+        let (stride, out_bytes) = self.output_layout(width, height)?;
+        let output = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("nv12 output"),
+            size: out_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        self.encode_texture_into(source, width, height, range, &output, encoder)?;
+        Ok((output, stride, out_bytes))
     }
 
     /// Converts an RGBA frame to NV12. Export uses the texture method directly
