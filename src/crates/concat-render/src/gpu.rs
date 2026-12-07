@@ -740,6 +740,7 @@ struct Readback {
     submitted_at: Instant,
     queue_depth: usize,
     nv12: Option<(YuvRange, usize)>,
+    nv12_output: Option<wgpu::Buffer>,
     failed: bool,
 }
 
@@ -902,6 +903,8 @@ pub struct WgpuCompositor {
     nv12_converter: Option<Nv12Converter>,
     nv12_attempted: bool,
     nv12_disabled: bool,
+    /// Storage buffers returned after their NV12 readback has completed.
+    spare_nv12_outputs: Vec<wgpu::Buffer>,
     presentable: Option<Presentable>,
     /// The two pictures a packaged transition combines, drawn and kept on
     /// the GPU for [`WgpuCompositor::render_transition_texture`]: their own
@@ -1574,6 +1577,7 @@ impl WgpuCompositor {
             nv12_converter: None,
             nv12_attempted: false,
             nv12_disabled: false,
+            spare_nv12_outputs: Vec::new(),
             presentable: None,
             stages: None,
             idle: HashMap::new(),
@@ -3859,6 +3863,7 @@ impl Compositor for WgpuCompositor {
             submitted_at,
             queue_depth,
             nv12,
+            nv12_output,
             failed,
         } = readback;
 
@@ -3981,6 +3986,13 @@ impl Compositor for WgpuCompositor {
         }
         if self.spare.len() < READBACKS {
             self.spare.push(staging);
+        }
+        if result.is_some() {
+            if let Some(output) = nv12_output {
+                if self.spare_nv12_outputs.len() < READBACKS {
+                    self.spare_nv12_outputs.push(output);
+                }
+            }
         }
         match result {
             Some(drawn) => Some(drawn),
@@ -4122,14 +4134,13 @@ impl WgpuCompositor {
         let mut encoder = self.encode(&canvas_view, &canvas_texture, &draws, clear_of(plan.canvas));
         self.resolve(&mut encoder, (plan.width, plan.height), canvas, &view);
 
-        let (staging, padded_row, nv12_info) = if let Some(range) = nv12 {
-            let converted = self
+        let (staging, padded_row, nv12_info, nv12_output) = if let Some(range) = nv12 {
+            let converter = self
                 .nv12_converter
                 .as_ref()
-                .expect("the NV12 converter was initialized")
-                .encode_texture(&view, plan.width, plan.height, range, &mut encoder);
-            let (output, stride, bytes) = match converted {
-                Ok(converted) => converted,
+                .expect("the NV12 converter was initialized");
+            let (stride, bytes) = match converter.output_layout(plan.width, plan.height) {
+                Ok(layout) => layout,
                 Err(error) => {
                     log::warn!("GPU NV12 conversion unavailable; using RGBA readback: {error}");
                     self.nv12_disabled = true;
@@ -4138,6 +4149,36 @@ impl WgpuCompositor {
                     return false;
                 }
             };
+            let output = match self
+                .spare_nv12_outputs
+                .iter()
+                .position(|buffer| buffer.size() == bytes)
+            {
+                Some(index) => self.spare_nv12_outputs.swap_remove(index),
+                None => self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aurora nv12 compute output"),
+                    size: bytes,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                }),
+            };
+            if let Err(error) = converter.encode_texture_into(
+                &view,
+                plan.width,
+                plan.height,
+                range,
+                &output,
+                &mut encoder,
+            ) {
+                log::warn!("GPU NV12 conversion unavailable; using RGBA readback: {error}");
+                self.nv12_disabled = true;
+                if self.spare_nv12_outputs.len() < READBACKS {
+                    self.spare_nv12_outputs.push(output);
+                }
+                let _ = pollster::block_on(validation.pop());
+                let _ = pollster::block_on(memory.pop());
+                return false;
+            }
             let staging = match self.spare.iter().position(|buffer| buffer.size() == bytes) {
                 Some(index) => self.spare.swap_remove(index),
                 None => self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -4148,7 +4189,7 @@ impl WgpuCompositor {
                 }),
             };
             encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, bytes);
-            (staging, stride, Some((range, stride)))
+            (staging, stride, Some((range, stride)), Some(output))
         } else {
             let size = (rgba_padded_row * plan.height as usize) as u64;
             let staging = match self.spare.iter().position(|buffer| buffer.size() == size) {
@@ -4181,7 +4222,7 @@ impl WgpuCompositor {
                     depth_or_array_layers: 1,
                 },
             );
-            (staging, rgba_padded_row, None)
+            (staging, rgba_padded_row, None, None)
         };
 
         // Submit every GPU use of the staging buffer before requesting its
@@ -4222,6 +4263,7 @@ impl WgpuCompositor {
             submitted_at,
             queue_depth,
             nv12: nv12_info,
+            nv12_output,
             failed,
         });
         if failed {
