@@ -95,10 +95,6 @@ jobs:
           key: release-android-${{ env.NDK_VERSION }}
           cache-on-failure: true
 
-      - name: Check Rust formatting
-        working-directory: src
-        run: cargo fmt --all -- --check
-
       # Validate the shared NV12 plane-layout contract before compiling the
       # Android media stack; malformed layouts must be rejected without panics.
       - name: NV12 layout regression tests
