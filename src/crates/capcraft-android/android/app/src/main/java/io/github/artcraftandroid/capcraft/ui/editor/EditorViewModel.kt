@@ -980,12 +980,15 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun importCaptions(uri: Uri) {
         val s = session ?: return
         viewModelScope.launch {
-            val result = withContext(Threads.commands) {
-                runCatching {
-                    // Enforce the limit while streaming: checking after readBytes() can OOM on a huge provider file.
-                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use {
+            val result = runCatchingCancellable {
+                // Provider I/O must not occupy the serialized native-engine command lane.
+                // Enforce the size limit while streaming, before a provider can exhaust the heap.
+                val bytes = withContext(Threads.mediaIo) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use {
                         Media.readBoundedBytes(it, 4 shl 20)
                     } ?: error("Could not read the file.")
+                }
+                withContext(Threads.commands) {
                     s.importCaptions(String(bytes, Charsets.UTF_8))
                 }
             }
