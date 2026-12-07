@@ -1956,7 +1956,15 @@ impl FrameSink for Encoder {
         }
 
         let send_started = Instant::now();
-        self.send(Some(&self.converted))?;
+        // Move the prepared AVFrame out temporarily so the encoder's
+        // mutable send/drain methods do not alias a borrow of self.
+        // Restore it even when send reports an error; the next write makes
+        // its buffers writable again before sws_scale touches them.
+        let mut submitted = Video::empty();
+        std::mem::swap(&mut self.converted, &mut submitted);
+        let send_result = self.send(Some(&submitted));
+        std::mem::swap(&mut self.converted, &mut submitted);
+        send_result?;
         self.written += 1;
         let result = self.drain();
         let send_elapsed = send_started.elapsed();
