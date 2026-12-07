@@ -32,7 +32,7 @@ class StartupBenchmark {
     @Test
     fun warmStartup() = benchmarkRule.measureRepeated(
         packageName = TARGET_PACKAGE,
-        metrics = listOf(StartupTimingMetric()),
+        metrics = listOf(StartupTimingMetric(), FrameTimingMetric()),
         iterations = 5,
         startupMode = StartupMode.WARM,
         setupBlock = { pressHome() },
