@@ -126,7 +126,9 @@ Record p50/p95/p99 for prepare/decode, GPU submit-to-map-ready, mapped copy, col
 - wgpu feature support notes: https://docs.rs/wgpu/latest/wgpu/struct.Features.html
 - FFmpeg P010 pixel format definition: https://www.ffmpeg.org/doxygen/7.1/pixfmt_8h.html
 - FFmpeg swscale range and colorspace API: https://www.ffmpeg.org/doxygen/trunk/group__libsws.html
+- ITU-T H.273 (2024), matrix coefficients and video signal identification: https://www.itu.int/rec/T-REC-H.273-202407-I
 - BT.709 RGB-to-YCbCr coefficients: https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.pdf
+- BT.2020 RGB-to-YCbCr coefficients: https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.pdf
 - Android ANativeWindow dataspace and Surface ownership APIs: https://developer.android.com/ndk/reference/group/a-native-window
 - Android MediaCodec Surface EOS behavior: https://developer.android.com/reference/android/media/MediaCodec#signalEndOfInputStream()
 - EGL Android presentation timestamp extension: https://android.googlesource.com/platform/frameworks/native/+/master/opengl/specs/EGL_ANDROID_presentation_time.txt
