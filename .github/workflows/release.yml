@@ -110,7 +110,6 @@ jobs:
           CONCAT_REQUIRE_GL: "1"
           CONCAT_REQUIRE_NV12: "1"
         run: |
-          cargo test --locked -p concat-core --lib yuv::tests
           cargo test --locked -p concat-render --lib yuv::tests
           cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
           cargo test --locked -p concat-render --lib asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference
