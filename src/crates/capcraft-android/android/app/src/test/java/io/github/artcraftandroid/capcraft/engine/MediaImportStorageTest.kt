@@ -11,11 +11,11 @@ class MediaImportStorageTest {
     fun destinationReservationsDoNotExposePartialFinalFiles() {
         val directory = Files.createTempDirectory("aurora-import-reservation").toFile()
         try {
-            val first = Media.reserveDestination(directory, "clip.mp4")
+            val first = Media.reserveDestination(directory, "clip.mp4", "content://provider/clip")
             assertFalse("reservation must not create the final media file", first.first.exists())
             assertTrue("reservation marker must exist while the copy is in progress", first.second.isFile)
 
-            val second = Media.reserveDestination(directory, "clip.mp4")
+            val second = Media.reserveDestination(directory, "clip.mp4", "content://provider/clip-2")
             assertEquals("clip (1).mp4", second.first.name)
             assertFalse(second.first.exists())
             assertTrue(second.second.isFile)
@@ -58,6 +58,28 @@ class MediaImportStorageTest {
                 listOf("content://provider/clip-a"),
                 directory.resolve(Media.IMPORTED).readLines(),
             )
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun staleCommittedReservationRepairsTheProjectIndex() {
+        val directory = Files.createTempDirectory("aurora-import-recovery").toFile()
+        try {
+            val finalFile = directory.resolve("recovered.mp4")
+            finalFile.writeText("committed-media")
+            val marker = directory.resolve(".recovered.mp4.aurora-importing")
+            marker.writeText("content://provider/recovered")
+            marker.setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000)
+
+            Media.reserveDestination(directory, "next.mp4", "content://provider/next")
+
+            assertEquals(
+                listOf("content://provider/recovered"),
+                directory.resolve(Media.IMPORTED).readLines(),
+            )
+            assertFalse("recovered marker should be removed after index repair", marker.exists())
         } finally {
             directory.deleteRecursively()
         }
