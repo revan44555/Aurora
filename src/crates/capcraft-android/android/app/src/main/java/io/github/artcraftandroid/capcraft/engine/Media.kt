@@ -25,7 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -48,6 +47,7 @@ object Media {
         val phaseRef = AtomicReference(phase)
         val lastActivityNanos = AtomicLong(started)
         val bytesCopiedForHeartbeat = AtomicLong(0L)
+        val reservationRef = AtomicReference<File?>(null)
         var heartbeat: Job? = null
         fun setPhase(value: String) {
             phase = value
@@ -67,6 +67,7 @@ object Media {
             heartbeat = CoroutineScope(Dispatchers.IO).launch {
                 while (isActive) {
                     delay(5_000L)
+                    reservationRef.get()?.setLastModified(System.currentTimeMillis())
                     val now = SystemClock.elapsedRealtimeNanos()
                     val idleMs = (now - lastActivityNanos.get()) / 1_000_000L
                     if (idleMs >= 5_000L) {
@@ -87,6 +88,7 @@ object Media {
             val reserved = reserveDestination(dir, name)
             destination = reserved.first
             reservation = reserved.second
+            reservationRef.set(reserved.second)
             atomic = AtomicFile(destination)
 
             setPhase("mime_lookup")
