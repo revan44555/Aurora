@@ -2539,6 +2539,11 @@ fn asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference() {
         let Some(crate::Drawn::Nv12(actual)) = gpu.collect() else {
             panic!("NV12 frame {index} should be collected in order");
         };
+        assert_eq!(
+            gpu.spare_nv12_outputs.len(),
+            index + 1,
+            "completed NV12 compute buffers return to the reuse pool"
+        );
         let rgba = gpu.render(plan);
         let expected = crate::yuv::reference(&rgba, YuvRange::Limited)
             .expect("the RGBA reference converts");
