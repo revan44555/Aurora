@@ -33,4 +33,34 @@ class MediaImportStorageTest {
         assertEquals("media", Media.safeName("   "))
         assertTrue(Media.safeName("a".repeat(120)).length <= 80)
     }
+    @Test
+    fun atomicProjectIndexRollbackRemovesOnlyTheNewestMatchingEntries() {
+        val directory = Files.createTempDirectory("aurora-import-index").toFile()
+        try {
+            Media.appendImportedUris(
+                directory.absolutePath,
+                listOf("content://provider/clip-a"),
+            )
+            Media.appendImportedUris(
+                directory.absolutePath,
+                listOf("content://provider/clip-a", "content://provider/clip-b"),
+            )
+            assertEquals(
+                listOf("content://provider/clip-a", "content://provider/clip-a", "content://provider/clip-b"),
+                directory.resolve(Media.IMPORTED).readLines(),
+            )
+
+            Media.removeImportedUris(
+                directory.absolutePath,
+                listOf("content://provider/clip-a", "content://provider/clip-b"),
+            )
+            assertEquals(
+                listOf("content://provider/clip-a"),
+                directory.resolve(Media.IMPORTED).readLines(),
+            )
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
 }
