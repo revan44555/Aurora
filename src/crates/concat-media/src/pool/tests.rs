@@ -193,6 +193,58 @@
     }
 
     #[test]
+    fn held_stills_evict_oldest_to_stay_within_byte_budget() {
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let still_bytes = 1024 * 512 * 4;
+        for index in 0..5 {
+            let path = PathBuf::from(format!("memory://titles/budget-{index}"));
+            pool.hold_still(&path, Arc::new(Frame::black(1024, 512)));
+        }
+
+        let memory = pool.cache_memory();
+        assert_eq!(memory.still_budget, 8 * 1024 * 1024);
+        assert_eq!(memory.still_bytes, memory.still_budget);
+        assert_eq!(memory.managed_bytes(), memory.cached_bytes() + memory.still_bytes);
+
+        let held = pool.memory.lock().expect("still lock");
+        assert!(!held.frames.contains_key(Path::new("memory://titles/budget-0")));
+        assert!(held.frames.contains_key(Path::new("memory://titles/budget-4")));
+        assert_eq!(held.frames.len(), 4);
+        assert_eq!(held.bytes, still_bytes * 4);
+    }
+
+    #[test]
+    fn a_single_oversized_still_is_kept_alone_and_reported() {
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let small = PathBuf::from("memory://titles/small");
+        let large = PathBuf::from("memory://titles/large");
+        pool.hold_still(&small, Arc::new(Frame::black(64, 64)));
+        pool.hold_still(&large, Arc::new(Frame::black(4096, 1024)));
+
+        let memory = pool.cache_memory();
+        assert_eq!(memory.still_bytes, 4096 * 1024 * 4);
+        assert!(memory.still_bytes > memory.still_budget);
+        let held = pool.memory.lock().expect("still lock");
+        assert_eq!(held.frames.len(), 1);
+        assert!(!held.frames.contains_key(&small));
+        assert!(held.frames.contains_key(&large));
+    }
+
+    #[test]
+    fn replacing_a_held_still_updates_its_byte_accounting() {
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let path = PathBuf::from("memory://titles/replaced");
+        pool.hold_still(&path, Arc::new(Frame::black(1024, 512)));
+        assert_eq!(pool.cache_memory().still_bytes, 2 * 1024 * 512 * 4);
+
+        pool.hold_still(&path, Arc::new(Frame::black(256, 128)));
+        assert_eq!(pool.cache_memory().still_bytes, 256 * 128 * 4);
+        let held = pool.memory.lock().expect("still lock");
+        assert_eq!(held.frames.len(), 1);
+        assert_eq!(held.order.len(), 1);
+    }
+
+    #[test]
     fn an_oversized_frame_is_served_but_never_cached() {
         let mut cache = FrameCache::new(8);
         cache.insert(
