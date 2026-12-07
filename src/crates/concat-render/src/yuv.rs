@@ -251,11 +251,8 @@ impl Nv12Converter {
         }
     }
 
-    /// Records conversion of an already-resolved RGBA8 texture into an NV12
-    /// storage buffer. The caller may append the buffer copy to the same
-    /// command encoder as the compositor's resolve pass, avoiding an RGBA
-    /// CPU readback entirely.
-    /// The packed NV12 layout and storage-buffer size accepted by this device.
+    /// Returns the packed NV12 stride and storage-buffer size accepted by
+    /// this device for the requested dimensions.
     pub(crate) fn output_layout(
         &self,
         width: u32,
