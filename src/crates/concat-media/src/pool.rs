@@ -1273,8 +1273,9 @@ impl ReaderPool {
         Ok(opened)
     }
 
-    /// Drops every warm reader, cached frame and adopted proxy - for when
-    /// the media set changes wholesale, like closing a project.
+    /// Drops every warm reader, cached frame, held still and adopted proxy
+    /// or scrub mapping - for when the media set changes wholesale, like
+    /// closing a project.
     pub fn clear(&self) {
         if let Ok(mut readers) = self.readers.lock() {
             readers.warm.clear();
@@ -1289,6 +1290,11 @@ impl ReaderPool {
         if let Ok(mut cache) = self.treated.lock() {
             let budget = cache.budget;
             *cache = FrameCache::new(budget);
+        }
+        if let Ok(mut held) = self.memory.lock() {
+            let (stills, order) = &mut *held;
+            stills.clear();
+            order.clear();
         }
         if let Ok(mut proxies) = self.proxies.lock() {
             proxies.clear();
