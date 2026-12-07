@@ -2500,6 +2500,62 @@ fn a_background_is_wiped_with_its_picture() {
 /// Two submitted frames keep independent readback buffers and are collected
 /// in submission order, even while the second frame is already in flight.
 #[test]
+
+/// The compositor resolves its final RGBA8 texture to NV12 on the GPU,
+/// and the asynchronous readback ring preserves both layout and frame order.
+#[test]
+fn asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference() {
+    use concat_core::yuv::YuvRange;
+
+    let Some(mut gpu) = gpu() else { return };
+    let (width, height) = (64, 48);
+    let plans = [
+        plan(width, height, vec![layer(solid(width, height, [230, 20, 40, 255]))]),
+        plan(width, height, vec![layer(solid(width, height, [20, 220, 40, 255]))]),
+        plan(width, height, vec![layer(solid(width, height, [30, 40, 230, 255]))]),
+    ];
+
+    if !gpu.submit_nv12(&plans[0], YuvRange::Limited) {
+        assert!(
+            std::env::var_os("CONCAT_REQUIRE_NV12").is_none(),
+            "CONCAT_REQUIRE_NV12 is set but the compositor refused NV12"
+        );
+        return;
+    }
+    assert!(gpu.submit_nv12(&plans[1], YuvRange::Limited));
+    assert!(gpu.submit_nv12(&plans[2], YuvRange::Limited));
+    assert!(
+        !gpu.submit_nv12(&plans[0], YuvRange::Limited),
+        "the three-slot readback ring must apply backpressure"
+    );
+
+    for (index, plan) in plans.iter().enumerate() {
+        let Some(crate::Drawn::Nv12(actual)) = gpu.collect() else {
+            panic!("NV12 frame {index} should be collected in order");
+        };
+        let rgba = gpu.render(plan);
+        let expected = crate::yuv::reference(&rgba, YuvRange::Limited)
+            .expect("the RGBA reference converts");
+        assert_eq!((actual.width, actual.height), (width, height));
+        assert_eq!((actual.y_stride, actual.uv_stride), (expected.y_stride, expected.uv_stride));
+        let worst = actual
+            .data
+            .iter()
+            .zip(&expected.data)
+            .enumerate()
+            .map(|(at, (got, want))| (at, got.abs_diff(*want)))
+            .max_by_key(|(_, difference)| *difference)
+            .unwrap_or((0, 0));
+        assert!(
+            worst.1 <= 1,
+            "NV12 frame {index}, byte {} differs by {}",
+            worst.0,
+            worst.1
+        );
+    }
+    assert!(gpu.collect().is_none(), "all NV12 frames were collected");
+}
+
 fn asynchronous_readbacks_preserve_frame_order() {
     let Some(mut gpu) = gpu() else { return };
     // Odd dimensions exercise row padding as well as independent buffers.
