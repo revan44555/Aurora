@@ -1286,7 +1286,7 @@ impl EncoderWriter {
         };
 
         log::info!(
-            "export: encoding with {name} ({})",
+            "export: encoding with {name} ({}, NV12 input supported: {accepts_nv12})",
             if hardware { "hardware" } else { "software" }
         );
 
@@ -2406,7 +2406,7 @@ fn render_picture(
             let frame_elapsed = frame_started.elapsed();
             if frame_elapsed >= Duration::from_millis(100) && should_log_slow_export_frame() {
                 log::warn!(
-                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} iteration_elapsed_us={} prepare_decode_us={} gpu_pipeline_backpressure_us={} gpu_in_flight={} layer_count={} width={} height={} software_encoder={}",
+                    "DIAGNOSTIC event=export.frame_slow frame={} total_frames={} time_s={:.3} iteration_elapsed_us={} prepare_decode_us={} gpu_pipeline_backpressure_us={} gpu_in_flight={} layer_count={} width={} height={} software_encoder={} nv12_readback={}",
                     index,
                     total_frames,
                     time.as_f64(),
@@ -2417,7 +2417,8 @@ fn render_picture(
                     frame_plan.layers.len(),
                     request.width,
                     request.height,
-                    options.software_only
+                    options.software_only,
+                    use_nv12
                 );
             }
             if completed_count > 0
