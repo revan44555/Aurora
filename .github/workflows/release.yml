@@ -72,7 +72,7 @@ jobs:
           java-version: '21'
 
       # Cache Gradle distributions, dependency artifacts, transforms and build-cache entries.
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 (Node.js 24)
 
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev
