@@ -23,7 +23,7 @@ class MediaImportStorageTest {
             first.second.delete()
             second.second.delete()
         } finally {
-            project.deleteRecursively()
+            directory.deleteRecursively()
         }
     }
 
@@ -47,7 +47,7 @@ class MediaImportStorageTest {
             )
             assertEquals(
                 listOf("content://provider/clip-a", "content://provider/clip-a", "content://provider/clip-b"),
-                project.resolve(Media.IMPORTED).readLines(),
+                directory.resolve(Media.IMPORTED).readLines(),
             )
 
             Media.removeImportedUris(
@@ -78,11 +78,11 @@ class MediaImportStorageTest {
 
             assertEquals(
                 listOf("content://provider/recovered"),
-                directory.resolve(Media.IMPORTED).readLines(),
+                project.resolve(Media.IMPORTED).readLines(),
             )
             assertFalse("recovered marker should be removed after index repair", marker.exists())
         } finally {
-            directory.deleteRecursively()
+            project.deleteRecursively()
         }
     }
 
