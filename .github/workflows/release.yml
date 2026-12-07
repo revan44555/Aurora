@@ -95,6 +95,12 @@ jobs:
           key: release-android-${{ env.NDK_VERSION }}
           cache-on-failure: true
 
+      # Validate the shared NV12 plane-layout contract before compiling the
+      # Android media stack; malformed layouts must be rejected without panics.
+      - name: NV12 layout regression tests
+        working-directory: src
+        run: cargo test --locked -p concat-core --lib yuv::tests
+
       # Exercise the exact GPU readback ring and the explicit GLES recovery
       # constructor on hosted Mesa drivers before building the Android APK.
       - name: GPU readback and GLES regression tests
