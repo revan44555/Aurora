@@ -103,6 +103,13 @@ jobs:
         working-directory: src
         run: cargo test --locked -p concat-core --lib yuv::tests
 
+      # Compile the complete export test target before the longer GPU exercises.
+      # This catches stale test helpers/API signatures without spending runner
+      # time installing or exercising the software GPU stack first.
+      - name: Compile export regression suite
+        working-directory: src
+        run: cargo test --locked -p concat-export --lib --no-run
+
       # Exercise the exact GPU readback ring and the explicit GLES recovery
       # constructor on hosted Mesa drivers before building the Android APK.
       - name: GPU readback and GLES regression tests
