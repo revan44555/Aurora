@@ -49,6 +49,10 @@ jobs:
         working-directory: src
         run: cargo test --locked -p concat-core --lib
 
+      - name: Test Android-aware GPU memory policy
+        working-directory: src
+        run: cargo test --locked -p concat-render --lib memory_budget_tests
+
       - name: Record verification identity
         if: always()
         run: |
