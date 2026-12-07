@@ -34,8 +34,8 @@ impl Reader {
         pre: Option<&str>,
         range: Option<ColorRange>,
         deep: bool,
-        pub(super) rate: FrameRate,
-        pub(super) still: bool,
+        rate: FrameRate,
+        still: bool,
         index: i64,
     ) -> Result<Self> {
         // Unpaced, so every source frame comes out with its own timestamp
@@ -114,9 +114,9 @@ impl Reader {
 
 /// The media facts the pool needs per file, probed once.
 pub(super) struct MediaFacts {
-    rate: FrameRate,
+    pub(super) rate: FrameRate,
     /// A still image: one frame, served for every requested time.
-    still: bool,
+    pub(super) still: bool,
     /// Whole frames the container claims to hold, when it states a duration.
     /// Requests past this clamp to the last frame *before* any seek happens -
     /// a seek past the end produces zero frames, not an error and not a
