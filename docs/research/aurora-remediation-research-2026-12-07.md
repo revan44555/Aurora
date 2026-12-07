@@ -412,8 +412,9 @@ Build it behind a runtime capability gate and compare end-to-end export time, po
 - `Verify` run **47816269650** on `8f1c3c8355146bd514475a7beb908529321d9cbe`: completed successfully. The core regression test and Android-aware GPU memory-policy test both passed.
 - `Verify` run **47816558603** on `62f33c246306b6a189f673479fbaa2633a7295a2`: completed successfully with the same two test groups.
 - `Verify` run **47817157478** on `0c34fc1f5f3ec4b4ad85828ce8c518cbd423ca14`: completed successfully; both Rust core and GPU memory-policy test steps passed.
+- `Verify` run **47817416024** on `03b2a7d240e8dacbfb965bd948958037c65f055e`: completed successfully; both Rust core and GPU memory-policy test steps passed.
 - `Release` run **47815796305** on `1a80c908...`: failed before export tests completed because the Ubuntu host lacked the FFmpeg `libavutil` development package. This identified a CI environment defect, not a source regression.
-- The release workflow was amended to install FFmpeg development packages and to run `:app:testReleaseUnitTest` before packaging. The latest source SHA `03b2a7d2...` has Verify and Release runs queued behind an earlier Release run; the preceding Rust verification SHA `0c34fc1f...` is green, but Android unit-test and APK results are not yet available.
+- The release workflow was amended to install FFmpeg development packages and to run `:app:testReleaseUnitTest` before packaging. The latest source SHA `03b2a7d2...` has Verify and Release runs queued behind an earlier Release run; the latest Rust verification SHA `03b2a7d2...` is green, but Android unit-test and APK results are not yet available.
 - No physical Android Macrobenchmark run has been performed. No speedup, lower P95, or battery improvement is claimed.
 - No source-level R4 Surface/HDR path or R5 global live allocation coordinator is considered complete.
 
