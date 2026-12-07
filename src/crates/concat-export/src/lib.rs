@@ -5286,13 +5286,6 @@ mod tests {
         assert!(clips[1].transition_shapes.is_empty());
     }
 
-    /// The exported frame count is the timeline's own, not the f64 seconds'
-    /// rounded whole. A clip's start and its duration are each rounded to the
-    /// frame grid on the way into the timeline, and the sum rounded once
-    /// disagrees a frame either side: half a frame under half a frame lost the
-    /// last frame of the last clip - the engine drew to frame 301, the export
-    /// stopped at 300 - and a pair that rounds down at both ends gained a
-    /// black frame after everything ended.
     /// The dedicated worker accepts NV12 jobs as well as RGBA jobs and
     /// finishes the same container without changing frame order.
     #[test]
@@ -5308,7 +5301,7 @@ mod tests {
             preset: "ultrafast".to_owned(),
             ..EncodeOptions::default()
         };
-        let Ok(writer) = EncoderWriter::start(
+        let writer = match EncoderWriter::start(
             &path,
             64,
             48,
@@ -5316,8 +5309,12 @@ mod tests {
             &options,
             true,
             Signal::Sdr,
-        ) else {
-            return; // FFmpeg without a software H.264 encoder.
+        ) {
+            Ok(writer) => writer,
+            Err(error) if std::env::var_os("CONCAT_REQUIRE_NV12").is_some() => {
+                panic!("CI requires a software H.264 encoder for the NV12 worker test: {error}");
+            }
+            Err(_) => return, // FFmpeg without a software H.264 encoder.
         };
         assert!(writer.accepts_nv12(), "the software encoder takes planar 4:2:0");
         let mut rgba = Frame::black(64, 48);
@@ -5339,6 +5336,13 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// The exported frame count is the timeline's own, not the f64 seconds'
+    /// rounded whole. A clip's start and its duration are each rounded to the
+    /// frame grid on the way into the timeline, and the sum rounded once
+    /// disagrees a frame either side: half a frame under half a frame lost the
+    /// last frame of the last clip - the engine drew to frame 301, the export
+    /// stopped at 300 - and a pair that rounds down at both ends gained a
+    /// black frame after everything ended.
     #[test]
     fn the_exported_frame_count_is_the_timelines_own() {
         let half = vec![clip("video", 0, 3.5 / 30.0, 296.5 / 30.0, 0.0)];
