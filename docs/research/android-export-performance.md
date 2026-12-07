@@ -34,14 +34,14 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: 09e0eb01036fc6cb3114eb69f69ade97ef3737d9.
+Repository revision inspected: ae4cc905db34f39483852da7d7721024ddce99b4.
 
 ### Implementation status on main (2026-12-07)
 
 The encoder worker, bounded asynchronous GPU readback pipeline, and reusable encoder output AVFrame are now present on `main`. This is not yet a validated performance release:
 
 - `concat-export/src/lib.rs` opens and uses the FFmpeg encoder on a dedicated `aurora-export-encoder` thread.
-- `concat-media/src/encode.rs` now retains both the RGBA input frame and the encoder-format YUV output AVFrame for the encoder lifetime. Before reusing the output AVFrame it calls `av_frame_make_writable`, because libavcodec may still hold a reference to a submitted frame. This avoids unconditional pixel-buffer allocation per frame when the buffer is writable; when the encoder retains a reference FFmpeg may still allocate/copy to preserve correctness. Slow-frame diagnostics expose `output_frame_was_writable` and `make_writable_us`. The software-encoder regression test now checks the preallocated YUV frame format and dimensions and writes multiple frames. This is allocation reuse, not GPU YUV conversion, and no speedup has yet been measured.
+- `concat-media/src/encode.rs` now retains both the RGBA input frame and the encoder-format YUV output AVFrame for the encoder lifetime. Before reusing the output AVFrame it calls `av_frame_make_writable`, because libavcodec may still hold a reference to a submitted frame. This avoids unconditional pixel-buffer allocation per frame when the buffer is writable; when the encoder retains a reference FFmpeg may still allocate/copy to preserve correctness. Slow-frame diagnostics expose `output_frame_was_writable` and `make_writable_us`; sampled events are also emitted whenever the encoder retained the prior frame and the output buffer had to be detached, even if that operation took less than 50 ms. The software-encoder regression test now checks the preallocated YUV frame format and dimensions and writes multiple frames. This is allocation reuse, not GPU YUV conversion, and no speedup has yet been measured.
 - The encoder worker receives frames through a bounded synchronous channel with capacity 2. Slow-frame diagnostics distinguish `encoder_queue_wait_us` from cumulative `encoder_busy_us_total`; the latter is the worker's completed `write_frame` time observed at log time, not a per-frame duration.
 - `concat-render/src/compositor.rs` now exposes `submit` and ordered `collect` operations. The GPU implementation gives each submitted frame its own staging buffer and map callback, retaining the submission index, dimensions, padded row stride, SDR/HDR depth, signal and alpha policy until collection.
 - The GPU readback ring is capped at 3 slots. The export loop currently keeps at most 2 frames in flight, collects in submission order, and applies backpressure before submitting more work.
