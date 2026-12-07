@@ -1933,6 +1933,10 @@ impl FrameSink for Encoder {
                 source: std::io::Error::other("encoder was already finished"),
             });
         }
+        frame.validate_layout().map_err(|message| Error::Io {
+            path: self.path.clone(),
+            source: std::io::Error::other(message),
+        })?;
         if self.deep {
             return Err(Error::Io {
                 path: self.path.clone(),
