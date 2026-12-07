@@ -1940,7 +1940,7 @@ impl FrameSink for Encoder {
         }
         let writable_started = Instant::now();
         let converted_was_writable =
-            unsafe { ffmpeg::sys::av_frame_is_writable(self.converted.as_ptr()) > 0 };
+            unsafe { ffmpeg::sys::av_frame_is_writable(self.converted.as_mut_ptr()) > 0 };
         let writable = unsafe {
             ffmpeg::sys::av_frame_make_writable(self.converted.as_mut_ptr())
         };
