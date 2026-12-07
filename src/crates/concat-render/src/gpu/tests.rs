@@ -2177,6 +2177,16 @@ fn the_fisheye_fills_the_frame() {
     }
 }
 
+/// The GLES recovery constructor must never silently choose Vulkan or
+/// another backend. Availability is optional on hosted CI and other hosts;
+/// Android device tests exercise it where the phone exposes GLES.
+#[test]
+fn the_gl_recovery_constructor_only_opens_gl() {
+    if let Some(gpu) = WgpuCompositor::gl() {
+        assert_eq!(gpu.adapter_info().backend, wgpu::Backend::Gl);
+    }
+}
+
 /// The software-only constructor opens the software adapter and nothing
 /// else; a machine without one - a Mac - gets None rather than a GPU.
 #[test]
