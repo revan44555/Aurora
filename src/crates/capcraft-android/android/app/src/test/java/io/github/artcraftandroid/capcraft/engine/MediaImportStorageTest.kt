@@ -87,6 +87,36 @@ class MediaImportStorageTest {
     }
 
     @Test
+    fun zeroProgressProviderReadFallsBackToOneByteInsteadOfSpinning() {
+        val content = byteArrayOf(0, 1, 2)
+        var offset = 0
+        var firstBulkRead = true
+        val input = object : java.io.InputStream() {
+            override fun read(): Int =
+                if (offset >= content.size) -1 else content[offset++].toInt() and 0xff
+
+            override fun read(buffer: ByteArray, start: Int, length: Int): Int {
+                if (firstBulkRead) {
+                    firstBulkRead = false
+                    return 0
+                }
+                if (offset >= content.size) return -1
+                val count = minOf(length, content.size - offset)
+                content.copyInto(buffer, start, offset, offset + count)
+                offset += count
+                return count
+            }
+        }
+        val buffer = ByteArray(8)
+
+        assertEquals(1, Media.readProgress(input, buffer))
+        assertEquals(0, buffer[0].toInt() and 0xff)
+        assertEquals(2, Media.readProgress(input, buffer))
+        assertTrue(byteArrayOf(1, 2).contentEquals(buffer.copyOf(2)))
+        assertEquals(-1, Media.readProgress(input, buffer))
+    }
+
+    @Test
     fun boundedCaptionReadAcceptsTheExactLimit() {
         val content = ByteArray(1024) { (it % 251).toByte() }
         val actual = content.inputStream().use { Media.readBoundedBytes(it, content.size) }
