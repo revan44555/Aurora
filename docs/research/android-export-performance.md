@@ -34,7 +34,7 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: 04504def9f8084ae579556038a98ce11e7649997.
+Repository revision inspected: 9eb63cb203c892f35860b31325cae6b58172243e.
 
 ### Implementation status on main (2026-12-07)
 
@@ -48,6 +48,7 @@ The encoder worker and the first bounded asynchronous GPU readback pipeline are 
 - A GPU readback or submission failure marks the compositor unusable. The export replaces it and redraws queued plans in order. HDR readback remains RGBA16 and uses the same ordered path; it has not been converted to 8-bit YUV.
 - Cancellation abandons the compositor's pending readback buffers by dropping the compositor and tells the encoder worker to discard frames still queued. A frame already executing inside FFmpeg is allowed to finish before the worker joins.
 - The GPU's original synchronous `render_and_read()/read_back()` path remains for preview and synchronous composition. GPU-side NV12/I420 conversion and Android MediaCodec Surface input are not implemented.
+- Asynchronous readback diagnostics now separate `wait_us` (GPU submission wait), `copy_us` (mapped-buffer to owned RGBA frame copy), and `submit_to_collect_us` (end-to-end latency). Each slow record also includes queue depth, raw frame bytes, and padded staging bytes. These are event samples, not percentile aggregates.
 
 A GPU test now covers three simultaneous submissions, row padding on odd output dimensions, ordered collection, and backpressure on a fourth submission. The test has been added but has not yet completed in CI. Recent Release workflow attempts were cancelled before the Rust build step; there is no successful build result for this revision yet. No physical-device benchmark has been run, so no speedup is claimed.
 
@@ -59,7 +60,7 @@ A GPU test now covers three simultaneous submissions, row padding on odd output 
 1. Add an owned pending-readback abstraction to the compositor API. It must carry the staging buffer, map completion receiver, output dimensions, padded row stride, SDR/HDR format, alpha policy, and frame index/PTS.
 2. Change the export loop to allow at most 3 pending readbacks. Submit the next GPU frame while earlier frames map/copy/encode. Drain strictly in frame-index order.
 3. Use PollType::Poll while there is useful CPU work; wait only when the oldest queued frame must be delivered and has not completed. Never spin: use a bounded wait/backoff.
-4. Separate map completion, GPU wait, mapped-byte copy, RGBA-to-YUV conversion, encoder send/drain, and queue wait in diagnostics.
+4. Separate map completion, GPU wait, mapped-byte copy, RGBA-to-YUV conversion, encoder send/drain, and queue wait in diagnostics. The current slow-event log separates GPU wait, mapped copy, and submit-to-collect latency; map-callback readiness and encoder conversion percentiles remain to be added.
 5. Bound memory. A 1080x1440 RGBA8 frame is 6,220,800 bytes (~5.93 MiB); three slots are ~17.8 MiB before HDR buffers and intermediate textures. Derive slot count/budget from resolution and memory class, and apply backpressure.
 6. Preserve fallback behavior. Do not silently drop frames, reorder timestamps, or return partially mapped memory. Cancellation must drain/unmap or safely abandon all in-flight slots.
 7. Keep transition/treatment paths correct. Packaged transitions may render two stages and combine them; the asynchronous abstraction must cover this or explicitly use a synchronous fallback for those frames.
