@@ -172,9 +172,12 @@ impl Nv12Converter {
         {
             return None;
         }
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let converter = Self::on(device.clone(), queue);
-        if let Some(error) = pollster::block_on(validation.pop()) {
+        let invalid = pollster::block_on(validation.pop());
+        let exhausted = pollster::block_on(memory.pop());
+        if let Some(error) = invalid.or(exhausted) {
             log::warn!("NV12 compute pipeline is unavailable on this adapter: {error}");
             return None;
         }
