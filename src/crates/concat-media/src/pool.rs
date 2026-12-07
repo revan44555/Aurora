@@ -508,8 +508,8 @@ pub struct ReaderPool {
     /// Stills that exist nowhere but here: a title painted while its words
     /// are being pulled about, handed in as pixels under a name no file
     /// has, and served from these at whatever size and through whatever
-    /// chain a plan asks - see [`ReaderPool::hold_still`]. The newest
-    /// [`STILLS_HELD`] stay.
+    /// chain a plan asks - see [`ReaderPool::hold_still`]. Retention is
+    /// bounded by count and pixel-buffer bytes.
     memory: Mutex<HeldStills>,
     /// The stand-in for each file that has one; see
     /// [`ReaderPool::adopt_proxy`].
@@ -729,7 +729,10 @@ impl ReaderPool {
         }
     }
 
-    /// Current occupancy and byte limits for both decoded-frame caches.
+    /// Approximate pixel-buffer occupancy and byte limits for the frame caches
+    /// and retained stills. Shared `Arc<Frame>` allocations can be counted in
+    /// more than one cache category; caller-held frames, decoder/native
+    /// allocations and GPU resources are not included.
     pub fn cache_memory(&self) -> CacheMemory {
         let (source_bytes, source_budget) = self
             .sources
