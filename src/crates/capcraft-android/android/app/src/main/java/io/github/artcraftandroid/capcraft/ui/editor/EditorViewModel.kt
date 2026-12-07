@@ -488,7 +488,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     Media.importUris(getApplication(), path, uris)
                 }
                 withContext(Threads.commands) {
-                    val ids = files.map { file -> s.import(file.absolutePath).id }
+                    val ids = files.map { file -> registerImportedMedia(file) { s.import(file.absolutePath) }.id }
                     val at = if (atEnd) (timeline?.durationUs ?: 0L) else playhead
                     s.addToMain(ids, at)
                 }
