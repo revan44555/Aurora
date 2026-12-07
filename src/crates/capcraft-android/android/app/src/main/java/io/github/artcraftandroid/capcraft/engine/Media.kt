@@ -155,7 +155,7 @@ object Media {
                     coroutineContext.ensureActive()
                     setPhase("copy_read")
                     val readStarted = SystemClock.elapsedRealtimeNanos()
-                    val count = source.read(buffer)
+                    val count = readProgress(source, buffer)
                     lastActivityNanos.set(SystemClock.elapsedRealtimeNanos())
                     val readElapsed = SystemClock.elapsedRealtimeNanos() - readStarted
                     readNanos += readElapsed
@@ -163,7 +163,6 @@ object Media {
                     readCalls++
                     coroutineContext.ensureActive()
                     if (count < 0) break
-                    if (count == 0) continue
                     setPhase("copy_write")
                     val writeStarted = SystemClock.elapsedRealtimeNanos()
                     stagingOutput.write(buffer, 0, count)
@@ -314,6 +313,17 @@ object Media {
                 throw error
             }
         }
+    }
+
+    /** Avoid a busy loop if a provider violates the usual non-empty read progress contract. */
+    internal fun readProgress(input: InputStream, buffer: ByteArray): Int {
+        require(buffer.isNotEmpty()) { "Read buffer must not be empty." }
+        val count = input.read(buffer)
+        if (count != 0) return count
+        val single = input.read()
+        if (single < 0) return -1
+        buffer[0] = single.toByte()
+        return 1
     }
 
     /** Reads at most [maxBytes] plus one detection byte, rejecting oversized provider streams before allocation. */
