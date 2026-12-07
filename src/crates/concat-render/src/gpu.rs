@@ -924,6 +924,8 @@ pub struct WgpuCompositor {
     nv12_attempted: bool,
     nv12_disabled: bool,
     nv12_disabled_size: Option<(u32, u32)>,
+    /// Last structured fallback already reported, to keep per-frame fallback logs bounded.
+    nv12_fallback_logged: Option<(u32, u32, &'static str)>,
     /// Storage buffers returned after their NV12 readback has completed.
     spare_nv12_outputs: Vec<wgpu::Buffer>,
     presentable: Option<Presentable>,
@@ -1599,6 +1601,7 @@ impl WgpuCompositor {
             nv12_attempted: false,
             nv12_disabled: false,
             nv12_disabled_size: None,
+            nv12_fallback_logged: None,
             spare_nv12_outputs: Vec::new(),
             presentable: None,
             stages: None,
@@ -4122,16 +4125,28 @@ impl Compositor for WgpuCompositor {
 }
 
 impl WgpuCompositor {
+    fn note_nv12_fallback(&mut self, reason: &'static str, width: u32, height: u32) {
+        let key = (width, height, reason);
+        if self.nv12_fallback_logged != Some(key) {
+            log::info!(
+                "DIAGNOSTIC event=nv12.fallback reason={reason} width={width} height={height}"
+            );
+            self.nv12_fallback_logged = Some(key);
+        }
+    }
+
     /// Submits an RGBA or NV12 readback without waiting for completion.
     /// NV12 conversion is recorded after resolve, against the same GPU
     /// texture and command encoder, before any bytes reach CPU memory.
     fn submit_output(&mut self, plan: &FramePlan, nv12: Option<YuvRange>) -> bool {
-        if self.dead
-            || self.in_flight.len() >= READBACKS
-            || nv12.is_some()
-                && (self.nv12_disabled
-                    || self.nv12_disabled_size == Some((plan.width, plan.height)))
+        if self.dead || self.in_flight.len() >= READBACKS {
+            return false;
+        }
+        if nv12.is_some()
+            && (self.nv12_disabled
+                || self.nv12_disabled_size == Some((plan.width, plan.height)))
         {
+            self.note_nv12_fallback("disabled_for_adapter_or_resolution", plan.width, plan.height);
             return false;
         }
         let nv12_layout = if nv12.is_some() {
@@ -4140,13 +4155,19 @@ impl WgpuCompositor {
                 || plan.width % 2 != 0
                 || plan.height % 2 != 0
             {
+                self.note_nv12_fallback("odd_or_zero_dimensions", plan.width, plan.height);
                 return false;
             }
             // Prepare's first operation assigns this field. Set it here as
             // well so unsupported HDR/alpha paths can fall back before the
             // expensive layer/effect preparation is performed.
             self.output = plan.output;
-            if self.delivering_hdr() || plan.see_through() {
+            if self.delivering_hdr() {
+                self.note_nv12_fallback("hdr_requires_rgba_fallback", plan.width, plan.height);
+                return false;
+            }
+            if plan.see_through() {
+                self.note_nv12_fallback("alpha_requires_rgba_fallback", plan.width, plan.height);
                 return false;
             }
             if !self.nv12_attempted {
@@ -4156,6 +4177,7 @@ impl WgpuCompositor {
             }
             let Some(converter) = self.nv12_converter.as_ref() else {
                 self.nv12_disabled = true;
+                self.note_nv12_fallback("compute_adapter_unavailable", plan.width, plan.height);
                 return false;
             };
             match converter.output_layout(plan.width, plan.height) {
@@ -4163,6 +4185,7 @@ impl WgpuCompositor {
                 Err(error) => {
                     log::warn!("GPU NV12 output is unsupported at this size: {error}");
                     self.nv12_disabled_size = Some((plan.width, plan.height));
+                    self.note_nv12_fallback("device_limits", plan.width, plan.height);
                     return false;
                 }
             }
@@ -4216,6 +4239,7 @@ impl WgpuCompositor {
             ) {
                 log::warn!("GPU NV12 conversion unavailable; using RGBA readback: {error}");
                 self.nv12_disabled_size = Some((plan.width, plan.height));
+                self.note_nv12_fallback("conversion_error", plan.width, plan.height);
                 if self.spare_nv12_outputs.len() < READBACKS {
                     self.spare_nv12_outputs.push(output);
                 }
