@@ -13,16 +13,10 @@
 name: Release
 
 on:
+  # APK packaging is a release operation, not a per-commit CI check.
+  # Normal pushes and pull requests are covered by the Verify workflow.
   push:
-    branches: [main]
     tags: ['v*']
-    paths:
-      - 'src/**'
-      - '.github/workflows/release.yml'
-  pull_request:
-    paths:
-      - 'src/**'
-      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
