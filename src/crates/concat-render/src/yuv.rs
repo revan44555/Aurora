@@ -304,9 +304,9 @@ impl Nv12Converter {
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<(usize, u64), String> {
         let (stride, out_bytes) = self.output_layout(width, height)?;
-        if output.size() < out_bytes {
+        if output.size() != out_bytes {
             return Err(format!(
-                "NV12 output buffer is too small: {} bytes for {out_bytes}",
+                "NV12 output buffer has the wrong size: {} bytes, expected {out_bytes}",
                 output.size()
             ));
         }
