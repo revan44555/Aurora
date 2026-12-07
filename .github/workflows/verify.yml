@@ -5,11 +5,11 @@ on:
     branches: [main]
     paths:
       - 'src/**'
-      - '.github/workflows/verify.yml'
+      - '.github/workflows/**'
   pull_request:
     paths:
       - 'src/**'
-      - '.github/workflows/verify.yml'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
