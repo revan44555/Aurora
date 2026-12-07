@@ -3853,11 +3853,15 @@ impl Compositor for WgpuCompositor {
                 depth_or_array_layers: 1,
             },
         );
+        // Submit every GPU use of the staging buffer before requesting its
+        // CPU read mapping. A pending map makes the buffer unavailable to
+        // Queue::submit; starting map_async first triggers validation on
+        // devices such as Adreno/Vulkan ("buffer ... is still mapped").
+        let submission = self.queue.submit([encoder.finish()]);
         let (mapped_tx, mapped) = std::sync::mpsc::channel();
         staging.slice(..).map_async(wgpu::MapMode::Read, move |result| {
             let _ = mapped_tx.send((Instant::now(), result));
         });
-        let submission = self.queue.submit([encoder.finish()]);
 
         let refused = pollster::block_on(validation.pop());
         let exhausted = pollster::block_on(memory.pop());
