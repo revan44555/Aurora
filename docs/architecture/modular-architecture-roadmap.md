@@ -1,6 +1,6 @@
 # Aurora modular architecture roadmap
 
-**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress. A targeted export-engine CI workflow is being added so export refactors are tested without making the fast Verify job slower. Its runner is aligned with Release on Ubuntu 26.04 because Ubuntu 24.04 only provides FFmpeg 6.1, below the engine's FFmpeg 7 API requirement.
+**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress. The targeted Export Engine workflow is now present on `main`, uses Ubuntu 26.04 for the FFmpeg 7 API requirement, and watches `concat-vision` as well as the export engine's other native dependencies. Its first post-fix execution is still awaiting a GitHub Actions run.
 **Baseline:** `5146d53ef36395d7cef086a661653d016e130647` on `main`.
 **Constraint:** preserve document compatibility, public crate APIs, playback/render/export behavior, and current performance characteristics unless a separately measured change is justified.
 
@@ -69,8 +69,8 @@
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
 - [ ] Refactor decode/encode/export orchestration behind stable APIs.
-- [ ] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports (fast Verify passed; targeted export tests pending).
-- [ ] Add targeted `Verify Export Engine` CI for `concat-export` and its native/GPU dependencies.
+- [x] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports (fast Verify passed; targeted export tests pending).
+- [x] Add targeted `Verify Export Engine` CI for `concat-export` and its native/GPU dependencies, including `concat-vision` path filters (workflow is active; successful post-fix run pending).
 - [x] Isolate the shared WGSL source library in `shader/source.rs` while retaining the shader host contract and public API.
 - [x] Isolate text shape types and shape-canvas rendering in `concat-text/src/shapes.rs` without changing the public crate API.
 - [ ] Refactor render/effects/text modules with golden and contract tests.
