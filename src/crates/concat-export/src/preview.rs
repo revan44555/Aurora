@@ -5,6 +5,7 @@
 
 use super::*;
 
+/// One paused-monitor frame: the same clip list the exporter takes, one
 /// timestamp, a preview resolution.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

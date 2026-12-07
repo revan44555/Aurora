@@ -2901,7 +2901,6 @@ fn combine_transition(
     }
 }
 
-/// One paused-monitor frame: the same clip list the exporter takes, one
 mod preview;
 pub use preview::*;
 

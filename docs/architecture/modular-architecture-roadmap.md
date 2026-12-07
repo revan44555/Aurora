@@ -69,7 +69,7 @@
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
 - [ ] Refactor decode/encode/export orchestration behind stable APIs.
-- [x] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports.
+- [ ] Extract monitor preview request, plan, source and prefetch APIs into `concat-export/src/preview.rs`, preserving crate-root exports (awaiting CI validation).
 - [x] Isolate the shared WGSL source library in `shader/source.rs` while retaining the shader host contract and public API.
 - [x] Isolate text shape types and shape-canvas rendering in `concat-text/src/shapes.rs` without changing the public crate API.
 - [ ] Refactor render/effects/text modules with golden and contract tests.
