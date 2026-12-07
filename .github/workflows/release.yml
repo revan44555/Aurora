@@ -225,7 +225,7 @@ jobs:
           done
           eval "$(scripts/mobile-env.sh aarch64-linux-android)"
           cd crates/capcraft-android/android
-          ./gradlew :macrobenchmark:compileReleaseKotlin assembleRelease "-Pcapcraft.abis=arm64-v8a" "-Pcapcraft.version=$VERSION" --no-daemon
+          ./gradlew :app:testReleaseUnitTest :macrobenchmark:compileReleaseKotlin assembleRelease "-Pcapcraft.abis=arm64-v8a" "-Pcapcraft.version=$VERSION" --no-daemon
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/aurora-$VERSION.apk"
 
