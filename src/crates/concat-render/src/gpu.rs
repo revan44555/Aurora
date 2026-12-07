@@ -4094,37 +4094,47 @@ impl WgpuCompositor {
         if self.dead || self.in_flight.len() >= READBACKS || self.nv12_disabled && nv12.is_some() {
             return false;
         }
-        if nv12.is_some()
-            && (plan.width == 0
+        let nv12_layout = if nv12.is_some() {
+            if plan.width == 0
                 || plan.height == 0
                 || plan.width % 2 != 0
-                || plan.height % 2 != 0)
-        {
-            return false;
-        }
+                || plan.height % 2 != 0
+            {
+                return false;
+            }
+            // Prepare's first operation assigns this field. Set it here as
+            // well so unsupported HDR/alpha paths can fall back before the
+            // expensive layer/effect preparation is performed.
+            self.output = plan.output;
+            if self.delivering_hdr() || plan.see_through() {
+                return false;
+            }
+            if !self.nv12_attempted {
+                self.nv12_converter =
+                    Nv12Converter::try_on(self.device.clone(), self.queue.clone());
+                self.nv12_attempted = true;
+            }
+            let Some(converter) = self.nv12_converter.as_ref() else {
+                self.nv12_disabled = true;
+                return false;
+            };
+            match converter.output_layout(plan.width, plan.height) {
+                Ok(layout) => Some(layout),
+                Err(error) => {
+                    log::warn!("GPU NV12 output is unsupported at this size: {error}");
+                    self.nv12_disabled = true;
+                    return false;
+                }
+            }
+        } else {
+            None
+        };
 
         let uncaught = self.uncaught.load(std::sync::atomic::Ordering::Relaxed);
         let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let (draws, vertices) = self.prepare(plan);
         self.write_vertices(&vertices);
-
-        if nv12.is_some() && (self.delivering_hdr() || self.see_through) {
-            let _ = pollster::block_on(validation.pop());
-            let _ = pollster::block_on(memory.pop());
-            return false;
-        }
-        if nv12.is_some() && !self.nv12_attempted {
-            self.nv12_converter =
-                Nv12Converter::try_on(self.device.clone(), self.queue.clone());
-            self.nv12_attempted = true;
-        }
-        if nv12.is_some() && self.nv12_converter.is_none() {
-            self.nv12_disabled = true;
-            let _ = pollster::block_on(validation.pop());
-            let _ = pollster::block_on(memory.pop());
-            return false;
-        }
 
         self.target(plan.width, plan.height);
         let (texture, rgba_padded_row) = {
@@ -4142,16 +4152,7 @@ impl WgpuCompositor {
                 .nv12_converter
                 .as_ref()
                 .expect("the NV12 converter was initialized");
-            let (stride, bytes) = match converter.output_layout(plan.width, plan.height) {
-                Ok(layout) => layout,
-                Err(error) => {
-                    log::warn!("GPU NV12 conversion unavailable; using RGBA readback: {error}");
-                    self.nv12_disabled = true;
-                    let _ = pollster::block_on(validation.pop());
-                    let _ = pollster::block_on(memory.pop());
-                    return false;
-                }
-            };
+            let (stride, bytes) = nv12_layout.expect("NV12 output layout was preflighted");
             let output = match self
                 .spare_nv12_outputs
                 .iter()
