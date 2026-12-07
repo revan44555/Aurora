@@ -390,7 +390,13 @@ object Media {
                 if (finalFile.exists() && projectPath != null) {
                     val sourceUri = runCatching { marker.readText(Charsets.UTF_8) }.getOrNull()
                     if (!sourceUri.isNullOrBlank() && !imported(projectPath).contains(sourceUri)) {
-                        val repaired = runCatching { appendImportedUris(projectPath, listOf(sourceUri)) }
+                        val repaired = runCatching {
+                            synchronized(indexLock) {
+                                if (!imported(projectPath).contains(sourceUri)) {
+                                    appendImportedUris(projectPath, listOf(sourceUri))
+                                }
+                            }
+                        }
                         if (repaired.isFailure) {
                             diagnosticEvent(
                                 "media_import.recovery_index_failed",
