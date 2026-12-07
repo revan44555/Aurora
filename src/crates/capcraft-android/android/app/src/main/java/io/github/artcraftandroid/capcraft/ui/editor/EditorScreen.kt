@@ -277,10 +277,12 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val cap = min(1f, 1080f / min(shownW, shownH).coerceAtLeast(1f))
         val baseFrameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val baseFrameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
+        // Keep the last measured playback scale across pause/resume. The
+        // paused preview still renders at full resolution, but restarting
+        // playback should not repeat the same expensive full-resolution
+        // warm-up on a device already known to miss its frame deadline.
+        // A project revision change resets the scale through remember().
         var playbackScale by remember(t.revision) { mutableStateOf(1f) }
-        LaunchedEffect(vm.playing) {
-            if (!vm.playing) playbackScale = 1f
-        }
         val effectiveScale = if (vm.playing) playbackScale else 1f
         val frameW = ((baseFrameW * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
