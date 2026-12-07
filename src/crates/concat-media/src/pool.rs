@@ -571,9 +571,10 @@ const STILLS_HELD: usize = 24;
 
 fn still_frame_budget(cache_bytes: usize) -> usize {
     // Retained stills share the frame-cache budget rather than adding a fixed
-    // minimum on small devices. The combined managed budget is at most 9/8
+    // minimum on small devices. The configured combined budget is at most 9/8
     // of the frame-cache budget; desktop-sized pools retain the 128 MiB cap.
-    cache_bytes.div_ceil(8).clamp(1, 128 * 1024 * 1024)
+    // A single still larger than this budget remains the documented exception.
+    (cache_bytes / 8).min(128 * 1024 * 1024)
 }
 
 fn app_memory_class_limit() -> Option<u64> {

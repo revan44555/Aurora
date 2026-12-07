@@ -393,7 +393,7 @@
 
     /// A low Android memory class must not be raised to the desktop's 32 MiB floor.
     #[test]
-    fn low_android_memory_class_is_not_overridden_by_desktop_minimums() {
+    fn low_android_still_budget_is_not_overridden_by_desktop_minimums() {
         const MB: u64 = 1024 * 1024;
         let frame = ReaderPool::frame_budget_for(None, Some(16 * MB));
         assert!(frame < 32 * MB as usize);

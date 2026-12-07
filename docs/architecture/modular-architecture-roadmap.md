@@ -67,7 +67,7 @@
 - [ ] Refactor media cache/reader ownership and add memory-pressure tests/telemetry.
   - [x] Make `ReaderPool::clear()` release held in-memory still frames; add a `Weak<Frame>` regression test.
   - [x] Bound held-still pixel buffers by a dedicated byte budget as well as the 24-entry cap; expose still and combined managed-byte counters and test byte eviction, replacement accounting, and the single-oversized-frame exception.
-  - [x] Remove the low-memory Android cache floor and size frame/still retention as one combined allowance (frame cache receives 8/9; retained stills receive 1/9).
+  - [x] Remove the low-memory Android cache floor and size normal frame/still retention as one combined allowance (frame cache receives 8/9; retained stills receive 1/9; the documented single-oversized-still exception remains).
   - [ ] Feed `ActivityManager.getMemoryClass()` into the Rust host before scheduler creation; the Android application/Kotlin source and call site are not present in this repository snapshot.
   - [ ] Apply `onTrimMemory()` pressure levels to reduce future cache budgets as well as clear current retained frames.
   - [ ] Verify the revised budget policy with Rust CI and low-memory Android device tests.
