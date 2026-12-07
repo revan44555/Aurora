@@ -76,6 +76,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -316,6 +317,19 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
     }
 }
 
+/** Keeps diagnostic samples bounded while retaining enough observations for useful tail percentiles. */
+private fun addTimingSample(samples: MutableList<Long>, nanos: Long) {
+    if (samples.size >= 512) samples.removeAt(0)
+    samples.add(nanos.coerceAtLeast(0L))
+}
+
+private fun percentileMs(samples: List<Long>, percentile: Double): Double {
+    if (samples.isEmpty()) return 0.0
+    val sorted = samples.sorted()
+    val index = (ceil(percentile * sorted.size).toInt() - 1).coerceIn(0, sorted.lastIndex)
+    return sorted[index] / 1_000_000.0
+}
+
 /** How long the playhead rests after a scrub before the monitor shows the exact frame, milliseconds. */
 private const val SCRUB_REST_MS = 150L
 
@@ -327,6 +341,9 @@ private class ScrubMeter {
     private var bitmapBusy = 0L
     private var first = 0L
     private var last = 0L
+    private val frameSamples = ArrayList<Long>(128)
+    private val engineSamples = ArrayList<Long>(128)
+    private val bitmapSamples = ArrayList<Long>(128)
 
     fun add(started: Long, engineNanos: Long, bitmapNanos: Long) {
         val now = System.nanoTime()
@@ -335,6 +352,9 @@ private class ScrubMeter {
         busy += now - started
         engineBusy += engineNanos
         bitmapBusy += bitmapNanos
+        addTimingSample(frameSamples, now - started)
+        addTimingSample(engineSamples, engineNanos)
+        addTimingSample(bitmapSamples, bitmapNanos)
         last = now
     }
 
@@ -351,6 +371,11 @@ private class ScrubMeter {
                 java.util.Locale.US, fps, averageMs, averageEngineMs, averageBitmapMs,
             ),
         )
+        diagnosticEvent(
+            "preview.scrub_percentiles",
+            "frame_p50_ms=${percentileMs(frameSamples, 0.50)} frame_p95_ms=${percentileMs(frameSamples, 0.95)} " +
+                "engine_p95_ms=${percentileMs(engineSamples, 0.95)} bitmap_copy_p95_ms=${percentileMs(bitmapSamples, 0.95)}",
+        )
         android.util.Log.d(
             "CapCraft",
             "scrub %d frames, %.1f fps, %.1f ms/frame (engine %.1f ms, bitmap %.1f ms) at %dx%d".format(
@@ -361,6 +386,9 @@ private class ScrubMeter {
         busy = 0L
         engineBusy = 0L
         bitmapBusy = 0L
+        frameSamples.clear()
+        engineSamples.clear()
+        bitmapSamples.clear()
     }
 }
 
@@ -414,6 +442,11 @@ private fun rememberFrames(
             var lastPresentedAt = 0L
             var lastFrameClockAt = 0L
             var frameClockOverBudget = 0L
+            val engineSamples = ArrayList<Long>(128)
+            val bitmapSamples = ArrayList<Long>(128)
+            val renderSamples = ArrayList<Long>(128)
+            val displayIntervalSamples = ArrayList<Long>(128)
+            val frameClockSamples = ArrayList<Long>(128)
             var firstFrameLatencyMs = -1.0
             val frameBudgetNanos = (den.toDouble() * 1_000_000_000.0 / num.toDouble()).toLong().coerceAtLeast(1L)
             val playbackStartedAt = System.nanoTime()
@@ -437,6 +470,9 @@ private fun rememberFrames(
                 val b = rendered.third.first
                 val bitmapElapsed = rendered.third.second
                 renderedFrames++
+                addTimingSample(engineSamples, engineElapsed)
+                addTimingSample(bitmapSamples, rendered.third.second)
+                addTimingSample(renderSamples, engineElapsed + rendered.third.second)
                 engineRequestNanos += engineElapsed
                 maxEngineRequestNanos = maxOf(maxEngineRequestNanos, engineElapsed)
                 val failure = result.exceptionOrNull()
@@ -473,8 +509,10 @@ private fun rememberFrames(
                     // display frame the playhead reaches it; one the engine was too slow for is skipped, not caught up
                     // on, so the picture keeps time with the sound
                     val frameClockAt = androidx.compose.runtime.withFrameNanos { it }
-                    if (lastFrameClockAt != 0L && frameClockAt - lastFrameClockAt > frameBudgetNanos) {
-                        frameClockOverBudget++
+                    if (lastFrameClockAt != 0L) {
+                        val frameClockDelta = frameClockAt - lastFrameClockAt
+                        addTimingSample(frameClockSamples, frameClockDelta)
+                        if (frameClockDelta > frameBudgetNanos) frameClockOverBudget++
                     }
                     lastFrameClockAt = frameClockAt
                     val frame = frameAt(vm.playhead)
@@ -490,7 +528,11 @@ private fun rememberFrames(
                     }
                     image = b.asImageBitmap()
                     val now = System.nanoTime()
-                    if (lastPresentedAt != 0L && now - lastPresentedAt > frameBudgetNanos) displayOverBudget++
+                    if (lastPresentedAt != 0L) {
+                        val displayDelta = now - lastPresentedAt
+                        addTimingSample(displayIntervalSamples, displayDelta)
+                        if (displayDelta > frameBudgetNanos) displayOverBudget++
+                    }
                     lastPresentedAt = now
                     if (firstFrameLatencyMs < 0.0) firstFrameLatencyMs = (now - playbackStartedAt) / 1e6
                     shown = frame
@@ -528,6 +570,13 @@ private fun rememberFrames(
                                 frameBudgetNanos / 1e6,
                             ),
                         )
+                        diagnosticEvent(
+                            "preview.playback_percentiles",
+                            "engine_p50_ms=${percentileMs(engineSamples, 0.50)} engine_p95_ms=${percentileMs(engineSamples, 0.95)} " +
+                                "engine_p99_ms=${percentileMs(engineSamples, 0.99)} bitmap_copy_p50_ms=${percentileMs(bitmapSamples, 0.50)} " +
+                                "bitmap_copy_p95_ms=${percentileMs(bitmapSamples, 0.95)} render_total_p95_ms=${percentileMs(renderSamples, 0.95)} " +
+                                "display_interval_p95_ms=${percentileMs(displayIntervalSamples, 0.95)} frame_clock_interval_p95_ms=${percentileMs(frameClockSamples, 0.95)}",
+                        )
                         android.util.Log.d(
                             "CapCraft",
                             "preview %.1f fps at %dx%d, skipped=%d engine=%.1f ms bitmap=%.1f ms scale=%.2f".format(
@@ -563,6 +612,11 @@ private fun rememberFrames(
                         renderOverBudget = 0L
                         displayOverBudget = 0L
                         frameClockOverBudget = 0L
+                        engineSamples.clear()
+                        bitmapSamples.clear()
+                        renderSamples.clear()
+                        displayIntervalSamples.clear()
+                        frameClockSamples.clear()
                         preparedFrameHits = 0L
                         onDemandFrames = 0L
                         since = now
