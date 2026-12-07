@@ -491,3 +491,25 @@ Source snapshot reviewed before this report update: `fdf8cd5c456a221be2cf24b84d1
 - No physical Android provider cancellation matrix, process-death fault injection, Surface/AHardwareBuffer preview, global live memory coordinator, full export fallback matrix, or editor/export Macrobenchmark has been executed.
 - Do not mark the affected R1–R9 items complete until the exact current SHA has green CI and the relevant Android device/benchmark evidence exists.
 
+## Follow-up source and workflow correction — 2026-12-08 (continued)
+
+### Additional import regression
+
+- `7ffb9e6da9068c691977630051810dc5ae2de2e0` — media copy now uses a bounded-progress read helper. If a non-empty provider read returns zero, it falls back to a single-byte read rather than spinning in a CPU loop.
+- `203c8fa132d0a08d4fe584e9a3dca2944f290bd2` — added `zeroProgressProviderReadFallsBackToOneByteInsteadOfSpinning`, covering the zero-progress case, a valid zero-valued byte, normal subsequent reads and EOF.
+
+### Additional CI defect found from a real job log
+
+The `Verify` workflow's `Record verification identity` step wrapped shell variables and command substitutions in unescaped Markdown backticks. Bash treated those backticks as command substitution, attempted to execute the commit SHA, runner names, and result string as commands, and produced errors such as `command not found`. The step misleadingly still returned success because the final `echo` succeeded. The actual run log exposed this.
+
+- `523c9dd51124f42e97ffc990c4115e790b6dfe4d` — replaced the broken `echo` lines with one `printf` call; values are now interpolated as data and no Markdown backticks are sent to the shell.
+
+### CI evidence update
+
+- Verify run **47910271660** on `143bedb...` completed successfully. The dependency-free core tests, Android-aware GPU memory-policy tests and project model/edit tests all passed; the project suite reported **191 passed, 0 failed**.
+- That run's identity-summary step revealed the quoting defect above; the workflow fix is in `523c9dd...`, and its own Verify run **47910806001** was queued at this snapshot.
+- Verify run **47910688969** and Export run **47910688933** for `203c8fa...` were pending at this snapshot; these are the runs relevant to the zero-progress helper and its test.
+- Export run **47910000864** on `82030004...` was still in the host dependency installation step; the export Rust tests had not yet run.
+- The two older runs **47899995477** and **47900580567** still had no job objects. They remain unresolved stale queue entries, not test failures.
+- Android JVM tests for the latest Kotlin changes and all physical-device validation remain unconfirmed. No release APK success is claimed.
+
