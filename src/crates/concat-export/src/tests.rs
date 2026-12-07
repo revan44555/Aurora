@@ -1296,7 +1296,7 @@
         assert!(options.software_only);
         let error = retry(&stall(true), &mut options, 30, 480)
             .expect_err("never a third pass, whatever the encoder says");
-        assert!(error.contains("failed too"), "{error}");
+        assert!(error.contains("software encoder failed"), "{error}");
 
         // A stall on the CPU first, or a failure that is not a stall, is
         // said as it always was.
