@@ -1896,13 +1896,23 @@ fn recovered(losses: u32, hdr: bool) -> Result<WgpuCompositor, String> {
             concat_render::gpu::DEVICE_WAIT.as_secs()
         ));
     }
-    let fresh = if losses == 1 {
-        WgpuCompositor::new()
+    let (fresh, recovery_path) = if losses == 1 {
+        (WgpuCompositor::new(), "fresh default adapter")
+    } else if cfg!(target_os = "android") {
+        // Android devices generally do not expose a software WGPU adapter.
+        // After a second Vulkan loss, try the same hardware through GLES
+        // before giving up; do not retry Vulkan and call it a fallback.
+        (
+            WgpuCompositor::gl().or_else(WgpuCompositor::software),
+            "OpenGL ES hardware adapter (software adapter as last resort)",
+        )
     } else {
-        WgpuCompositor::software()
+        (WgpuCompositor::software(), "software adapter")
     };
     let mut compositor = fresh.ok_or_else(|| {
-        format!("the GPU device was lost part way through the export, and {NO_RENDERER}")
+        format!(
+            "the GPU device was lost part way through the export; recovery via {recovery_path} failed, and {NO_RENDERER}"
+        )
     })?;
     compositor.deliver_hdr(hdr);
     let adapter = compositor.adapter_info();
