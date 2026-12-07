@@ -59,10 +59,10 @@ object Media {
         var destination: File? = null
         var reservation: File? = null
         var atomic: AtomicFile? = null
-        var output: FileOutputStream? = null
+        val outputRef = AtomicReference<FileOutputStream?>(null)
         var committed = false
         var transactionComplete = false
-        var input: InputStream? = null
+        val inputRef = AtomicReference<InputStream?>(null)
         var cancellationHandle: kotlinx.coroutines.DisposableHandle? = null
         val cancellationSignal = CancellationSignal()
         diagnosticEvent("media_import.start", "source=content_resolver")
@@ -116,15 +116,15 @@ object Media {
             cancellationHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
                 if (cause is CancellationException) {
                     runCatching { cancellationSignal.cancel() }
-                    input?.let { stream -> runCatching { stream.close() } }
-                    output?.let { stream -> runCatching { stream.close() } }
+                    inputRef.get()?.let { stream -> runCatching { stream.close() } }
+                    outputRef.get()?.let { stream -> runCatching { stream.close() } }
                 }
             }
             val openStarted = SystemClock.elapsedRealtimeNanos()
             val openedInput = runInterruptible(Dispatchers.IO) {
                 openCancellableInput(resolver, uri, cancellationSignal)
             }
-            input = openedInput.first
+            inputRef.set(openedInput.first)
             coroutineContext.ensureActive()
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
             diagnosticEvent(
@@ -134,11 +134,11 @@ object Media {
 
             // Closing the provider stream from the Job cancellation callback is important:
             // ensureActive() alone cannot interrupt a read that is already blocked.
-            val activeInput = requireNotNull(input)
+            val activeInput = requireNotNull(inputRef.get())
 
             setPhase("stage_open")
             val stagingOutput = requireNotNull(atomic).startWrite()
-            output = stagingOutput
+            outputRef.set(stagingOutput)
             val copyStarted = SystemClock.elapsedRealtimeNanos()
             var copiedBytes = 0L
             var readNanos = 0L
@@ -195,7 +195,7 @@ object Media {
             coroutineContext.ensureActive()
             cancellationHandle?.dispose()
             cancellationHandle = null
-            input = null
+            inputRef.set(null)
             val copyElapsedMs = (SystemClock.elapsedRealtimeNanos() - copyStarted) / 1_000_000L
             setPhase("sync_stage")
             stagingOutput.flush()
@@ -203,7 +203,7 @@ object Media {
             coroutineContext.ensureActive()
             setPhase("commit_media")
             requireNotNull(atomic).finishWrite(stagingOutput)
-            output = null
+            outputRef.set(null)
             committed = true
             coroutineContext.ensureActive()
 
@@ -245,11 +245,8 @@ object Media {
             heartbeat?.cancel()
             cancellationHandle?.dispose()
             runCatching { cancellationSignal.cancel() }
-            runCatching { input?.close() }
-            output?.let { stream ->
-                runCatching { atomic?.failWrite(stream) }
-                output = null
-            }
+            runCatching { inputRef.get()?.close() }
+            outputRef.getAndSet(null)?.let { stream -> runCatching { atomic?.failWrite(stream) } }
             if (committed && !transactionComplete) {
                 val rolledBack = destination?.delete() == true
                 if (rolledBack) committed = false
@@ -258,11 +255,8 @@ object Media {
         } finally {
             heartbeat?.cancel()
             cancellationHandle?.dispose()
-            runCatching { input?.close() }
-            output?.let { stream ->
-                runCatching { atomic?.failWrite(stream) }
-                output = null
-            }
+            runCatching { inputRef.get()?.close() }
+            outputRef.getAndSet(null)?.let { stream -> runCatching { atomic?.failWrite(stream) } }
             // Keep a committed-but-unindexed marker so the next import can repair the
             // derived index after an Error/process interruption. Never discard that evidence.
             if (transactionComplete || !committed) reservation?.delete()
