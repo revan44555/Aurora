@@ -1994,7 +1994,6 @@
         assert_eq!(end, Rational::new(299, 30));
         assert_eq!(frames, 299, "no black frame past the end");
     }
-}
 
 #[cfg(test)]
 mod warm_tests {
@@ -2010,3 +2009,4 @@ mod warm_tests {
         assert!(warm_previews());
         assert!(HEADLESS.get().is_some_and(Option::is_some));
     }
+}
