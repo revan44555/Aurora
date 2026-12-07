@@ -2528,11 +2528,11 @@ impl WgpuCompositor {
     /// readback is actually needed. NV12 exports keep it unallocated.
     fn ensure_target_staging(&mut self) {
         let device = &self.device;
-        let target = if self.delivering_hdr() {
+        let target = (if self.delivering_hdr() {
             self.deep_target.as_mut()
         } else {
             self.target.as_mut()
-        }
+        })
         .expect("the readback target was ensured");
         if target.staging.is_none() {
             let size = (target.padded_row * target.height as usize) as u64;
