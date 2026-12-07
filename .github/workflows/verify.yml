@@ -63,9 +63,5 @@ jobs:
         run: |
           {
             echo "## Verification identity"
-            echo "- Commit: `$GITHUB_SHA`"
-            echo "- Runner: `$RUNNER_OS` / `$ImageOS`"
-            echo "- Rust: `$(rustc --version 2>&1 || true)`"
-            echo "- Cargo: `$(cargo --version 2>&1 || true)`"
-            echo "- Result: `${{ job.status }}`"
+            printf '%s\n' "- Commit: $GITHUB_SHA" "- Runner: $RUNNER_OS / ${ImageOS:-unknown}" "- Rust: $(rustc --version 2>&1 || true)" "- Cargo: $(cargo --version 2>&1 || true)" "- Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"
