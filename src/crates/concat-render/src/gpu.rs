@@ -735,6 +735,8 @@ struct Readback {
     staging: wgpu::Buffer,
     submission: wgpu::SubmissionIndex,
     mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+    submitted_at: Instant,
+    queue_depth: usize,
     failed: bool,
 }
 
@@ -3873,6 +3875,8 @@ impl Compositor for WgpuCompositor {
             );
             failed = true;
         }
+        let submitted_at = Instant::now();
+        let queue_depth = self.in_flight.len() + 1;
         self.in_flight.push_back(Readback {
             width: plan.width,
             height: plan.height,
@@ -3883,6 +3887,8 @@ impl Compositor for WgpuCompositor {
             staging,
             submission,
             mapped,
+            submitted_at,
+            queue_depth,
             failed,
         });
         if failed {
@@ -3906,6 +3912,8 @@ impl Compositor for WgpuCompositor {
             staging,
             submission,
             mapped,
+            submitted_at,
+            queue_depth,
             failed,
         } = readback;
 
@@ -3923,13 +3931,22 @@ impl Compositor for WgpuCompositor {
             return Some(crate::compositor::Drawn::Rgba(Frame::black(width, height)));
         }
         let elapsed = started.elapsed();
-        if elapsed >= Duration::from_millis(50) && should_log_slow_gpu_readback() {
+        let latency = submitted_at.elapsed();
+        let raw_bytes = width as u64 * height as u64 * if deep { 8 } else { 4 };
+        let staging_bytes = padded_row as u64 * height as u64;
+        if (elapsed >= Duration::from_millis(50) || latency >= Duration::from_millis(100))
+            && should_log_slow_gpu_readback()
+        {
             log::warn!(
-                "DIAGNOSTIC event=gpu.readback_wait_slow elapsed_us={} width={} height={} hdr={}",
+                "DIAGNOSTIC event=gpu.readback_slow wait_us={} submit_to_collect_us={} width={} height={} hdr={} queue_depth={} raw_bytes={} staging_bytes={}",
                 elapsed.as_micros(),
+                latency.as_micros(),
                 width,
                 height,
-                deep
+                deep,
+                queue_depth,
+                raw_bytes,
+                staging_bytes
             );
         }
         match mapped.try_recv() {
