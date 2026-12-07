@@ -155,8 +155,11 @@ impl Rational {
     }
 
     /// The smallest integer greater than or equal to this value.
-    pub const fn ceil(self) -> i64 {
-        -((-self.num).div_euclid(self.den))
+    pub fn ceil(self) -> i64 {
+        // Negate in i128: `-i64::MIN` is not an i64, and debug builds panic on it.
+        let negated = -i128::from(self.num);
+        let floor_of_negated = negated.div_euclid(i128::from(self.den));
+        i64::try_from(-floor_of_negated).expect("rational overflowed i64")
     }
 
     /// Clamps to the inclusive range `[low, high]`.
@@ -251,10 +254,10 @@ impl Div for Rational {
 impl Neg for Rational {
     type Output = Self;
     fn neg(self) -> Self {
-        Self {
-            num: -self.num,
-            den: self.den,
-        }
+        // Through i128 so that negating `i64::MIN` panics with the overflow
+        // message every other out-of-range result gets, rather than wrapping
+        // (release) or hitting a bare arithmetic-overflow panic (debug).
+        Self::reduce(-i128::from(self.num), i128::from(self.den))
     }
 }
 
@@ -503,6 +506,23 @@ mod tests {
             None,
             "past whole frames there is no rate left to take"
         );
+    }
+
+    #[test]
+    fn ceil_and_floor_hold_at_the_edge_of_i64() {
+        // Regression: `ceil` negated the numerator in i64, which panics on
+        // `i64::MIN` in debug builds and wraps in release.
+        assert_eq!(Rational::from_int(i64::MIN).ceil(), i64::MIN);
+        assert_eq!(Rational::from_int(i64::MIN).floor(), i64::MIN);
+        assert_eq!(Rational::new(i64::MIN, 2).ceil(), i64::MIN / 2);
+        assert_eq!(Rational::new(-3, 2).ceil(), -1);
+        assert_eq!(Rational::new(3, 2).ceil(), 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "rational overflowed i64")]
+    fn negating_i64_min_panics_with_the_overflow_message() {
+        let _ = -Rational::from_int(i64::MIN);
     }
 
     #[test]
