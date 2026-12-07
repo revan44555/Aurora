@@ -174,6 +174,24 @@
         );
     }
 
+    /// Closing a project must release title/still frames that are not in either LRU.
+    #[test]
+    fn clear_releases_stills_held_only_in_memory() {
+        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
+        let path = Path::new("memory://titles/cleared");
+        let frame = Arc::new(Frame::black(16, 16));
+        let weak = Arc::downgrade(&frame);
+        pool.hold_still(path, Arc::clone(&frame));
+        drop(frame);
+
+        assert!(weak.upgrade().is_some(), "the pool owns the held still");
+        pool.clear();
+        assert!(
+            weak.upgrade().is_none(),
+            "clearing the pool releases held still pixels"
+        );
+    }
+
     #[test]
     fn an_oversized_frame_is_served_but_never_cached() {
         let mut cache = FrameCache::new(8);
