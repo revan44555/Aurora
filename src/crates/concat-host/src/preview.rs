@@ -252,7 +252,7 @@ impl Monitor {
         if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
             let cache = self.pool.stats().since(cache_before);
             log::warn!(
-                "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} treated_hits={} treated={} cached_bytes={}",
+                "DIAGNOSTIC event=preview.sources_slow elapsed_us={} width={} height={} time_s={:.6} moving={} decoded={} source_hits={} treated_hits={} treated={} frame_cache_bytes={}",
                 elapsed.as_micros(),
                 spec.width,
                 spec.height,
