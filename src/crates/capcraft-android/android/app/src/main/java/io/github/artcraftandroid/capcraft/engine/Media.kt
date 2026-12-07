@@ -48,6 +48,7 @@ object Media {
         val phaseRef = AtomicReference(phase)
         val lastActivityNanos = AtomicLong(started)
         val bytesCopiedForHeartbeat = AtomicLong(0L)
+        val lastStallEventNanos = AtomicLong(0L)
         val reservationRef = AtomicReference<File?>(null)
         var heartbeat: Job? = null
         fun setPhase(value: String) {
@@ -60,6 +61,7 @@ object Media {
         var atomic: AtomicFile? = null
         var output: FileOutputStream? = null
         var committed = false
+        var indexCommitted = false
         var input: InputStream? = null
         var cancellationHandle: kotlinx.coroutines.DisposableHandle? = null
         val cancellationSignal = CancellationSignal()
@@ -72,7 +74,11 @@ object Media {
                     reservationRef.get()?.setLastModified(System.currentTimeMillis())
                     val now = SystemClock.elapsedRealtimeNanos()
                     val idleMs = (now - lastActivityNanos.get()) / 1_000_000L
-                    if (idleMs >= 5_000L) {
+                    val previousStallEvent = lastStallEventNanos.get()
+                    if (idleMs >= 5_000L &&
+                        (previousStallEvent == 0L || now - previousStallEvent >= 30_000_000_000L)
+                    ) {
+                        lastStallEventNanos.set(now)
                         diagnosticEvent(
                             "media_import.stall",
                             "phase=${phaseRef.get()} idle_ms=$idleMs bytes=${bytesCopiedForHeartbeat.get()}",
@@ -210,6 +216,7 @@ object Media {
                 appendImportedUris(projectPath, listOf(uri.toString()))
                 indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
             }
+            indexCommitted = true
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             val throughputMbps = if (copyElapsedMs > 0) copiedBytes * 8.0 / (copyElapsedMs * 1000.0) else 0.0
             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
@@ -239,14 +246,26 @@ object Media {
             cancellationHandle?.dispose()
             runCatching { cancellationSignal.cancel() }
             runCatching { input?.close() }
-            output?.let { stream -> runCatching { atomic?.failWrite(stream) } }
-            if (committed) destination?.delete()
+            output?.let { stream ->
+                runCatching { atomic?.failWrite(stream) }
+                output = null
+            }
+            if (committed && !indexCommitted) {
+                val rolledBack = destination?.delete() == true
+                if (rolledBack) committed = false
+            }
             throw error
         } finally {
             heartbeat?.cancel()
             cancellationHandle?.dispose()
             runCatching { input?.close() }
-            reservation?.delete()
+            output?.let { stream ->
+                runCatching { atomic?.failWrite(stream) }
+                output = null
+            }
+            // Keep a committed-but-unindexed marker so the next import can repair the
+            // derived index after an Error/process interruption. Never discard that evidence.
+            if (indexCommitted || !committed) reservation?.delete()
         }
     }
 
