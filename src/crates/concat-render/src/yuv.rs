@@ -549,8 +549,8 @@ mod tests {
             Some(converter) => Some(converter),
             None => {
                 assert!(
-                    std::env::var_os("CONCAT_REQUIRE_GPU").is_none(),
-                    "CONCAT_REQUIRE_GPU is set and no GPU adapter is usable"
+                    std::env::var_os("CONCAT_REQUIRE_NV12").is_none(),
+                    "CONCAT_REQUIRE_NV12 is set but no compatible NV12 compute adapter is usable"
                 );
                 None
             }
