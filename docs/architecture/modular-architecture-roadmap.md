@@ -69,9 +69,11 @@
   - [x] Bound held-still pixel buffers by a dedicated byte budget as well as the 24-entry cap; expose still and combined managed-byte counters and test byte eviction, replacement accounting, and the single-oversized-frame exception.
   - [x] Remove the low-memory Android cache floor and size normal frame/still retention as one combined allowance (frame cache receives 8/9; retained stills receive 1/9; the documented single-oversized-still exception remains).
   - [x] Separate memory-pressure trimming from project teardown: release decoded frames/readers/stills while preserving media facts and proxy/scrub mappings; add a regression test.
-  - [ ] Feed `ActivityManager.getMemoryClass()` into the Rust host before scheduler creation; the Android application/Kotlin source and call site are not present in this repository snapshot.
-  - [ ] Wire Android `ComponentCallbacks2.onTrimMemory()` levels into the native bridge and reduce future cache budgets according to pressure; the current exported `trim_memory()` hook is a full cache trim without a pressure-level argument.
-  - [ ] Verify the revised budget policy and trim/mapping behavior with Rust CI and low-memory Android device tests.
+  - [x] Feed `ActivityManager.getMemoryClass()` into the Rust host before scheduler creation; `CapCraftApplication` sets `AURORA_APP_MEMORY_LIMIT_BYTES` before `init()`, and both the CPU frame cache and GPU texture pool read that process limit.
+  - [x] Wire Android `onTrimMemory()` at `RUNNING_LOW` and stronger levels into the native `trim_memory()` hook; log available memory, Java heap and native heap before trimming reclaimable preview state.
+  - [ ] Add pressure-level-aware future budget reduction; the current bridge intentionally performs a full preview-cache trim and does not yet change cache budgets by trim level.
+  - [x] Add deterministic Rust tests for Android-aware GPU texture budget caps and existing frame-cache budget policy.
+  - [ ] Confirm green CI on the exact current main SHA and run trim/mapping behavior on low-memory physical Android devices.
 - [x] Move playback, shader, text, and export regression suites into dedicated test modules.
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
