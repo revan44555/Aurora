@@ -109,12 +109,14 @@ jobs:
           CONCAT_REQUIRE_GPU: "1"
           CONCAT_REQUIRE_GL: "1"
           CONCAT_REQUIRE_NV12: "1"
+          CONCAT_TEST_NV12: "1"
         run: |
           cargo test --locked -p concat-render --lib yuv::tests
           cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
           cargo test --locked -p concat-render --lib asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference
           cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
           cargo test --locked -p concat-export --lib encoder_worker_writes_nv12_jobs
+          cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
 
       - name: Install cargo-ndk and the Android NDK
         run: |
