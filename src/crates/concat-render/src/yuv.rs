@@ -136,7 +136,7 @@ pub struct Nv12Converter {
 
 impl Nv12Converter {
     /// A converter on the default high-performance adapter, or `None` when
-    /// the machine has no usable GPU.
+    /// the machine has no usable GPU or the adapter lacks compute support.
     pub fn new() -> Option<Self> {
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
