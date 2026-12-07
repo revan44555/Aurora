@@ -2582,6 +2582,9 @@ mod tests {
             .expect("a software H.264 encoder is linked");
         assert!(!encoder.on_hardware(), "{}", encoder.encoder_name());
         assert_eq!(Family::of(encoder.encoder_name()), Family::Software);
+        assert_eq!(encoder.converted.format(), Pixel::YUV420P);
+        assert_eq!(encoder.converted.width(), 64);
+        assert_eq!(encoder.converted.height(), 64);
         for _ in 0..5 {
             encoder.write_frame(&Frame::black(64, 64)).expect("writes");
         }
