@@ -2182,9 +2182,14 @@ fn the_fisheye_fills_the_frame() {
 /// Android device tests exercise it where the phone exposes GLES.
 #[test]
 fn the_gl_recovery_constructor_only_opens_gl() {
-    if let Some(gpu) = WgpuCompositor::gl() {
-        assert_eq!(gpu.adapter_info().backend, wgpu::Backend::Gl);
-    }
+    let Some(gpu) = WgpuCompositor::gl() else {
+        assert!(
+            std::env::var_os("CONCAT_REQUIRE_GL").is_none(),
+            "CONCAT_REQUIRE_GL is set and no OpenGL adapter is usable"
+        );
+        return;
+    };
+    assert_eq!(gpu.adapter_info().backend, wgpu::Backend::Gl);
 }
 
 /// The software-only constructor opens the software adapter and nothing
