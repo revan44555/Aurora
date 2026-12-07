@@ -5307,7 +5307,7 @@ mod tests {
             48,
             FrameRate::THIRTY,
             &options,
-            true,
+            false,
             Signal::Sdr,
         ) {
             Ok(writer) => writer,
