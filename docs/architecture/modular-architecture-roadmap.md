@@ -65,6 +65,7 @@
 - [x] Extract the reusable byte-budgeted frame LRU into `pool/cache.rs` without changing the `pool::FrameCache` API.
 - [x] Isolate per-file decoder state and media facts in `pool/reader.rs` behind the existing `ReaderPool` API.
 - [ ] Refactor media cache/reader ownership and add memory-pressure tests/telemetry.
+  - [x] Make `ReaderPool::clear()` release held in-memory still frames; add a `Weak<Frame>` regression test.
 - [x] Move playback, shader, text, and export regression suites into dedicated test modules.
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
