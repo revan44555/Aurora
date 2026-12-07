@@ -23,6 +23,23 @@ The default unit of delivery is one complete, user-requested work batch—not on
 
 A post-push CI failure is an exception only when the failure could not reasonably be detected before publishing (for example, a hosted-runner or environment-specific failure). In that case, diagnose the actual cause, assemble all necessary corrections and regression coverage into one corrective batch, validate it, and make one consolidated follow-up commit/push. Never push speculative or one-line-at-a-time fixes.
 
+## CI budget and run discipline
+
+The CI budget is intentionally strict. A normal work session must create **one CI workflow run by default and no more than two workflow runs in total**. For this repository, the expected upper bound for a source-changing push is the existing pair: `Verify` and, only when its source scope is affected, `Verify Export Engine`.
+
+1. **Inspect before triggering.** Before pushing, inspect the exact target SHA and its existing Actions runs/checks. Reuse valid results for the same SHA; never dispatch or rerun a workflow just to obtain another visible run.
+2. **One final push, one automatic CI wave.** Batch related implementation, tests, workflow edits, and documentation into the single delivery commit described above. Push once and let the existing push triggers start the required checks. Do not push intermediate commits to watch CI repeatedly.
+3. **Hard session cap.** Do not intentionally start a third workflow run in one work session. A second run is allowed only when it is a distinct, relevant verification suite that the first run does not cover (for example, the export-engine suite). If a workflow already covers the changed code and its dependencies, do not launch another overlapping workflow.
+4. **No duplicate manual dispatch.** Do not use `workflow_dispatch`, the GitHub Actions UI, or an API dispatch when a push-triggered run already exists for the same SHA and purpose. Manual dispatch is reserved for a documented case where the required workflow was not triggered and no equivalent successful run exists.
+5. **Retry narrowly.** If a run fails, inspect its job and step logs and identify the root cause first. Prefer rerunning only failed jobs when the failure is transient and the workflow supports it. Do not rerun successful jobs, clone a run, or launch a whole second/third copy to hide a queue delay.
+6. **Queued is not failed.** A `queued` or `pending` run is not evidence of a test failure. Inspect whether a runner job was actually created. Do not create more runs to "unstick" a queued run; diagnose runner assignment, concurrency, and queue state first. If the exact-SHA run is already active or pending, wait for or investigate that run rather than dispatching a duplicate.
+7. **Keep concurrency bounded.** Preserve workflow-level concurrency groups that serialize the same workflow/ref. Do not add `queue: max` or broaden concurrency groups without measured need; a large backlog is not a substitute for controlled validation. Do not change cancellation behavior casually: cancelling an active run can destroy useful test evidence, while retaining every obsolete pending run can create waste.
+8. **Do not game required checks.** Never add `[skip ci]`, `[ci skip]`, or equivalent commit-message markers merely to save a run. GitHub documents that skipped path/branch/commit-message workflows can leave required checks pending and block merging. Use path filters only when the dependency scope is understood and required checks remain satisfiable.
+9. **Avoid workflow overlap.** Before adding a workflow or widening its trigger paths, compare it with existing workflow triggers and test commands. Prefer adding a relevant job to an existing workflow or making job-level change detection explicit over creating a third workflow that repeats the same compilation/tests.
+10. **Document exceptions.** If more than two runs are genuinely unavoidable (for example, a release candidate plus a security-critical independent verification), stop and document the reason, the distinct evidence each run provides, and why the existing run cannot be reused. Never exceed the cap merely for convenience.
+
+The cap is a run budget, not permission to omit required quality gates. Select the smallest complete set of checks that covers every changed component and its transitive dependencies, and report any validation that remains unverified.
+
 ## Validation and evidence
 
 - Select checks based on the changed components: Rust tests, Kotlin/Gradle unit tests and compilation, shell/YAML validation, native build checks, and relevant workflow checks.
