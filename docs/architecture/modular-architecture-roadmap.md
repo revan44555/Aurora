@@ -72,7 +72,6 @@
   - [ ] Feed `ActivityManager.getMemoryClass()` into the Rust host before scheduler creation; the Android application/Kotlin source and call site are not present in this repository snapshot.
   - [ ] Wire Android `ComponentCallbacks2.onTrimMemory()` levels into the native bridge and reduce future cache budgets according to pressure; the current exported `trim_memory()` hook is a full cache trim without a pressure-level argument.
   - [ ] Verify the revised budget policy and trim/mapping behavior with Rust CI and low-memory Android device tests.
-  - [ ] Verify the revised budget policy with Rust CI and low-memory Android device tests.
 - [x] Move playback, shader, text, and export regression suites into dedicated test modules.
 - [x] Separate encoder codec/options and JPEG responsibilities behind the existing `encode::VideoCodec`, `encode::EncodeOptions`, and `encode::jpeg` API paths.
 - [x] Separate decoder options and colour-signal policy behind the existing `decode::DecodeOptions`, `decode::ColorRange`, and `decode::ColorSignal` API paths.
