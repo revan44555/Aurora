@@ -61,7 +61,7 @@ object Media {
         var atomic: AtomicFile? = null
         var output: FileOutputStream? = null
         var committed = false
-        var indexCommitted = false
+        var transactionComplete = false
         var input: InputStream? = null
         var cancellationHandle: kotlinx.coroutines.DisposableHandle? = null
         val cancellationSignal = CancellationSignal()
@@ -216,7 +216,7 @@ object Media {
                 appendImportedUris(projectPath, listOf(uri.toString()))
                 indexElapsedMs = (SystemClock.elapsedRealtimeNanos() - indexStarted) / 1_000_000L
             }
-            indexCommitted = true
+            transactionComplete = true
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             val throughputMbps = if (copyElapsedMs > 0) copiedBytes * 8.0 / (copyElapsedMs * 1000.0) else 0.0
             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
@@ -250,7 +250,7 @@ object Media {
                 runCatching { atomic?.failWrite(stream) }
                 output = null
             }
-            if (committed && !indexCommitted) {
+            if (committed && !transactionComplete) {
                 val rolledBack = destination?.delete() == true
                 if (rolledBack) committed = false
             }
@@ -265,7 +265,7 @@ object Media {
             }
             // Keep a committed-but-unindexed marker so the next import can repair the
             // derived index after an Error/process interruption. Never discard that evidence.
-            if (indexCommitted || !committed) reservation?.delete()
+            if (transactionComplete || !committed) reservation?.delete()
         }
     }
 
