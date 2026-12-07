@@ -2,6 +2,7 @@ package io.github.artcraftandroid.capcraft.ui.editor
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -212,7 +213,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     Media.importUris(getApplication(), path, uris.take(9))
                 }
                 withContext(Threads.commands) {
-                    val media = files.map { file -> s.import(file.absolutePath) }
+                    val media = files.map { file -> registerImportedMedia(file) { s.import(file.absolutePath) } }
                     var view = s.addToMain(listOf(media.first().id), 0L)
                     val ids = mutableListOf(view.rows.first { it.kind == RowKind.MAIN }.clips.first().id)
                     // square once the first is in: an empty project takes its first clip's shape
@@ -258,7 +259,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     Media.importUris(getApplication(), path, uris.take(20))
                 }
                 withContext(Threads.commands) {
-                    val ids = files.map { file -> s.import(file.absolutePath).id }
+                    val ids = files.map { file -> registerImportedMedia(file) { s.import(file.absolutePath) }.id }
                     var view = s.addToMain(ids, 0L)
                     val order = view.rows.first { it.kind == RowKind.MAIN }.clips.map { it.id }
                     order.forEachIndexed { i, id ->
@@ -443,6 +444,40 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         edit(select = { it.createdId.ifEmpty { null } }) { addShape(playhead, 3_000_000, style.toString(), name) }
     }
 
+    /**
+     * Times native media registration separately from the ContentResolver file copy.
+     * The path is deliberately omitted from diagnostics; size and extension are enough
+     * to correlate slow registrations without logging a user's project location.
+     */
+    private fun <T> registerImportedMedia(
+        file: java.io.File,
+        kind: String = "video",
+        register: () -> T,
+    ): T {
+        val started = SystemClock.elapsedRealtimeNanos()
+        val bytes = file.length()
+        diagnosticEvent(
+            "media_import.native_registration.start",
+            "kind=$kind bytes=$bytes extension=${file.extension.lowercase()}",
+        )
+        return try {
+            val result = register()
+            val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+            diagnosticEvent(
+                "media_import.native_registration.completed",
+                "kind=$kind bytes=$bytes elapsed_ms=$elapsedMs",
+            )
+            result
+        } catch (error: Throwable) {
+            val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
+            diagnosticEvent(
+                "media_import.native_registration.failed",
+                "kind=$kind bytes=$bytes elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}",
+            )
+            throw error
+        }
+    }
+
     /** Copies picked files into the project and puts them on the main track. */
     fun addToMain(uris: List<Uri>, atEnd: Boolean = false, after: () -> Unit = {}) {
         val s = session ?: return
@@ -505,8 +540,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) {
-                    if (asAudio) s.addAudio(s.importSound(file.absolutePath).id, playhead)
-                    else s.addOverlay(s.import(file.absolutePath).id, playhead)
+                    if (asAudio) s.addAudio(registerImportedMedia(file, "audio") { s.importSound(file.absolutePath) }.id, playhead)
+                    else s.addOverlay(registerImportedMedia(file) { s.import(file.absolutePath) }.id, playhead)
                 }
             }
             busy = null
@@ -817,7 +852,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             val result = withContext(Threads.commands) {
-                runCatching { s.addSticker(s.import(file.absolutePath).id, playhead, 3_000_000) }
+                runCatching { s.addSticker(registerImportedMedia(file) { s.import(file.absolutePath) }.id, playhead, 3_000_000) }
             }
             result.onSuccess { v -> timeline = v; selected = v.createdId.ifEmpty { null }; scheduleSave() }
                 .onFailure { message = it.userMessage }
@@ -829,7 +864,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val s = session ?: return
         viewModelScope.launch {
             val result = withContext(Threads.commands) {
-                runCatching { s.addOverlay(s.import(file.absolutePath).id, playhead) }
+                runCatching { s.addOverlay(registerImportedMedia(file) { s.import(file.absolutePath) }.id, playhead) }
             }
             result.onSuccess { v -> timeline = v; selected = v.createdId.ifEmpty { null }; scheduleSave() }
                 .onFailure { message = it.userMessage }
