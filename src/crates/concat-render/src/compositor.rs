@@ -12,6 +12,7 @@
 
 use concat_core::frame::Frame;
 use concat_core::shader::TransitionPass;
+use concat_core::yuv::{Nv12, YuvRange};
 
 use crate::plan::FramePlan;
 
@@ -19,6 +20,8 @@ use crate::plan::FramePlan;
 pub enum Drawn {
     /// The rendered picture in its normal RGBA representation.
     Rgba(Frame),
+    /// The resolved picture converted to NV12 before GPU readback.
+    Nv12(Nv12),
 }
 
 /// Draws a plan into a frame.
@@ -38,7 +41,15 @@ pub trait Compositor {
         false
     }
 
-    /// Collects the oldest frame submitted through `submit`.
+    /// Starts an SDR frame and converts the resolved GPU texture to NV12
+    /// before readback. Compositors without a compatible compute path return
+    /// false so callers can use the ordinary RGBA submission instead.
+    fn submit_nv12(&mut self, _plan: &FramePlan, _range: YuvRange) -> bool {
+        false
+    }
+
+    /// Collects the oldest frame submitted through `submit` or
+    /// `submit_nv12`.
     fn collect(&mut self) -> Option<Drawn> {
         None
     }
