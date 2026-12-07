@@ -412,9 +412,8 @@ pub struct CacheStats {
     pub seek_total_ns: u64,
 }
 
-/// Current source/treated LRU occupancy and budgets. This is not total pool
-/// memory: held stills, decoder/native allocations and GPU resources are not
-/// included.
+/// Managed pixel-buffer occupancy and budgets for the source/treated LRUs
+/// and held stills. Decoder/native allocations and GPU resources are excluded.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct CacheMemory {
     /// Bytes in the source-frame cache.
@@ -425,17 +424,32 @@ pub struct CacheMemory {
     pub treated_bytes: usize,
     /// Maximum bytes in the treated-frame cache.
     pub treated_budget: usize,
+    /// Bytes in still frames retained outside the LRUs.
+    pub still_bytes: usize,
+    /// Maximum bytes reserved for retained still frames. A single still
+    /// larger than this limit is kept alone to preserve hold_still semantics.
+    pub still_budget: usize,
 }
 
 impl CacheMemory {
-    /// Total bytes currently held by both frame caches.
+    /// Total bytes currently held by the source and treated frame caches.
     pub fn cached_bytes(self) -> usize {
         self.source_bytes.saturating_add(self.treated_bytes)
     }
 
-    /// Total byte budget across both frame caches.
+    /// Total byte budget across the source and treated frame caches.
     pub fn budget_bytes(self) -> usize {
         self.source_budget.saturating_add(self.treated_budget)
+    }
+
+    /// Pixel-buffer bytes managed by the LRUs and retained stills.
+    pub fn managed_bytes(self) -> usize {
+        self.cached_bytes().saturating_add(self.still_bytes)
+    }
+
+    /// Configured byte budget across the LRUs and retained stills.
+    pub fn managed_budget_bytes(self) -> usize {
+        self.budget_bytes().saturating_add(self.still_budget)
     }
 }
 
@@ -506,16 +520,60 @@ pub struct ReaderPool {
     counters: Counters,
 }
 
-/// The stills held in memory, and the order they came in.
-type HeldStills = (
-    HashMap<PathBuf, Arc<Frame>>,
-    std::collections::VecDeque<PathBuf>,
-);
+/// Stills retained outside the source/treated LRUs, with a byte budget.
+struct HeldStills {
+    frames: HashMap<PathBuf, Arc<Frame>>,
+    order: std::collections::VecDeque<PathBuf>,
+    bytes: usize,
+    budget: usize,
+}
 
-/// How many in-memory stills the pool keeps. Each is a frame, mostly
-/// transparent, at the monitor's size; a drag makes a few dozen a second
-/// and shows one.
+impl HeldStills {
+    fn new(budget: usize) -> Self {
+        Self {
+            frames: HashMap::new(),
+            order: std::collections::VecDeque::new(),
+            bytes: 0,
+            budget,
+        }
+    }
+
+    fn insert(&mut self, path: PathBuf, frame: Arc<Frame>) {
+        if let Some(previous) = self.frames.insert(path.clone(), Arc::clone(&frame)) {
+            self.bytes = self.bytes.saturating_sub(previous.pixels().len());
+        } else {
+            self.order.push_back(path);
+        }
+        self.bytes = self.bytes.saturating_add(frame.pixels().len());
+
+        // Keep the newest still even when that one frame alone exceeds the
+        // budget; otherwise hold_still would silently stop serving it.
+        while (self.order.len() > STILLS_HELD || self.bytes > self.budget)
+            && self.order.len() > 1
+        {
+            if let Some(oldest) = self.order.pop_front() {
+                if let Some(removed) = self.frames.remove(&oldest) {
+                    self.bytes = self.bytes.saturating_sub(removed.pixels().len());
+                }
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.frames.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+}
+
+/// How many in-memory stills the pool keeps, in addition to their byte cap.
 const STILLS_HELD: usize = 24;
+
+fn still_frame_budget(cache_bytes: usize) -> usize {
+    // Reserve at most one eighth of the frame-cache budget, with a small
+    // floor for low-memory devices and a ceiling for title-drag retention.
+    (cache_bytes / 8).clamp(8 * 1024 * 1024, 128 * 1024 * 1024)
+}
 
 fn app_memory_class_limit() -> Option<u64> {
     std::env::var("AURORA_APP_MEMORY_LIMIT_BYTES")
@@ -540,7 +598,7 @@ impl ReaderPool {
                 max: max_readers.max(1),
             }),
             facts: Mutex::new(HashMap::new()),
-            memory: Mutex::new((HashMap::new(), std::collections::VecDeque::new())),
+            memory: Mutex::new(HeldStills::new(still_frame_budget(cache_bytes))),
             proxies: Mutex::new(HashMap::new()),
             scrubs: Mutex::new(HashMap::new()),
             counters: Counters::default(),
@@ -608,15 +666,7 @@ impl ReaderPool {
     /// stale pixels.
     pub fn hold_still(&self, path: &Path, frame: Arc<Frame>) {
         if let Ok(mut held) = self.memory.lock() {
-            let (stills, order) = &mut *held;
-            if stills.insert(path.to_path_buf(), frame).is_none() {
-                order.push_back(path.to_path_buf());
-            }
-            while order.len() > STILLS_HELD {
-                if let Some(oldest) = order.pop_front() {
-                    stills.remove(&oldest);
-                }
-            }
+            held.insert(path.to_path_buf(), frame);
         }
         self.forget(path);
         if let Ok(mut facts) = self.facts.lock() {
@@ -634,7 +684,7 @@ impl ReaderPool {
 
     /// The still held under `path`, if one is.
     fn held_still(&self, path: &Path) -> Option<Arc<Frame>> {
-        self.memory.lock().ok()?.0.get(path).cloned()
+        self.memory.lock().ok()?.frames.get(path).cloned()
     }
 
     /// Makes `proxy` the file read for `original` by every request that
@@ -692,11 +742,18 @@ impl ReaderPool {
             .lock()
             .map(|cache| (cache.held(), cache.budget()))
             .unwrap_or_default();
+        let (still_bytes, still_budget) = self
+            .memory
+            .lock()
+            .map(|stills| (stills.bytes, stills.budget))
+            .unwrap_or_default();
         CacheMemory {
             source_bytes,
             source_budget,
             treated_bytes,
             treated_budget,
+            still_bytes,
+            still_budget,
         }
     }
 
@@ -1295,9 +1352,7 @@ impl ReaderPool {
             *cache = FrameCache::new(budget);
         }
         if let Ok(mut held) = self.memory.lock() {
-            let (stills, order) = &mut *held;
-            stills.clear();
-            order.clear();
+            held.clear();
         }
         if let Ok(mut proxies) = self.proxies.lock() {
             proxies.clear();
