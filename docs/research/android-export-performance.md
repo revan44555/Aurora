@@ -89,9 +89,9 @@ A GPU test now covers three simultaneous submissions, row padding on odd output 
 2. Render the final composition into the encoder Surface through a supported hardware path (likely an EGL/GLES final compositor or a carefully validated Vulkan/ANativeWindow interop implementation). Do not assume a wgpu surface's presentation timestamp automatically becomes the media PTS.
 3. Set monotonically increasing presentation timestamps in nanoseconds through the selected renderer's supported Surface presentation API (for EGL, `eglPresentationTimeANDROID`; for Vulkan, only a verified supported presentation path). Do not confuse display scheduling timestamps with media PTS; prove the timestamps reaching MediaCodec and the muxed track. Verify exact frame count/duration and call `signalEndOfInputStream()` only after the last rendered frame has been queued.
 4. Set the encoder Surface buffer dataspace where supported (`ANativeWindow_setBuffersDataSpace`, API 28+) and verify that the codec/container metadata actually preserves the intended color standard, transfer and range. A dataspace tag alone is not proof of correct pixel values or HDR metadata.
-4. Drain encoded output asynchronously and mux it with audio while preserving codec configuration data and output format changes.
-5. Gate by codec capabilities, API level, GPU backend, resolution, and pixel format. Keep the existing FFmpeg buffer-input path as fallback.
-6. Validate SDR first. Add HDR only when the Surface path can preserve 10-bit format, transfer characteristics, primaries, mastering metadata, and content-light metadata end to end.
+5. Drain encoded output asynchronously and mux it with audio while preserving codec configuration data and output format changes.
+6. Gate by codec capabilities, API level, GPU backend, resolution, and pixel format. Keep the existing FFmpeg buffer-input path as fallback.
+7. Validate SDR first. Add HDR only when the Surface path can preserve 10-bit format, transfer characteristics, primaries, mastering metadata, and content-light metadata end to end.
 
 ## Required benchmark and correctness matrix
 
