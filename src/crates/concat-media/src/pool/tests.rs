@@ -271,7 +271,7 @@
         let pool = ReaderPool::new(64 * 1024 * 1024, 2);
         let path = PathBuf::from("memory://titles/replaced");
         pool.hold_still(&path, Arc::new(Frame::black(1024, 512)));
-        assert_eq!(pool.cache_memory().still_bytes, 2 * 1024 * 512 * 4);
+        assert_eq!(pool.cache_memory().still_bytes, 1024 * 512 * 4);
 
         pool.hold_still(&path, Arc::new(Frame::black(256, 128)));
         assert_eq!(pool.cache_memory().still_bytes, 256 * 128 * 4);
