@@ -16,7 +16,7 @@ use concat_core::frame::Frame;
 /// frame is ~2-4 MB, so the default budget holds a few hundred frames - many
 /// seconds of scrub history.
 pub struct FrameCache<K> {
-    budget: usize,
+    pub(super) budget: usize,
     held: usize,
     tick: u64,
     frames: HashMap<K, (Arc<Frame>, u64)>,

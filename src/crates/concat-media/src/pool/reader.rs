@@ -34,8 +34,8 @@ impl Reader {
         pre: Option<&str>,
         range: Option<ColorRange>,
         deep: bool,
-        rate: FrameRate,
-        still: bool,
+        pub(super) rate: FrameRate,
+        pub(super) still: bool,
         index: i64,
     ) -> Result<Self> {
         // Unpaced, so every source frame comes out with its own timestamp

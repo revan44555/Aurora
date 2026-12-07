@@ -189,7 +189,7 @@ impl VideoCodec {
 
     /// The encoders for it the linked FFmpeg carries, best first, less any
     /// the environment has switched off (see [`switched_on`]).
-    fn linked(self, hardware: bool, ten_bit: bool) -> impl Iterator<Item = &'static str> {
+    pub(super) fn linked(self, hardware: bool, ten_bit: bool) -> impl Iterator<Item = &'static str> {
         ffi::init();
         self.encoders(hardware)
             .iter()
