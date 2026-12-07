@@ -48,9 +48,12 @@ fn should_log_slow_preview() -> bool {
 }
 
 /// GPU preview compositing has its own throttle so source-decode warnings
-/// cannot hide a slow device submission.
+/// cannot hide a slow device submission. Only the `gpu` compositor path
+/// uses it, so it is compiled only with that feature.
+#[cfg(feature = "gpu")]
 static LAST_SLOW_PREVIEW_COMPOSITE_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
+#[cfg(feature = "gpu")]
 fn should_log_slow_preview_composite() -> bool {
     let slot = LAST_SLOW_PREVIEW_COMPOSITE_LOG.get_or_init(|| Mutex::new(None));
     let mut last = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

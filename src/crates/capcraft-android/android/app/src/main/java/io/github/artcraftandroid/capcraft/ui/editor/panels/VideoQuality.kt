@@ -345,7 +345,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                 val c = clip
                 val s = vm.session
                 when {
-                    c == null || s == null -> {}
+                    s == null -> {}
                     c.kind != "video" -> vm.message = "Optical flow is for videos"
                     smoothing != null -> {}
                     smoothed && which != "flow" -> {}
@@ -362,12 +362,12 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                 }
                 which = "flow"
             }
-            "stabilize" -> if (clip?.kind == "video") vm.panel = Panel.Stabilize else vm.message = "Stabilize is for videos"
+            "stabilize" -> if (clip.kind == "video") vm.panel = Panel.Stabilize else vm.message = "Stabilize is for videos"
             "flicker" -> {
                 val c = clip
                 val s = vm.session
                 when {
-                    c == null || s == null -> {}
+                    s == null -> {}
                     c.kind != "video" -> vm.message = "Remove flickers is for videos"
                     evening != null -> {}
                     // a second tap on the chosen tool puts the original back

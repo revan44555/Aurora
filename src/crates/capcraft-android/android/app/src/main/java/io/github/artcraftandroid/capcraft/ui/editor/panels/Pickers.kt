@@ -205,7 +205,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
     var adjusting by remember(clip?.id) { mutableStateOf(false) }
 
     fun apply(p: PackageInfo?) {
-        if (onClip && clip != null) {
+        if (onClip) {
             val key = if (kind == "audio") "filters" else "videoEffects"
             val json = vm.clipJson(clip.id)
             val chain = json?.optJSONArray(key) ?: JSONArray()
@@ -216,7 +216,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
             }
             if (p != null) next.put(JSONObject().put("id", p.id).put("params", JSONObject()))
             vm.patch(clip.id, JSONObject().put(key, next))
-        } else if (layerSelected && clip != null) {
+        } else if (layerSelected) {
             if (p == null) {
                 vm.edit { delete(listOf(clip.id)) }
                 vm.select(null)
@@ -259,7 +259,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
 
     run {
         val chosen = all.firstOrNull { it.id == current }
-        if (adjusting && onClip && clip != null && chosen != null && kind == "effect") {
+        if (adjusting && onClip && chosen != null && kind == "effect") {
             EffectAdjust(vm, clip.id, chosen) { adjusting = false }
             return@run
         }
@@ -387,7 +387,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
             )
         }
         // the clip's filter, or none, on every picture of the main track, as the reference offers
-        if (onClip && kind == "filter" && clip != null) {
+        if (onClip && kind == "filter") {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clickable { filterToAll(vm, clip.id, ids) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(LucideIcons.Layers, Palette.DockText, size = 18.dp)
