@@ -1216,6 +1216,14 @@ pub struct Encoder {
     width: u32,
     height: u32,
     written: u64,
+    /// Cumulative CPU time spent copying RGBA into FFmpeg's input frame.
+    copy_us_total: u128,
+    /// Cumulative time spent making the output AVFrame writable.
+    writable_us_total: u128,
+    /// Cumulative CPU time spent converting RGBA to the encoder's YUV format.
+    convert_us_total: u128,
+    /// Cumulative time sending frames and draining encoded packets.
+    send_drain_us_total: u128,
     finished: bool,
     /// Which FFmpeg encoder took the job.
     encoder_name: &'static str,
@@ -1684,6 +1692,10 @@ impl Encoder {
             width,
             height,
             written: 0,
+            copy_us_total: 0,
+            writable_us_total: 0,
+            convert_us_total: 0,
+            send_drain_us_total: 0,
             finished: false,
             encoder_name,
             hardware,
@@ -1968,7 +1980,17 @@ impl FrameSink for Encoder {
         self.written += 1;
         let result = self.drain();
         let send_elapsed = send_started.elapsed();
-        if (!converted_was_writable
+        self.copy_us_total = self.copy_us_total.saturating_add(copy_elapsed.as_micros());
+        self.writable_us_total = self
+            .writable_us_total
+            .saturating_add(writable_elapsed.as_micros());
+        self.convert_us_total = self
+            .convert_us_total
+            .saturating_add(convert_elapsed.as_micros());
+        self.send_drain_us_total = self
+            .send_drain_us_total
+            .saturating_add(send_elapsed.as_micros());
+        if !converted_was_writable
             || writable_elapsed >= Duration::from_millis(50)
             || copy_elapsed >= Duration::from_millis(50)
             || convert_elapsed >= Duration::from_millis(50)
@@ -2026,7 +2048,21 @@ impl FrameSink for Encoder {
         }
         self.output
             .write_trailer()
-            .map_err(|error| ffi::fail("write trailer", &self.path, error))
+            .map_err(|error| ffi::fail("write trailer", &self.path, error))?;
+        log::info!(
+            "DIAGNOSTIC event=encoder.summary encoder={} hardware={} width={} height={} deep={} frames={} rgba_copy_us_total={} make_writable_us_total={} rgba_to_yuv_us_total={} send_drain_us_total={}",
+            self.encoder_name,
+            self.hardware,
+            self.width,
+            self.height,
+            self.deep,
+            self.written,
+            self.copy_us_total,
+            self.writable_us_total,
+            self.convert_us_total,
+            self.send_drain_us_total
+        );
+        Ok(())
     }
 }
 
