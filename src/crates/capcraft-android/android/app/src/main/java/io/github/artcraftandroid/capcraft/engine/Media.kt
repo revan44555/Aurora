@@ -102,6 +102,12 @@ object Media {
             )
 
             setPhase("open_input")
+            cancellationHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) {
+                    runCatching { cancellationSignal.cancel() }
+                    input?.let { stream -> runCatching { stream.close() } }
+                }
+            }
             val openStarted = SystemClock.elapsedRealtimeNanos()
             input = openCancellableInput(resolver, uri, cancellationSignal)
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
@@ -110,12 +116,6 @@ object Media {
             // Closing the provider stream from the Job cancellation callback is important:
             // ensureActive() alone cannot interrupt a read that is already blocked.
             val activeInput = requireNotNull(input)
-            cancellationHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
-                if (cause is CancellationException) {
-                    runCatching { cancellationSignal.cancel() }
-                    runCatching { activeInput.close() }
-                }
-            }
 
             setPhase("stage_open")
             val stagingOutput = requireNotNull(atomic).startWrite()
