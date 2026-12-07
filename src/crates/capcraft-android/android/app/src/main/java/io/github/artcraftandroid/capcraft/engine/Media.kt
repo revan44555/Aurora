@@ -384,7 +384,7 @@ object Media {
     }
 
     /** Removes only the newest matching index entries, preserving older imports of the same URI. */
-    private fun removeImportedUris(projectPath: String, uris: List<String>) {
+    internal fun removeImportedUris(projectPath: String, uris: List<String>) {
         if (uris.isEmpty()) return
         synchronized(indexLock) {
             val atomic = AtomicFile(File(projectPath, IMPORTED))
@@ -412,7 +412,7 @@ object Media {
         }
     }
 
-    private fun appendImportedUris(projectPath: String, uris: List<String>) {
+    internal fun appendImportedUris(projectPath: String, uris: List<String>) {
         if (uris.isEmpty()) return
         synchronized(indexLock) {
             val indexFile = File(projectPath, IMPORTED)
