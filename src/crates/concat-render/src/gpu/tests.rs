@@ -2177,12 +2177,13 @@ fn the_fisheye_fills_the_frame() {
     }
 }
 
-/// The GLES recovery constructor must never silently choose Vulkan or
-/// another backend. Availability is optional on hosted CI and other hosts;
-/// Android device tests exercise it where the phone exposes GLES.
+/// The GLES recovery path must open GL and render a real frame, not merely
+/// create an adapter. This catches backend-selection, shader, render-target,
+/// and readback failures on Mesa CI; Android device tests still verify the
+/// phone driver's behavior.
 #[test]
-fn the_gl_recovery_constructor_only_opens_gl() {
-    let Some(gpu) = WgpuCompositor::gl() else {
+fn the_gl_recovery_compositor_renders_on_gl_backend() {
+    let Some(mut gpu) = WgpuCompositor::gl() else {
         assert!(
             std::env::var_os("CONCAT_REQUIRE_GL").is_none(),
             "CONCAT_REQUIRE_GL is set and no OpenGL adapter is usable"
@@ -2190,6 +2191,21 @@ fn the_gl_recovery_constructor_only_opens_gl() {
         return;
     };
     assert_eq!(gpu.adapter_info().backend, wgpu::Backend::Gl);
+
+    let frame = gpu.render(&plan(
+        4,
+        4,
+        vec![layer(solid(4, 4, [37, 149, 221, 255]))],
+    ));
+    let pixel = frame.pixel(2, 2).expect("GL compositor should return a pixel");
+    for (actual, expected) in pixel[..3].iter().zip([37, 149, 221]) {
+        assert!(
+            actual.abs_diff(expected) <= 2,
+            "GL compositor returned {pixel:?}, expected [37, 149, 221, 255]"
+        );
+    }
+    assert_eq!(pixel[3], 255);
+    assert!(!gpu.lost(), "GL compositor must remain usable after readback");
 }
 
 /// The software-only constructor opens the software adapter and nothing
