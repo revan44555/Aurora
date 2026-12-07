@@ -4278,17 +4278,21 @@ mod tests {
             preset: "ultrafast".to_owned(),
             ..EncodeOptions::default()
         };
-        let Ok(mut source_encoder) = Encoder::create(
+        let mut source_encoder = match Encoder::create(
             &source,
             64,
             64,
             FrameRate::THIRTY,
             &source_options,
-            true,
-            Signal::Sdr,
-        ) else {
-            let _ = std::fs::remove_dir_all(&root);
-            return; // no software H.264 encoder in this FFmpeg build
+        ) {
+            Ok(encoder) => encoder,
+            Err(error) if std::env::var_os("CONCAT_REQUIRE_NV12").is_some() => {
+                panic!("CI requires a software H.264 encoder for the NV12 export test: {error}");
+            }
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(&root);
+                return; // no software H.264 encoder in this FFmpeg build
+            }
         };
         for frame in 0..6 {
             let mut picture = Frame::black(64, 64);
