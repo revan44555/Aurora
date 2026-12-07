@@ -44,7 +44,7 @@ env:
 jobs:
   apk:
     name: APK
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
@@ -78,7 +78,15 @@ jobs:
       # the EGL and GL libraries as well as Vulkan. Without them the adapter is missing and
       # CONCAT_REQUIRE_GL fails the job.
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev pkg-config libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev libpostproc-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev pkg-config libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev libpostproc-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          # concat-media uses FFmpeg 7+ side-data APIs. Ubuntu 24.04 ships 6.1,
+          # which lacks av_frame_side_data_new and AVCodecContext decoded_side_data.
+          pkg-config --atleast-version=61.2.100 libavcodec
+          pkg-config --atleast-version=59.3.100 libavutil
+          pkg-config --modversion libavcodec
+          pkg-config --modversion libavutil
 
       # the Rust release src/rust-toolchain.toml names, with the phone's standard library
       - name: Install Rust
