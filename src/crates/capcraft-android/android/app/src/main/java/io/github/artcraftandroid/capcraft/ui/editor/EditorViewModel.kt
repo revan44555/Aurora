@@ -930,7 +930,16 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun fillAll(fill: Boolean) {
         val main = timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN } ?: return
         val batch = org.json.JSONArray()
-        main.clips.forEach { c -> batch.put(JSONObject().put("op", "setClipTransform").put("clipId", c.id).put("scale", if (fill) 1.0 else 1.0)) }
+        main.clips.forEach { c ->
+            batch.put(
+                JSONObject()
+                    .put("op", "frameClip")
+                    .put("clipId", c.id)
+                    .put("framing", if (fill) "fill" else "fit")
+                    // Apply the framing at the clip's first frame; keyed properties keep their later keys.
+                    .put("at", 0.0),
+            )
+        }
         edit { applyBatch(batch.toString()) }
     }
 
