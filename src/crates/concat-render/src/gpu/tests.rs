@@ -2522,6 +2522,12 @@ fn asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference() {
         );
         return;
     }
+    assert!(
+        gpu.target
+            .as_ref()
+            .is_some_and(|target| target.staging.is_none()),
+        "NV12 readback must not allocate the larger RGBA staging buffer"
+    );
     assert!(gpu.submit_nv12(&plans[1], YuvRange::Limited));
     assert!(gpu.submit_nv12(&plans[2], YuvRange::Limited));
     assert!(
