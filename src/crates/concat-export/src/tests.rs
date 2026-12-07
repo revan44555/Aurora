@@ -3,6 +3,14 @@
 
 //! Regression tests for this module.
 
+    #[test]
+    fn export_canvas_helpers_keep_the_shared_opaque_black_contract() {
+        assert_eq!(opaque_black(), concat_project::model::OPAQUE_BLACK);
+        assert_eq!(over_black([255, 128, 64, 128]), [128, 64, 32, 255]);
+        assert_eq!(over_black([255, 128, 64, 0]), [0, 0, 0, 255]);
+        assert_eq!(over_black([1, 2, 3, 255]), [1, 2, 3, 255]);
+    }
+
     /// A treatment on track 1 runs over what track 0 drew and not over what
     /// track 2 draws on top of it, and its strength blends the result back.
     #[test]
@@ -1258,18 +1266,35 @@
             detail: "the encoder took no frame for 10 seconds".to_owned(),
             hardware,
         };
+        // Exercise the same error-to-retry classification used by the
+        // encoder worker: the message is preserved and only a hardware
+        // stall is eligible for one software-encoder retry.
+        let retry = |error: &concat_media::Error,
+                     options: &mut EncodeOptions,
+                     frame,
+                     total| {
+            let message = error.to_string();
+            again_in_software(
+                &message,
+                error.stalled_on_hardware(),
+                options,
+                frame,
+                total,
+            )
+        };
+
         let mut options = EncodeOptions::default();
-        again_in_software(&stall(true), &mut options, 120, 480)
+        retry(&stall(true), &mut options, 120, 480)
             .expect("the first stall on hardware goes again");
         assert!(options.software_only, "and goes again on the CPU");
 
         // Once: a stall on the CPU, or anything else, then fails.
-        let error = again_in_software(&stall(false), &mut options, 30, 480)
+        let error = retry(&stall(false), &mut options, 30, 480)
             .expect_err("the CPU stalling too ends the export");
         assert!(error.contains("software encoder"), "{error}");
         assert!(error.contains("took no frame for 10 seconds"), "{error}");
         assert!(options.software_only);
-        let error = again_in_software(&stall(true), &mut options, 30, 480)
+        let error = retry(&stall(true), &mut options, 30, 480)
             .expect_err("never a third pass, whatever the encoder says");
         assert!(error.contains("failed too"), "{error}");
 
@@ -1277,7 +1302,7 @@
         // said as it always was.
         let mut cpu_first = EncodeOptions::default();
         assert_eq!(
-            again_in_software(&stall(false), &mut cpu_first, 30, 480),
+            retry(&stall(false), &mut cpu_first, 30, 480),
             Err("encode failed for out.mp4: the encoder took no frame for 10 seconds".to_owned())
         );
         let refused = concat_media::Error::Ffi {
@@ -1286,7 +1311,7 @@
             detail: "No space left on device".to_owned(),
         };
         let mut options = EncodeOptions::default();
-        assert!(again_in_software(&refused, &mut options, 30, 480).is_err());
+        assert!(retry(&refused, &mut options, 30, 480).is_err());
         assert!(!cpu_first.software_only && !options.software_only);
     }
 

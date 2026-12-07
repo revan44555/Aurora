@@ -34,19 +34,6 @@ pub struct PreviewFrameRequest {
     pub canvas: [u8; 4],
 }
 
-/// A straight `[r, g, b, a]` canvas laid over opaque black: what a frame
-/// with no alpha to keep shows where nothing covers it.
-fn over_black([r, g, b, a]: [u8; 4]) -> [u8; 4] {
-    let weigh = |level: u8| ((u16::from(level) * u16::from(a) + 127) / 255) as u8;
-    [weigh(r), weigh(g), weigh(b), 255]
-}
-
-/// The canvas of a request that does not name one: what every frame had
-/// before there was a choice. Not `[u8; 4]`'s default, which is clear.
-fn opaque_black() -> [u8; 4] {
-    concat_project::model::OPAQUE_BLACK
-}
-
 /// The signal a timeline of `space` is drawn for (`FramePlan::output`).
 pub fn output_of(space: ColorSpace) -> Signal {
     match space {

@@ -59,6 +59,18 @@ use serde::Deserialize;
 /// another source of render latency on slower mobile devices.
 static LAST_SLOW_EXPORT_FRAME_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
+// Shared by export requests and monitor preview: keep the default canvas and
+// alpha flattening rules identical in both paths.
+fn opaque_black() -> [u8; 4] {
+    concat_project::model::OPAQUE_BLACK
+}
+
+/// A straight [r, g, b, a] canvas laid over opaque black.
+fn over_black([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let weigh = |level: u8| ((u16::from(level) * u16::from(a) + 127) / 255) as u8;
+    [weigh(r), weigh(g), weigh(b), 255]
+}
+
 #[cfg(test)]
 static NV12_EXPORT_JOBS_FOR_TEST: AtomicU64 = AtomicU64::new(0);
 

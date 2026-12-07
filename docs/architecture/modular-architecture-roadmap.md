@@ -84,6 +84,7 @@
 - [x] Separate playback specs and PCM cache reading behind the existing `playback::ClipSpec`, `playback::audible`, and playback engine API paths.
 - [ ] Refactor host playback and Android session/UI boundaries.
 - [ ] Run the expanded Release CI crate suites, Android JVM tests, APK/ABI checks, and device journeys where hardware is available.
+  - [ ] Re-run the Release workflow after the `concat-export` shared canvas helpers and hardware-encoder retry regression tests compile cleanly.
 - [ ] Review the complete diff for public API, document compatibility, performance, and dependency regressions before one consolidated commit and one push.
 
 ## Validation gates
