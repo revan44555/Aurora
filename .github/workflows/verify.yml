@@ -16,9 +16,9 @@ permissions:
   contents: read
 
 concurrency:
-  # A newer commit supersedes an older verification on the same ref.
+  # Preserve test evidence while newer commits wait for the current verification.
   group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
