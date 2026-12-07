@@ -477,6 +477,39 @@ mod tests {
         assert_eq!(frame.pixel(4, 2), Some([255, 255, 255, 255]));
     }
 
+    /// An opaque, untreated, full-frame video is an exact source copy.
+    /// This guards the fast path used by the common mobile preview case.
+    #[test]
+    fn an_opaque_aligned_video_is_copied_without_changing_pixels() {
+        use crate::Compositor;
+        use crate::plan::{FramePlan, PlannedLayer, detached_clip};
+        let (width, height) = (17, 11);
+        let mut source = concat_core::Frame::transparent(width, height);
+        for y in 0..height {
+            for x in 0..width {
+                source.set_pixel(
+                    x,
+                    y,
+                    [
+                        (x * 13) as u8,
+                        (y * 19) as u8,
+                        ((x * 7 + y * 11) % 256) as u8,
+                        255,
+                    ],
+                );
+            }
+        }
+        let plan = FramePlan {
+            layers: vec![PlannedLayer::picture(
+                detached_clip(),
+                std::sync::Arc::new(source.clone()),
+            )],
+            ..FramePlan::empty(width, height)
+        };
+        let rendered = super::CpuCompositor.render(&plan);
+        assert_eq!(rendered.pixels(), source.pixels());
+    }
+
     /// On a see-through canvas the frame keeps its alpha: clear where
     /// nothing covers it, opaque under an opaque picture, and as covered
     /// as a half-faded picture is, in that picture's own colour (#456).
