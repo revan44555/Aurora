@@ -2050,9 +2050,11 @@ impl FrameSink for Encoder {
             .write_trailer()
             .map_err(|error| ffi::fail("write trailer", &self.path, error))?;
         log::info!(
-            "DIAGNOSTIC event=encoder.summary encoder={} hardware={} width={} height={} deep={} frames={} rgba_copy_us_total={} make_writable_us_total={} rgba_to_yuv_us_total={} send_drain_us_total={}",
+            "DIAGNOSTIC event=encoder.summary encoder={} hardware={} pixel_format={:?} range={:?} width={} height={} deep={} frames={} rgba_copy_us_total={} make_writable_us_total={} rgba_to_yuv_us_total={} send_drain_us_total={}",
             self.encoder_name,
             self.hardware,
+            self.converted.format(),
+            self.color_range,
             self.width,
             self.height,
             self.deep,
