@@ -570,8 +570,7 @@ impl HeldStills {
 const STILLS_HELD: usize = 24;
 
 fn still_frame_budget(cache_bytes: usize) -> usize {
-    // Reserve at most one eighth of the frame-cache budget, with a small
-    // floor for low-memory devices and a ceiling for title-drag retention.
+    // Target one eighth of the frame-cache budget, clamped to 8-128 MiB.
     (cache_bytes / 8).clamp(8 * 1024 * 1024, 128 * 1024 * 1024)
 }
 
