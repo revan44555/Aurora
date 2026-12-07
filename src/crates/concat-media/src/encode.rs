@@ -1205,6 +1205,10 @@ pub struct Encoder {
     /// Reused input storage for RGB frames. The scaler consumes it synchronously,
     /// so unlike the encoder output it is safe to overwrite for the next frame.
     rgba: Video,
+    /// Reused YUV output storage. sws_scale writes into this frame; make it
+    /// writable first because an encoder may still hold a reference to the
+    /// previous submission.
+    converted: Video,
     /// The encoder's time base, and the stream's after the header was
     /// written - the muxer is free to pick its own.
     encoder_time_base: ffmpeg::Rational,
@@ -1674,6 +1678,7 @@ impl Encoder {
                 width,
                 height,
             ),
+            converted: Video::new(pixel_format, width, height),
             encoder_time_base: time_base,
             stream_time_base,
             width,
@@ -1921,36 +1926,53 @@ impl FrameSink for Encoder {
         if let Some(light) = &mut self.light {
             light.measure(frame.pixels());
         }
+        let writable_started = Instant::now();
+        let converted_was_writable =
+            unsafe { ffmpeg::sys::av_frame_is_writable(self.converted.as_ptr()) > 0 };
+        let writable = unsafe {
+            ffmpeg::sys::av_frame_make_writable(self.converted.as_mut_ptr())
+        };
+        if writable < 0 {
+            return Err(ffi::fail(
+                "make encoder frame writable",
+                &self.path,
+                ffmpeg::Error::from(writable),
+            ));
+        }
+        let writable_elapsed = writable_started.elapsed();
+
         let convert_started = Instant::now();
-        let mut converted = Video::empty();
         self.scaler
-            .run(&self.rgba, &mut converted)
+            .run(&self.rgba, &mut self.converted)
             .map_err(|error| ffi::fail("convert", &self.path, error))?;
         let convert_elapsed = convert_started.elapsed();
-        converted.set_pts(Some(self.written as i64));
+        self.converted.set_pts(Some(self.written as i64));
         // The frame says what its numbers span, the same as the stream
         // does: a hardware encoder reads it off the frame.
         // SAFETY: `converted` is a live frame the scaler just filled; the
         // range is a plain field the encoder reads with the picture.
         unsafe {
-            (*converted.as_mut_ptr()).color_range = self.color_range.into();
+            (*self.converted.as_mut_ptr()).color_range = self.color_range.into();
         }
 
         let send_started = Instant::now();
-        self.send(Some(&converted))?;
+        self.send(Some(&self.converted))?;
         self.written += 1;
         let result = self.drain();
         let send_elapsed = send_started.elapsed();
-        if (copy_elapsed >= Duration::from_millis(50)
+        if (writable_elapsed >= Duration::from_millis(50)
+            || copy_elapsed >= Duration::from_millis(50)
             || convert_elapsed >= Duration::from_millis(50)
             || send_elapsed >= Duration::from_millis(50))
             && should_log_slow_encoder_frame()
         {
             log::warn!(
-                "DIAGNOSTIC event=encoder.frame_slow frame={} encoder={} hardware={} copy_us={} convert_us={} send_drain_us={}",
+                "DIAGNOSTIC event=encoder.frame_slow frame={} encoder={} hardware={} output_frame_was_writable={} make_writable_us={} copy_us={} convert_us={} send_drain_us={}",
                 self.written.saturating_sub(1),
                 self.encoder_name,
                 self.hardware,
+                converted_was_writable,
+                writable_elapsed.as_micros(),
                 copy_elapsed.as_micros(),
                 convert_elapsed.as_micros(),
                 send_elapsed.as_micros()
