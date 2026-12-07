@@ -84,6 +84,7 @@ object Media {
             setPhase("display_name")
             val nameStarted = SystemClock.elapsedRealtimeNanos()
             val name = safeName(displayName(resolver, uri))
+            coroutineContext.ensureActive()
             val nameElapsedMs = (SystemClock.elapsedRealtimeNanos() - nameStarted) / 1_000_000L
 
             setPhase("reserve_destination")
@@ -92,10 +93,12 @@ object Media {
             reservation = reserved.second
             reservationRef.set(reserved.second)
             atomic = AtomicFile(destination)
+            coroutineContext.ensureActive()
 
             setPhase("mime_lookup")
             val mimeStarted = SystemClock.elapsedRealtimeNanos()
             val mime = resolver.getType(uri) ?: "unknown"
+            coroutineContext.ensureActive()
             val mimeElapsedMs = (SystemClock.elapsedRealtimeNanos() - mimeStarted) / 1_000_000L
             val extension = destination.extension.ifBlank { "unknown" }
             diagnosticEvent(
@@ -116,6 +119,7 @@ object Media {
                 openCancellableInput(resolver, uri, cancellationSignal)
             }
             input = openedInput.first
+            coroutineContext.ensureActive()
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
             diagnosticEvent(
                 "media_import.input_opened",
