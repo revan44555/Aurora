@@ -34,7 +34,7 @@ Android's MediaCodec API explicitly supports an encoder input Surface via create
 
 ## Aurora code-path findings on main
 
-Repository revision inspected: 9eb63cb203c892f35860b31325cae6b58172243e.
+Repository revision inspected: 33843af7085b97eb0f130da4addfb2c941da8ec8.
 
 ### Implementation status on main (2026-12-07)
 
