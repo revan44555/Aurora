@@ -1,6 +1,6 @@
 # Aurora modular architecture roadmap
 
-**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress. A targeted export-engine CI workflow is being added so export refactors are tested without making the fast Verify job slower.
+**Status:** first modularization pass landed; Verify CI passed on `920087f`. Follow-up modularization is in progress. A targeted export-engine CI workflow is being added so export refactors are tested without making the fast Verify job slower. Its runner is aligned with Release on Ubuntu 26.04 because Ubuntu 24.04 only provides FFmpeg 6.1, below the engine's FFmpeg 7 API requirement.
 **Baseline:** `5146d53ef36395d7cef086a661653d016e130647` on `main`.
 **Constraint:** preserve document compatibility, public crate APIs, playback/render/export behavior, and current performance characteristics unless a separately measured change is justified.
 
