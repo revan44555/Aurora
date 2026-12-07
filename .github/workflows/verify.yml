@@ -1,0 +1,62 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - '.github/workflows/verify.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - '.github/workflows/verify.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  rust-core:
+    name: Rust core regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@v7
+
+      - name: Install pinned Rust toolchain
+        working-directory: src
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: verify-core
+
+      - name: Test dependency-free core crate
+        working-directory: src
+        run: cargo test --locked -p concat-core --lib
+
+      - name: Record verification identity
+        if: always()
+        run: |
+          {
+            echo "## Verification identity"
+            echo "- Commit: `$GITHUB_SHA`"
+            echo "- Runner: `$RUNNER_OS` / `$ImageOS`"
+            echo "- Rust: `$(rustc --version 2>&1 || true)`"
+            echo "- Cargo: `$(cargo --version 2>&1 || true)`"
+            echo "- Result: `${{ job.status }}`"
+          } >> "$GITHUB_STEP_SUMMARY"
