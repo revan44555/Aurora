@@ -112,6 +112,7 @@ jobs:
           CONCAT_TEST_NV12: "1"
         run: |
           cargo test --locked -p concat-render --lib yuv::tests
+          cargo test --locked -p concat-render --lib memory_budget_tests
           cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
           cargo test --locked -p concat-render --lib asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference
           cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
