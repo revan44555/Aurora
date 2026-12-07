@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use concat_core::frame::{Depth, Frame, Signal};
 use concat_core::time::FrameRate;
+use concat_core::yuv::{Nv12, YuvRange};
 use ffmpeg_the_third as ffmpeg;
 use ffmpeg_the_third::codec::encoder;
 use ffmpeg_the_third::format::{self, Pixel};
@@ -42,6 +43,22 @@ fn should_log_slow_encoder_frame() -> bool {
 pub trait FrameSink {
     /// Accepts one frame. Frames must all be the size the sink was opened with.
     fn write_frame(&mut self, frame: &Frame) -> Result<()>;
+
+    /// Whether [`FrameSink::write_nv12`] takes frames from this sink. False
+    /// by default; the caller keeps the RGBA path when it is.
+    fn accepts_nv12(&self) -> bool {
+        false
+    }
+
+    /// Accepts one frame already converted to NV12 on the GPU, so the
+    /// sink does not convert it on the CPU. Errors where the sink takes
+    /// RGBA only.
+    fn write_nv12(&mut self, _frame: &Nv12) -> Result<()> {
+        Err(Error::Io {
+            path: PathBuf::new(),
+            source: std::io::Error::other("this sink takes RGBA frames, not NV12"),
+        })
+    }
 
     /// Flushes and closes. Always call this - a dropped sink produces a
     /// truncated file, because the encoder never got to write its trailer.
@@ -1897,6 +1914,115 @@ fn until_ended<S>(
 }
 
 impl FrameSink for Encoder {
+    fn accepts_nv12(&self) -> bool {
+        !self.deep && matches!(self.converted.format(), Pixel::NV12 | Pixel::YUV420P)
+    }
+
+    fn write_nv12(&mut self, frame: &Nv12) -> Result<()> {
+        if frame.width != self.width || frame.height != self.height {
+            return Err(Error::FrameSizeMismatch {
+                want_width: self.width,
+                want_height: self.height,
+                got_width: frame.width,
+                got_height: frame.height,
+            });
+        }
+        if self.finished {
+            return Err(Error::Io {
+                path: self.path.clone(),
+                source: std::io::Error::other("encoder was already finished"),
+            });
+        }
+        if self.deep {
+            return Err(Error::Io {
+                path: self.path.clone(),
+                source: std::io::Error::other("an HDR file takes sixteen-bit frames"),
+            });
+        }
+        let want = if self.color_range == ffmpeg::color::Range::JPEG {
+            YuvRange::Full
+        } else {
+            YuvRange::Limited
+        };
+        if frame.range != want {
+            return Err(Error::Io {
+                path: self.path.clone(),
+                source: std::io::Error::other("the YUV frame is in another range than the file"),
+            });
+        }
+        let semi_planar = match self.converted.format() {
+            Pixel::NV12 => true,
+            Pixel::YUV420P => false,
+            _ => {
+                return Err(Error::Io {
+                    path: self.path.clone(),
+                    source: std::io::Error::other("this encoder does not take NV12 frames"),
+                });
+            }
+        };
+        let writable = unsafe { ffmpeg::sys::av_frame_make_writable(self.converted.as_mut_ptr()) };
+        if writable < 0 {
+            return Err(ffi::fail(
+                "make encoder frame writable",
+                &self.path,
+                ffmpeg::Error::from(writable),
+            ));
+        }
+
+        // The planes are copied row by row, because the encoder's buffers
+        // carry their own padding: the source row is `width` visible bytes.
+        let width = self.width as usize;
+        let rows = self.height as usize;
+        {
+            let stride = self.converted.stride(0);
+            let source = frame.y_plane();
+            let dest = self.converted.data_mut(0);
+            for row in 0..rows {
+                let from = row * frame.y_stride;
+                dest[row * stride..row * stride + width]
+                    .copy_from_slice(&source[from..from + width]);
+            }
+        }
+        let half = width / 2;
+        let source = frame.uv_plane();
+        if semi_planar {
+            let stride = self.converted.stride(1);
+            let dest = self.converted.data_mut(1);
+            for row in 0..rows / 2 {
+                let from = row * frame.uv_stride;
+                dest[row * stride..row * stride + width]
+                    .copy_from_slice(&source[from..from + width]);
+            }
+        } else {
+            // Planar 4:2:0 keeps U and V in separate planes; NV12 interleaves
+            // them, so split each pair as it is copied.
+            let (u_stride, v_stride) = (self.converted.stride(1), self.converted.stride(2));
+            for row in 0..rows / 2 {
+                let from = row * frame.uv_stride;
+                for x in 0..half {
+                    let u = source[from + 2 * x];
+                    let v = source[from + 2 * x + 1];
+                    self.converted.data_mut(1)[row * u_stride + x] = u;
+                    self.converted.data_mut(2)[row * v_stride + x] = v;
+                }
+            }
+        }
+
+        self.converted.set_pts(Some(self.written as i64));
+        // SAFETY: as in write_frame: the range is a plain field the encoder
+        // reads with the picture.
+        unsafe {
+            (*self.converted.as_mut_ptr()).color_range = self.color_range.into();
+        }
+        let mut submitted = Video::empty();
+        std::mem::swap(&mut self.converted, &mut submitted);
+        let send_result = self.send(Some(&submitted));
+        std::mem::swap(&mut self.converted, &mut submitted);
+        send_result?;
+        self.written += 1;
+        self.drain()
+    }
+
     fn write_frame(&mut self, frame: &Frame) -> Result<()> {
         if frame.width() != self.width || frame.height() != self.height {
             return Err(Error::FrameSizeMismatch {
@@ -2416,6 +2542,127 @@ mod tests {
         }
         assert_eq!(count, FRAMES, "every encoded frame should decode back");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Rec. 709 RGBA to limited-range NV12 on the CPU: the arithmetic the GPU
+    /// kernel runs, so an NV12 frame built here stands for one built there.
+    fn bt709_limited_nv12(frame: &Frame) -> concat_core::yuv::Nv12 {
+        use concat_core::yuv::{Nv12, YuvRange};
+        let (width, height) = (frame.width() as usize, frame.height() as usize);
+        let code_y = |y: f32| (16.0 + 219.0 * y).clamp(16.0, 235.0);
+        let code_c = |c: f32| (128.0 + 224.0 * c).clamp(16.0, 240.0);
+        let at = |x: usize, y: usize| {
+            let p = &frame.pixels()[(y * width + x) * 4..][..4];
+            [
+                p[0] as f32 / 255.0,
+                p[1] as f32 / 255.0,
+                p[2] as f32 / 255.0,
+            ]
+        };
+        let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let uv = |x: usize, y: usize| {
+            let c = at(x, y);
+            let yp = luma(c);
+            [code_c((c[2] - yp) / 1.8556), code_c((c[0] - yp) / 1.5748)]
+        };
+        let mut data = vec![0u8; width * height + width * (height / 2)];
+        for y in 0..height {
+            for x in 0..width {
+                data[y * width + x] = code_y(luma(at(x, y))).round() as u8;
+            }
+        }
+        let base = width * height;
+        for cy in 0..height / 2 {
+            for cx in 0..width / 2 {
+                let (x, y) = (cx * 2, cy * 2);
+                let s = [uv(x, y), uv(x + 1, y), uv(x, y + 1), uv(x + 1, y + 1)];
+                let u = s.iter().map(|v| v[0]).sum::<f32>() * 0.25;
+                let v = s.iter().map(|v| v[1]).sum::<f32>() * 0.25;
+                let at = base + cy * width + cx * 2;
+                data[at] = u.round() as u8;
+                data[at + 1] = v.round() as u8;
+            }
+        }
+        Nv12 {
+            width: frame.width(),
+            height: frame.height(),
+            range: YuvRange::Limited,
+            y_stride: width,
+            uv_stride: width,
+            data,
+        }
+    }
+
+    /// Frames handed over as NV12 come out as the same picture as frames
+    /// handed over as RGBA: the planes land where the encoder reads them,
+    /// the range and timing are the same, and the only difference is
+    /// rounding in the conversion.
+    #[test]
+    fn an_nv12_frame_encodes_like_the_rgba_frame_it_came_from() {
+        use crate::decode::{DecodeOptions, Decoder, FrameSource};
+        let dir =
+            std::env::temp_dir().join(format!("concat-media-nv12-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let options = EncodeOptions {
+            codec: VideoCodec::H264,
+            preset: "ultrafast".to_owned(),
+            hardware: false,
+            ..EncodeOptions::default()
+        };
+        let mut frame = Frame::black(64, 48);
+        for y in 0..48u32 {
+            for x in 0..64u32 {
+                let at = ((y * 64 + x) * 4) as usize;
+                let px = &mut frame.pixels_mut()[at..at + 4];
+                px.copy_from_slice(&[(x * 4) as u8, (y * 5) as u8, 128, 255]);
+            }
+        }
+        let nv12 = bt709_limited_nv12(&frame);
+
+        let rgba_path = dir.join("rgba.mp4");
+        let mut rgba = Encoder::create(&rgba_path, 64, 48, FrameRate::THIRTY, &options)
+            .expect("opens the RGBA file");
+        assert!(
+            rgba.accepts_nv12(),
+            "the test encoder must take NV12 frames for this test to mean anything"
+        );
+        rgba.write_frame(&frame).expect("writes RGBA");
+        rgba.finish().expect("finishes");
+
+        let nv_path = dir.join("nv12.mp4");
+        let mut planar = Encoder::create(&nv_path, 64, 48, FrameRate::THIRTY, &options)
+            .expect("opens the NV12 file");
+        planar.write_nv12(&nv12).expect("writes NV12");
+        planar.finish().expect("finishes");
+
+        let first = |path: &std::path::Path| {
+            let mut decoder = Decoder::open(path, &DecodeOptions::default()).expect("opens");
+            decoder
+                .next_frame()
+                .expect("decodes")
+                .expect("one frame")
+                .pixels()
+                .to_vec()
+        };
+        let a = first(&rgba_path);
+        let b = first(&nv_path);
+        assert_eq!(a.len(), b.len());
+        let mut total = 0u64;
+        let mut worst = 0u8;
+        for (x, y) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+            for channel in 0..3 {
+                let d = x[channel].abs_diff(y[channel]);
+                total += u64::from(d);
+                worst = worst.max(d);
+            }
+        }
+        let mean = total as f64 / (a.len() / 4 * 3) as f64;
+        assert!(
+            mean < 3.0,
+            "mean channel difference {mean:.2}, worst {worst}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

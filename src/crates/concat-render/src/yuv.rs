@@ -25,44 +25,7 @@ use std::sync::mpsc;
 use concat_core::frame::Frame;
 use wgpu::util::DeviceExt;
 
-/// The levels the output is written in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum YuvRange {
-    /// Video range, 16-235 luma and 16-240 chroma. What players expect.
-    Limited,
-    /// Full range, 0-255 everywhere.
-    Full,
-}
-
-/// One frame as NV12: a luma plane, then interleaved chroma (U, V) at half
-/// resolution in both directions. Each row is `y_stride` (luma) or
-/// `uv_stride` (chroma) bytes, the padding after the visible bytes is zero.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Nv12 {
-    /// Visible width in pixels. Always even.
-    pub width: u32,
-    /// Visible height in pixels. Always even.
-    pub height: u32,
-    /// Bytes from one luma row to the next.
-    pub y_stride: usize,
-    /// Bytes from one chroma row to the next.
-    pub uv_stride: usize,
-    /// The luma plane (`y_stride * height` bytes), then the chroma plane
-    /// (`uv_stride * height / 2` bytes).
-    pub data: Vec<u8>,
-}
-
-impl Nv12 {
-    /// The luma plane, padding included.
-    pub fn y_plane(&self) -> &[u8] {
-        &self.data[..self.y_stride * self.height as usize]
-    }
-
-    /// The chroma plane, padding included.
-    pub fn uv_plane(&self) -> &[u8] {
-        &self.data[self.y_stride * self.height as usize..]
-    }
-}
+pub use concat_core::yuv::{Nv12, YuvRange};
 
 /// Words per luma row, and per chroma row: both `ceil(width / 4)`.
 fn words_per_row(width: u32) -> u32 {
@@ -383,6 +346,7 @@ impl Nv12Converter {
         Ok(Nv12 {
             width,
             height,
+            range,
             y_stride: yw as usize * 4,
             uv_stride: uvw as usize * 4,
             data,
@@ -460,6 +424,7 @@ pub fn reference(frame: &Frame, range: YuvRange) -> Result<Nv12, String> {
     Ok(Nv12 {
         width,
         height,
+        range,
         y_stride,
         uv_stride,
         data,

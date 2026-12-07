@@ -24,6 +24,7 @@ pub mod retime;
 pub mod shader;
 pub mod time;
 pub mod timeline;
+pub mod yuv;
 
 pub use frame::Frame;
 pub use retime::SpeedCurve;
