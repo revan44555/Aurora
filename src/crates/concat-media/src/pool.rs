@@ -570,8 +570,10 @@ impl HeldStills {
 const STILLS_HELD: usize = 24;
 
 fn still_frame_budget(cache_bytes: usize) -> usize {
-    // Target one eighth of the frame-cache budget, clamped to 8-128 MiB.
-    (cache_bytes / 8).clamp(8 * 1024 * 1024, 128 * 1024 * 1024)
+    // Retained stills share the frame-cache budget rather than adding a fixed
+    // minimum on small devices. The combined managed budget is at most 9/8
+    // of the frame-cache budget; desktop-sized pools retain the 128 MiB cap.
+    cache_bytes.div_ceil(8).clamp(1, 128 * 1024 * 1024)
 }
 
 fn app_memory_class_limit() -> Option<u64> {
@@ -618,9 +620,12 @@ impl ReaderPool {
         Self::frame_budget_for(total_memory, None)
     }
 
-    /// Bounds the machine-sized cache by a quarter of Android's application memory class.
-    /// This leaves room for decoder buffers, the JVM, audio, GPU textures and the editor itself.
-    /// When no app limit is supplied, desktop and existing callers retain the physical-RAM policy.
+    /// Bounds the combined frame-cache and retained-still budget by a quarter
+    /// of Android's approximate application memory class. Retained stills reserve
+    /// one eighth of the frame-cache budget, so the frame cache receives 8/9 of
+    /// that combined allowance. No desktop-sized minimum is imposed on phones.
+    /// When no app limit is supplied, desktop and existing callers retain the
+    /// physical-RAM policy.
     pub fn frame_budget_for(total_memory: Option<u64>, app_memory_limit: Option<u64>) -> usize {
         const MB: u64 = 1024 * 1024;
         let machine_budget = match total_memory {
@@ -629,7 +634,14 @@ impl ReaderPool {
         };
         let bytes = app_memory_limit
             .filter(|limit| *limit > 0)
-            .map(|limit| machine_budget.min((limit / 4).clamp(32 * MB, 256 * MB)))
+            .map(|limit| {
+                let combined_budget = limit / 4;
+                // floor(combined_budget * 8 / 9), written without a
+                // potentially overflowing multiplication.
+                let frame_budget =
+                    (combined_budget / 9) * 8 + (combined_budget % 9) * 8 / 9;
+                machine_budget.min(frame_budget)
+            })
             .unwrap_or(machine_budget);
         usize::try_from(bytes).unwrap_or(usize::MAX)
     }

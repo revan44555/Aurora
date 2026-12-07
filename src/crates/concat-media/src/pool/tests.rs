@@ -364,13 +364,41 @@
         const MB: u64 = 1024 * 1024;
         assert_eq!(
             ReaderPool::frame_budget_for(None, Some(256 * MB)),
-            64 * MB as usize
+            (256 * MB / 4 / 9 * 8 + (256 * MB / 4 % 9) * 8 / 9) as usize
         );
         assert_eq!(
             ReaderPool::frame_budget_for(None, Some(512 * MB)),
-            128 * MB as usize
+            (512 * MB / 4 / 9 * 8 + (512 * MB / 4 % 9) * 8 / 9) as usize
         );
         assert_eq!(ReaderPool::frame_budget_for(None, None), 512 * MB as usize);
+    }
+
+    /// The frame cache and retained stills together stay within one quarter
+    /// of the supplied Android application memory class, including low classes.
+    #[test]
+    fn android_frame_and_still_budgets_share_the_app_allowance() {
+        const MB: u64 = 1024 * 1024;
+        for class_mb in [16_u64, 24, 32, 64, 128, 256, 512, 1024] {
+            let class_bytes = class_mb * MB;
+            let frame = ReaderPool::frame_budget_for(None, Some(class_bytes));
+            let still = super::still_frame_budget(frame as usize);
+            let combined = frame as u64 + still as u64;
+            assert!(
+                combined <= class_bytes / 4,
+                "{class_mb} MiB class: frame={frame}, still={still}, combined={combined}"
+            );
+            assert!(frame > 0, "{class_mb} MiB class must retain a usable cache");
+        }
+    }
+
+    /// A low Android memory class must not be raised to the desktop's 32 MiB floor.
+    #[test]
+    fn low_android_memory_class_is_not_overridden_by_desktop_minimums() {
+        const MB: u64 = 1024 * 1024;
+        let frame = ReaderPool::frame_budget_for(None, Some(16 * MB));
+        assert!(frame < 32 * MB as usize);
+        assert!(frame > 0);
+        assert!(super::still_frame_budget(frame) < 8 * MB as usize);
     }
 
     /// The frame cache is a sixteenth of physical memory, held between 256 MB and 1 GB,
@@ -385,10 +413,10 @@
         assert_eq!(mb(ReaderPool::frame_budget(Some(16 * GB))), 1024);
         assert_eq!(mb(ReaderPool::frame_budget(Some(128 * GB))), 1024);
         assert_eq!(mb(ReaderPool::frame_budget(None)), 512);
-        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(256 * MB))), 64);
-        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(512 * MB))), 128);
-        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(1024 * MB))), 256);
-        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(128 * MB))), 32);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(256 * MB))), 56);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(512 * MB))), 113);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(1024 * MB))), 227);
+        assert_eq!(mb(ReaderPool::frame_budget_for(Some(8 * GB), Some(128 * MB))), 28);
     }
 
     /// A reader nobody has asked for in a while is closed; one asked for
