@@ -38,8 +38,9 @@ permissions:
   contents: read
 
 concurrency:
+  # Keep expensive GPU/export evidence for each active run; newer pushes must not cancel it.
   group: verify-export-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
