@@ -1,0 +1,117 @@
+name: CI Watch
+
+# Observe the trusted repository CI workflows after they finish.
+# Never check out source code or consume upstream artifacts.
+on:
+  workflow_run:
+    workflows: [Verify, Release]
+    types: [completed]
+
+permissions:
+  actions: read
+  checks: read
+
+jobs:
+  inspect:
+    name: Report CI warnings and failures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM_RUN_ID: ${{ github.event.workflow_run.id }}
+      UPSTREAM_NAME: ${{ github.event.workflow_run.name }}
+      UPSTREAM_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      UPSTREAM_SHA: ${{ github.event.workflow_run.head_sha }}
+      UPSTREAM_URL: ${{ github.event.workflow_run.html_url }}
+    steps:
+      - name: Inspect jobs, annotations, and completed logs
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          work="$RUNNER_TEMP/ci-watch"
+          mkdir -p "$work"
+
+          gh api "repos/$repo/actions/runs/$UPSTREAM_RUN_ID/jobs?per_page=100" > "$work/jobs.json"
+
+          : > "$work/annotations.txt"
+          while IFS= read -r check_id; do
+            [ -n "$check_id" ] || continue
+            if gh api "repos/$repo/check-runs/$check_id/annotations?per_page=100" > "$work/annotations.json" 2>/dev/null; then
+              jq -r '.[] | select(.annotation_level == "warning" or .annotation_level == "failure") |
+                "\(.annotation_level | ascii_upcase): \(.path // "(no file)"):\(.start_line // 0) — \(.title // "Annotation"): \(.message // "")"' \
+                "$work/annotations.json" >> "$work/annotations.txt"
+            fi
+          done < <(jq -r '.jobs[].id' "$work/jobs.json")
+
+          log_state="available"
+          if ! timeout 180s gh run view "$UPSTREAM_RUN_ID" --repo "$repo" --log > "$work/upstream.log" 2> "$work/log-download.err"; then
+            log_state="unavailable"
+            : > "$work/upstream.log"
+          fi
+
+          : > "$work/warnings.txt"
+          if [ "$log_state" = "available" ]; then
+            grep -nEi '::warning([ ,]|::)|##\\[warning\\]|(^|[[:space:]])warning:|(^|[[:space:]])w: |Deprecated Gradle features were used|(^|[[:space:]])WARN(ING)?([[:space:]:]|$)' \
+              "$work/upstream.log" > "$work/warnings.all.txt" || true
+            head -n 80 "$work/warnings.all.txt" > "$work/warnings.txt"
+          fi
+
+          jobs_summary="$(jq -r '.jobs[] | "- " + .name + ": " + (.conclusion // .status)' "$work/jobs.json")"
+          failed_steps="$(jq -r '
+            .jobs[] |
+            select(.conclusion != null and (.conclusion != "success" and .conclusion != "skipped")) |
+            .name as $job |
+            .steps[]? |
+            select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") |
+            "- " + $job + " -> " + .name + ": " + .conclusion
+          ' "$work/jobs.json")"
+
+          sanitize() {
+            sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g; s/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' |
+              cut -c1-500
+          }
+
+          annotation_count="$(wc -l < "$work/annotations.txt" | tr -d ' ')"
+          warning_count="$(wc -l < "$work/warnings.txt" | tr -d ' ')"
+          {
+            echo "## CI Watch"
+            echo
+            echo "- Workflow: $UPSTREAM_NAME"
+            echo "- Conclusion: **$UPSTREAM_CONCLUSION**"
+            echo "- Commit: $UPSTREAM_SHA"
+            echo "- [Open original run]($UPSTREAM_URL)"
+            echo "- Log scan: $log_state"
+            echo
+            echo "### Jobs"
+            if [ -n "$jobs_summary" ]; then printf '%s\n' "$jobs_summary"; else echo "No jobs were returned."; fi
+            echo
+            echo "### Failed, cancelled, or timed-out steps"
+            if [ -n "$failed_steps" ]; then printf '%s\n' "$failed_steps" | sanitize; else echo "None."; fi
+            echo
+            echo "### GitHub warning/failure annotations ($annotation_count)"
+            if [ -s "$work/annotations.txt" ]; then
+              sanitize < "$work/annotations.txt"
+            else
+              echo "None."
+            fi
+            echo
+            echo "### Detected warning lines ($warning_count shown; maximum 80)"
+            if [ -s "$work/warnings.txt" ]; then
+              sanitize < "$work/warnings.txt"
+            elif [ "$log_state" = "unavailable" ]; then
+              echo "The completed run log could not be retrieved. Inspect the original run before treating the scan as clean."
+            else
+              echo "No matching warning signatures found."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$UPSTREAM_CONCLUSION" != "success" ] && [ "$UPSTREAM_CONCLUSION" != "neutral" ] && [ "$UPSTREAM_CONCLUSION" != "skipped" ]; then
+            echo "::error::Upstream $UPSTREAM_NAME run $UPSTREAM_RUN_ID concluded $UPSTREAM_CONCLUSION. $UPSTREAM_URL"
+          fi
+          if [ "$annotation_count" -gt 0 ] || [ "$warning_count" -gt 0 ]; then
+            echo "::warning::CI Watch detected $annotation_count check annotations and $warning_count warning log lines in $UPSTREAM_NAME run $UPSTREAM_RUN_ID. $UPSTREAM_URL"
+          fi
+          if [ "$log_state" = "unavailable" ]; then
+            echo "::warning::CI Watch could not retrieve the completed run log for $UPSTREAM_RUN_ID. Verify it manually."
+          fi
