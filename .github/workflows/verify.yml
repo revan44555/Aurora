@@ -1,0 +1,141 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - ".github/workflows/verify.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-main
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  GGML_NATIVE: "OFF"
+  NDK_VERSION: 29.0.14206865
+
+jobs:
+  verify:
+    name: Rust and Android regression suites
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 (Node.js 24)
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev pkg-config libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          pkg-config --atleast-version=61.2.100 libavcodec
+          pkg-config --atleast-version=59.3.100 libavutil
+
+      - name: Install Rust toolchain
+        working-directory: src
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: verify-android-${{ env.NDK_VERSION }}
+          cache-on-failure: true
+
+      - name: Rust core and media regressions
+        working-directory: src
+        run: |
+          cargo test --locked -p concat-core --lib yuv::tests
+          cargo test --locked -p concat-media --lib
+          cargo test --locked -p concat-project --lib
+          cargo test --locked -p concat-host --lib
+          cargo test --locked -p concat-effects --lib
+          cargo test --locked -p concat-text --lib
+
+      - name: GPU, readback, and export regressions
+        working-directory: src
+        env:
+          CONCAT_REQUIRE_GPU: "1"
+          CONCAT_REQUIRE_GL: "1"
+          CONCAT_REQUIRE_NV12: "1"
+          CONCAT_TEST_NV12: "1"
+        run: |
+          cargo test --locked -p concat-render --lib yuv::tests
+          cargo test --locked -p concat-render --lib memory_budget_tests
+          cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
+          cargo test --locked -p concat-render --lib asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference
+          cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
+          cargo test --locked -p concat-export --lib encoder_worker_writes_nv12_jobs
+          cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
+          cargo test --locked -p concat-export --lib
+
+      - name: Validate mobile build scripts
+        working-directory: src
+        run: |
+          for script in scripts/mobile-env.sh scripts/ffmpeg-mobile.sh scripts/sherpa-mobile.sh; do
+            bash -n "$script"
+          done
+
+      - name: Install cargo-ndk and Android NDK
+        run: |
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
+
+      - name: FFmpeg for Android (cache)
+        id: ffmpeg
+        uses: actions/cache@v5
+        with:
+          path: src/vendor/ffmpeg/aarch64-linux-android
+          key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
+
+      - name: Build FFmpeg for Android
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: src/scripts/ffmpeg-mobile.sh aarch64-linux-android
+
+      - id: sherpa-version
+        name: Resolve sherpa-onnx version
+        run: |
+          version="$(sed -n '/name = "sherpa-onnx-sys"/,/^$/s/^version = "\(.*\)"/\1/p' src/Cargo.lock)"
+          test -n "$version"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: sherpa-onnx runtime (cache)
+        id: sherpa
+        uses: actions/cache@v5
+        with:
+          path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
+          key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
+
+      - name: Build sherpa-onnx for Android
+        if: steps.sherpa.outputs.cache-hit != 'true'
+        run: src/scripts/sherpa-mobile.sh aarch64-linux-android
+
+      - name: Android unit tests and Kotlin compilation
+        working-directory: src/crates/capcraft-android/android
+        run: |
+          eval "$(../../scripts/mobile-env.sh aarch64-linux-android)"
+          ./gradlew :app:testReleaseUnitTest :macrobenchmark:compileReleaseKotlin --no-daemon
+
+      - name: Record validation identity
+        if: always()
+        run: |
+          {
+            echo "### Verification"
+            echo "- Commit: `$GITHUB_SHA`"
+            echo "- Workflow: `$GITHUB_WORKFLOW`"
+            echo "- Ref: `$GITHUB_REF`"
+          } >>"$GITHUB_STEP_SUMMARY"

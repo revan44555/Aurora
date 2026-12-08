@@ -112,7 +112,7 @@
 
 ### Priority 1 — verification policy and evidence
 
-- [ ] **R1 — Establish an explicit validation path without silently restoring retired workflows.** The automatic `Verify` and `Verify Export Engine` workflows were removed by owner request on 2026-12-08; do not recreate them as part of this remediation without a separate explicit decision. Document and execute the existing manual Release workflow as the available CI validation path for a candidate SHA; retain exact-SHA run URL, job results, APK artifact/signature/ABI checks and toolchain metadata. If the manual release path cannot cover a required Rust-only check, run and record the exact pinned local/host command. A skipped, queued, cancelled, or previous-SHA run is not a pass.
+- [ ] **R1 — Establish one consolidated, budgeted verification workflow.** The owner has now explicitly authorized a new `Verify` workflow for source changes. Keep it as one workflow run per main push, covering the relevant Rust regression suites and Android JVM/Kotlin checks in a single run; do not recreate a separate overlapping `Verify Export Engine` workflow. Preserve the existing manual/tag-triggered Release workflow unchanged. Follow the CI budget below: inspect exact-SHA runs, never dispatch a duplicate when the push-triggered run exists, wait for completion, inspect failed-step logs, and record the exact run URL and result. A skipped, queued, cancelled, or previous-SHA run is not a pass.
 - [ ] Reconcile the audit and remediation document revision metadata with the exact source SHA before each new evidence snapshot; preserve older snapshots as historical rather than rewriting their claims.
 
 ### Priority 2 — measurable performance and memory
@@ -126,6 +126,12 @@
 - [ ] **R3 — Preserve crash-safe import transaction invariants.** Continue using same-directory AtomicFile staging, finish/fail semantics, reservation serialization and index-repair policy. Add process-death fault injection at every transaction boundary and prove that restart yields either the previous valid state or a complete committed asset, never a truncated final asset.
 - [ ] **R2 — Complete import stall/cancellation and bounded scheduling tests.** Ensure heartbeat runs independently of blocked provider calls; count bytes only after successful writes; keep logs privacy-safe; bound concurrent imports; prove that cancellation/cleanup cannot race with a still-writing worker.
 - [ ] **R10 — Correct stale research revision labels.** Fix the revision metadata in the affected Android export research document in a separate documentation change when its current source revision is re-audited; do not retroactively alter historical findings.
+
+### Verification workflow policy
+
+- `.github/workflows/verify.yml` is the single source-change validation workflow. It runs only for relevant pushes to `main` (plus an intentional manual run when no equivalent exact-SHA run exists).
+- Keep the workflow scope consolidated: Rust regression suites, including `concat-media`, and Android unit/Kotlin compilation checks. Do not add a second overlapping export workflow or dispatch duplicate runs.
+- The Release workflow remains reserved for release packaging/signing and tag releases; do not run it as a routine substitute for source verification.
 
 ### Acceptance and completion discipline
 

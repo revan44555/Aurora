@@ -580,3 +580,8 @@ At the repository owner's explicit request, the automatic verification workflows
 ### Audit status
 
 These are source-level findings and researched designs, not implemented fixes. No performance improvement, provider cancellation guarantee, physical-device behavior or CI pass is claimed. Track implementation and exact-SHA validation in the modular architecture roadmap.
+
+
+### Current CI policy (owner decision, 2026-12-08)
+
+One consolidated `Verify` workflow is explicitly authorized for source changes. Do not create a separate overlapping export workflow. Keep Release tag/manual packaging behavior unchanged; use one exact-SHA push-triggered verification run, inspect it to completion, and do not dispatch duplicates.

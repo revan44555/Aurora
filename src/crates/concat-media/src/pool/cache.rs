@@ -44,15 +44,18 @@ impl<K: Hash + Eq + Clone> FrameCache<K> {
 
     pub(super) fn insert(&mut self, key: K, frame: Arc<Frame>) -> u64 {
         let bytes = frame.pixels().len();
+        // Replacement invalidates the old value even when the new frame cannot
+        // be cached. Otherwise callers can observe stale pixels and held() lies.
+        if let Some((previous, _)) = self.frames.remove(&key) {
+            self.held -= previous.pixels().len();
+        }
         // A frame larger than the whole budget would evict everything and
         // still not fit; hold it once without caching it.
         if bytes > self.budget {
             return 0;
         }
         self.tick += 1;
-        if let Some((previous, _)) = self.frames.insert(key, (frame, self.tick)) {
-            self.held -= previous.pixels().len();
-        }
+        self.frames.insert(key, (frame, self.tick));
         self.held += bytes;
         let mut evicted = 0;
         while self.held > self.budget {

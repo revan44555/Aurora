@@ -72,7 +72,7 @@ class MediaImportStorageTest {
             finalFile.writeText("committed-media")
             val marker = directory.resolve(".recovered.mp4.aurora-importing")
             marker.writeText("content://provider/recovered")
-            marker.setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000)
+            marker.setLastModified(System.currentTimeMillis() - 61_000L)
 
             // Reading the project import index must perform recovery;
             // another media import must not be required to repair committed media.
@@ -86,6 +86,24 @@ class MediaImportStorageTest {
                 project.resolve(Media.IMPORTED).readLines(),
             )
             assertFalse("recovered marker should be removed after index repair", marker.exists())
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun staleReservationWithoutCommittedFileIsCleanedAfterTheHeartbeatLease() {
+        val project = Files.createTempDirectory("aurora-import-abandoned").toFile()
+        val directory = project.resolve("media").apply { mkdirs() }
+        try {
+            val marker = directory.resolve(".abandoned.mp4.aurora-importing")
+            marker.writeText("content://provider/abandoned")
+            marker.setLastModified(System.currentTimeMillis() - 61_000L)
+
+            assertTrue(Media.imported(project.absolutePath).isEmpty())
+            assertFalse("expired reservation marker should be removed", marker.exists())
+            assertFalse("recovery must not invent a final media file", directory.resolve("abandoned.mp4").exists())
         } finally {
             project.deleteRecursively()
         }

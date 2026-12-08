@@ -33,7 +33,10 @@ import kotlinx.coroutines.ensureActive
 object Media {
     private const val TAG = "CapCraftMedia"
     private const val RESERVATION_SUFFIX = ".aurora-importing"
-    private const val STALE_RESERVATION_MS = 24L * 60 * 60 * 1000
+    private const val HEARTBEAT_INTERVAL_MS = 5_000L
+    // Twelve missed heartbeats allow substantial scheduling/filesystem jitter while
+    // avoiding the previous one-day delay after a process dies.
+    private const val STALE_RESERVATION_MS = 60_000L
     private val indexLock = Any()
 
     /** The file in a project's folder listing the phone's media brought into it, a URI a line. */
@@ -70,7 +73,7 @@ object Media {
         try {
             heartbeat = CoroutineScope(Dispatchers.IO).launch {
                 while (isActive) {
-                    delay(5_000L)
+                    delay(HEARTBEAT_INTERVAL_MS)
                     reservationRef.get()?.setLastModified(System.currentTimeMillis())
                     val now = SystemClock.elapsedRealtimeNanos()
                     val idleMs = (now - lastActivityNanos.get()) / 1_000_000L
@@ -403,6 +406,21 @@ object Media {
             null
         }
         if (descriptor != null) return AssetFileDescriptor.AutoCloseInputStream(descriptor) to true
+
+        // Some providers expose a full-file descriptor but do not implement the
+        // AssetFileDescriptor API. Keep the asset path first because it also
+        // represents sliced assets (start offset + declared length).
+        val fileDescriptor = try {
+            resolver.openFileDescriptor(uri, "r", signal)
+        } catch (_: UnsupportedOperationException) {
+            null
+        }
+        if (fileDescriptor != null) {
+            return android.os.ParcelFileDescriptor.AutoCloseInputStream(fileDescriptor) to true
+        }
+
+        // This legacy provider API has no CancellationSignal overload. Cancellation
+        // after acquisition is best-effort via the registered stream-close callback.
         val stream = resolver.openInputStream(uri)
             ?: throw IllegalStateException("Could not read the file.")
         return stream to false

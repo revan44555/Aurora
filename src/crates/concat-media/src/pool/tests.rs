@@ -6,6 +6,33 @@
     use super::*;
     use crate::encode::{EncodeOptions, Encoder, FrameSink};
 
+
+    #[test]
+    fn oversized_replacement_removes_the_old_value_without_evicting_unrelated_frames() {
+        let mut cache = FrameCache::new(8);
+        let frame = || Arc::new(Frame::black(1, 1));
+        let oversized = Arc::new(Frame::black(2, 2));
+
+        cache.insert(1, frame());
+        cache.insert(2, frame());
+        assert_eq!(cache.held(), 8);
+        assert_eq!(cache.len(), 2);
+
+        assert_eq!(cache.insert(1, oversized), 0);
+        assert!(cache.get(&1).is_none(), "the obsolete frame must not survive replacement");
+        assert!(cache.get(&2).is_some(), "an unrelated cached frame must remain");
+        assert_eq!(cache.held(), 4);
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn oversized_frame_is_not_cached_with_a_zero_budget() {
+        let mut cache = FrameCache::new(0);
+        assert_eq!(cache.insert(1, Arc::new(Frame::black(1, 1))), 0);
+        assert!(cache.is_empty());
+        assert_eq!(cache.held(), 0);
+    }
+
     #[test]
     fn frame_cache_reports_budget_and_lru_evictions() {
         let mut cache = FrameCache::new(8);
