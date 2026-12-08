@@ -24,8 +24,10 @@ fn dir() -> Option<PathBuf> {
 }
 
 /// A cache seeded with what earlier runs of this build compiled, or `None`
-/// where the application names no folder, the device has no pipeline-cache
-/// support, or nothing was saved yet.
+/// where the application names no folder or the device has no pipeline-cache
+/// support. A first launch has no file yet, and is still handed an empty
+/// cache: the pipelines it creates are recorded into it, [`store`] writes
+/// them out, and the next launch starts warm.
 ///
 /// # Safety
 ///
@@ -38,14 +40,14 @@ pub fn load(device: &wgpu::Device, name: &str) -> Option<wgpu::PipelineCache> {
     if !device.features().contains(wgpu::Features::PIPELINE_CACHE) {
         return None;
     }
-    let data = std::fs::read(dir()?.join(format!("{name}.bin"))).ok()?;
-    if data.is_empty() {
-        return None;
-    }
+    let dir = dir()?;
+    let data = std::fs::read(dir.join(format!("{name}.bin")))
+        .ok()
+        .filter(|data| !data.is_empty());
     Some(unsafe {
         device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
             label: Some(&format!("concat {name} pipeline cache")),
-            data: Some(&data),
+            data: data.as_deref(),
             fallback: true,
         })
     })

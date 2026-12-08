@@ -1061,11 +1061,12 @@ impl WgpuCompositor {
                 };
             let info = adapter.get_info();
             // The pipeline cache is the application's job on phone Vulkan
-            // drivers (see `pipeline_cache`); a backend without the feature
-            // would refuse every device that asked for it, and Mesa's
-            // software Vulkan driver - the CI's - dies on it (Verify
-            // 48041927639 died at its first device). Hardware only.
-            let required_features = if info.backend == wgpu::Backend::Vulkan
+            // drivers, and wgpu's own advice is to keep it to Android (see
+            // `pipeline_cache`): desktop drivers manage their own caches, so
+            // little is gained there. A backend without the feature would
+            // refuse every device that asked for it, so the rest ask for none.
+            let required_features = if cfg!(target_os = "android")
+                && info.backend == wgpu::Backend::Vulkan
                 && info.device_type != wgpu::DeviceType::Cpu
             {
                 wgpu::Features::PIPELINE_CACHE
