@@ -151,5 +151,5 @@ jobs:
         if: always()
         run: |
           {
-            printf '%s\\n' "### Verification" "- Commit: $GITHUB_SHA" "- Workflow: $GITHUB_WORKFLOW" "- Ref: $GITHUB_REF"
+            printf '%s\n' "### Verification" "- Commit: $GITHUB_SHA" "- Workflow: $GITHUB_WORKFLOW" "- Ref: $GITHUB_REF"
           } >>"$GITHUB_STEP_SUMMARY"
