@@ -47,7 +47,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
-          key: verify-android-${{ env.NDK_VERSION }}
+          key: verify-rust-${{ env.NDK_VERSION }}
           cache-on-failure: true
 
       - name: Rust core and media regressions
