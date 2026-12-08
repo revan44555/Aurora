@@ -57,7 +57,7 @@ jobs:
               src/Cargo.toml|src/Cargo.lock|src/rust-toolchain.toml)
                 full=true
                 ;;
-              src/scripts/mobile-env.sh|src/scripts/ffmpeg-mobile.sh|src/scripts/sherpa-mobile.sh|src/crates/capcraft-android/*)
+              src/scripts/mobile-env.sh|src/scripts/ffmpeg-mobile.sh|src/scripts/sherpa-mobile.sh|src/crates/capcraft-android/*|.github/workflows/verify.yml)
                 android=true
                 ;;
             esac
