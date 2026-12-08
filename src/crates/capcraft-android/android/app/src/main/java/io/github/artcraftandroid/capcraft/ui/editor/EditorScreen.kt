@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -284,7 +285,7 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         // not repeat the same expensive full-resolution warm-up. The
         // preview's own size is what the scale was measured against, so a
         // resized preview starts over.
-        var playbackScale by remember(baseFrameW, baseFrameH) { mutableStateOf(1f) }
+        var playbackScale by rememberSaveable(baseFrameW, baseFrameH) { mutableStateOf(1f) }
         val effectiveScale = if (vm.playing) playbackScale else 1f
         val frameW = ((baseFrameW * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
@@ -330,6 +331,19 @@ private fun percentileMs(samples: List<Long>, percentile: Double): Double {
     val index = (ceil(percentile * sorted.size).toInt() - 1).coerceIn(0, sorted.lastIndex)
     return sorted[index] / 1_000_000.0
 }
+
+/** The preview scales playback steps between: full, and two lighter rungs for a phone that misses its deadline.
+ * Coarse rungs, like a player's own half/quarter switch, converge in one window instead of many small steps. */
+private val PLAYBACK_RUNGS = listOf(1f, 0.7f, 0.5f)
+
+/** Good one-second windows a scale must hold before it climbs a rung, so a brief lull does not flap the size. */
+private const val PLAYBACK_GOOD_WINDOWS = 2
+
+private fun rungDown(scale: Float): Float =
+    PLAYBACK_RUNGS.lastOrNull { it < scale - 0.001f } ?: scale
+
+private fun rungUp(scale: Float): Float =
+    PLAYBACK_RUNGS.firstOrNull { it > scale + 0.001f } ?: scale
 
 /** How long the playhead rests after a scrub before the monitor shows the exact frame, milliseconds. */
 private const val SCRUB_REST_MS = 150L
@@ -516,6 +530,7 @@ private fun rememberFrames(
             var frames = 0
             var skipped = 0L
             var since = System.nanoTime()
+            var goodWindows = 0
             withContext(AndroidUiDispatcher.Main) {
                 while (isActive && vm.playing) {
                     // each frame of the timeline is made once, while the one before it is on screen, and shown on the
@@ -550,7 +565,7 @@ private fun rememberFrames(
                     if (firstFrameLatencyMs < 0.0) firstFrameLatencyMs = (now - playbackStartedAt) / 1e6
                     shown = frame
                     frames++
-                    if (now - since >= 2_000_000_000L) {
+                    if (now - since >= 1_000_000_000L) {
                         val fps = frames * 1e9 / (now - since)
                         val averageEngineMs = if (renderedFrames > 0) engineRequestNanos / 1e6 / renderedFrames else 0.0
                         val averageBitmapMs = if (renderedFrames > 0) bitmapCopyNanos / 1e6 / renderedFrames else 0.0
@@ -601,11 +616,20 @@ private fun rememberFrames(
                         val budgetMs = frameBudgetNanos / 1e6
                         val overBudgetRatio = if (renderedFrames == 0) 0.0 else renderOverBudget.toDouble() / renderedFrames
                         val nextScale = when {
-                            renderedFrames > 0 && (overBudgetRatio >= 0.25 || totalAverageMs > budgetMs * 0.90) ->
-                                (playbackScale * 0.85f).coerceAtLeast(0.5f)
+                            renderedFrames > 0 && (overBudgetRatio >= 0.25 || totalAverageMs > budgetMs * 0.90) -> {
+                                goodWindows = 0
+                                rungDown(playbackScale)
+                            }
                             renderedFrames > 0 && renderOverBudget == 0L &&
-                                totalAverageMs < budgetMs * 0.60 && displayOverBudget <= frames / 4 ->
-                                (playbackScale + 0.05f).coerceAtMost(1f)
+                                totalAverageMs < budgetMs * 0.60 && displayOverBudget <= frames / 4 -> {
+                                goodWindows++
+                                if (goodWindows >= PLAYBACK_GOOD_WINDOWS) {
+                                    goodWindows = 0
+                                    rungUp(playbackScale)
+                                } else {
+                                    playbackScale
+                                }
+                            }
                             else -> playbackScale
                         }
                         if (nextScale != playbackScale) {
