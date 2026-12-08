@@ -198,7 +198,7 @@
         };
         assert!(hdr.is_wide() && hdr.is_hdr());
         let spec = video_filter(0, &options, 640, 360, Some(&hdr));
-        assert!(spec.starts_with("scale=640:360:flags=bilinear:in_primaries=bt2020:in_transfer=smpte2084:in_color_matrix=bt2020nc:in_range=tv:out_primaries=bt709"), "{spec}");
+        assert!(spec.starts_with("scale=640:360:flags=bilinear:in_primaries=bt2020:in_transfer=smpte2084:in_color_matrix=bt2020:in_range=tv:out_primaries=bt709"), "{spec}");
         assert!(spec.contains(":in_color_matrix=bt2020:"), "{spec}");
         assert!(!spec.contains("bt2020nc"), "{spec}");
         assert!(spec.contains("intent=perceptual,format=rgba"), "{spec}");
