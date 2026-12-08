@@ -1,0 +1,83 @@
+# Aurora — Project Roadmap
+
+**Status:** In progress  
+**Updated:** 2026-12-08  
+**Working branch:** `main` only  
+**Rule:** Mark work complete only after focused regression tests and validation on the exact resulting commit. CI success does not replace physical-device evidence.
+
+## Project rules
+
+- Preserve project-file compatibility, public Rust/Kotlin APIs, undo/redo, and playback/render/export behavior.
+- Refactor by responsibility and ownership, not file size. Keep stable public facades.
+- Measure before claiming performance improvements; report P50/P90/P95/P99 under comparable conditions.
+- Add regression tests with each behavior change. Keep changes focused and review the full diff.
+- Do not create branches or duplicate CI runs. Do not restore the retired `Verify Export Engine` workflow.
+
+## Completed foundations
+
+- [x] Split project model into clip, timeline, media, settings, and project modules; preserve public model paths.
+- [x] Move project, media, playback, shader, text, and export regression tests into dedicated test modules.
+- [x] Extract byte-budgeted frame cache and per-file reader state behind existing APIs.
+- [x] Add bounded retained-still memory accounting and cache trimming while preserving project/media facts.
+- [x] Feed Android memory class into native cache budgeting and connect `onTrimMemory()` to preview-cache trimming.
+- [x] Separate encode/decode options, colour policy, JPEG output, preview planning, WGSL sources, text shapes, playback specs, and PCM reading behind existing APIs.
+- [x] Fix oversized FrameCache replacement retaining an obsolete entry (R13).
+- [x] Bound caption import reads, correct Fit/Fill behavior, and move caption provider I/O off the engine command lane.
+- [x] Fix FFmpeg 8 BT.2020 NCL scale-matrix spelling in the HDR filter paths.
+- [x] Add event-driven CI Watch reporting for completed Verify/Release runs, job failures, annotations, and warning log lines.
+
+## Active priorities
+
+### P0 — Import correctness
+
+- [ ] **Cancellation and stalled providers:** Keep cancellation-aware asset-descriptor opening as the preferred path. Make stream fallback explicitly best-effort, close acquired streams on cancellation, bound import concurrency, expose stalls, and never publish partial media. Test blocked open/read, close-on-cancel, sliced assets, unsupported providers, and concurrent imports.
+- [ ] **Reservation recovery:** Replace the 24-hour stale-marker delay with a heartbeat-derived lease (60 seconds is a test target, not yet a validated production value). Persist transaction state; repair committed-but-unindexed media; remove only abandoned staging state. Add crash/fault-injection tests at write, sync, AtomicFile finish, index commit, and recovery boundaries.
+- [ ] **Import transaction proof:** Verify cleanup, marker lifecycle, index repair, and idempotent recovery after process death. Never delete a valid committed asset because it is old.
+
+### P1 — Verification and release confidence
+
+- [ ] Restore one consolidated source-change Verify workflow when authorized; cover Rust regression suites and Android JVM/Kotlin checks. Keep Release tag/manual packaging separate.
+- [ ] Validate Android unit tests, Release build, APK signature, ABI and 16 KB page alignment on the exact current commit.
+- [ ] Fix and verify the known Android regression: `staleCommittedReservationRepairsTheProjectIndex` failed in the historical Verify #84 run because the stale marker remained. Verify #87 also failed, but its detailed log was not recoverable; do not assume the same root cause without fresh evidence.
+- [ ] Confirm the Ubuntu 26.04 / FFmpeg 7+ Release runner change with a successful Release run and APK checks.
+- [ ] Keep CI Watch findings actionable; distinguish compiler warnings, annotations, failed steps, queued runs, and unavailable logs.
+
+### P2 — Performance and memory
+
+- [ ] Add per-owner current/peak memory, allocation/eviction counters, and measured-vs-estimated confidence across CPU frames, stills, GPU textures, decoder working sets, Android preview buffers, and export payloads.
+- [ ] Make memory-pressure response level-aware; prioritize visible playback, pause speculative prefetch, and evict cold caches before active resources.
+- [ ] Expand Macrobenchmark journeys: cold/warm startup, project open, first preview, scrub, playback, and complex timelines. Report latency percentiles and frame overruns on physical low/mid/high-tier devices.
+- [ ] Add cadence-aware preview stage telemetry; keep export throughput, queue wait, readback, encode, retries, and thermal data separate.
+- [ ] Measure NV12 allocation/copy costs before optimizing. Reuse bounded buffers only with correct encoder ownership and backpressure.
+- [ ] Count NV12 fallback reasons independently; preserve the correctness-first RGBA fallback.
+- [ ] Measure native render, JNI transfer, Bitmap copy, and UI presentation separately. Treat Surface/AHardwareBuffer and HDR as separately gated work, not as existing zero-copy capability.
+
+### P3 — Remaining modularization
+
+- [ ] Split decode/encode/export orchestration behind stable APIs.
+- [ ] Refactor render/effects/text responsibilities with golden and contract tests.
+- [ ] Refactor host playback and Android session/UI boundaries without changing JNI or screen-facing contracts.
+
+## Validation gates
+
+- **Rust:** formatting checks where compatible, focused crate tests, then relevant workspace tests.
+- **Android:** JVM tests, release compilation, macrobenchmark compilation, APK/signature/ABI/16 KB checks.
+- **Compatibility:** old/new project fixtures, unknown-field round trips, schema snapshots, undo/redo, and gesture coalescing.
+- **Performance:** matched device, OS, build, project, media, power, thermal, and cache conditions; report distributions, not best-case single runs.
+- **Hardware:** Vulkan/GLES, SDR/HDR, codec fallback, variable frame rate, memory pressure, provider cancellation, and low/mid/high-tier devices.
+
+## CI state and evidence
+
+- `main` is the only delivery branch.
+- The automatic source-change Verify workflows were retired on 2026-12-08. The Release workflow remains tag/manual; it is not a per-push gate.
+- CI Watch observes completed Verify/Release runs and reports annotations, warning lines, and failed steps. It does not itself validate source changes.
+- Historical CI run results are evidence only for their exact commit; queued, cancelled, skipped, or previous-commit runs are not passes.
+- Last known Android regression failure: Verify #84. Verify #87 also concluded failure; detailed logs were unavailable during the latest review.
+- No physical-device Macrobenchmark, full provider-cancellation matrix, or process-death recovery proof is claimed complete.
+
+## Delivery checklist
+
+- [ ] Implement a focused change with a regression test.
+- [ ] Run the relevant tests and inspect full logs/warnings.
+- [ ] Verify the exact `main` commit and review the complete diff.
+- [ ] Update this file only when evidence supports the status change.
