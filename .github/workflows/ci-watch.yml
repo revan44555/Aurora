@@ -52,7 +52,7 @@ jobs:
 
           : > "$work/warnings.txt"
           if [ "$log_state" = "available" ]; then
-            grep -nEi '::warning([ ,]|::)|##\\[warning\\]|(^|[[:space:]])warning:|(^|[[:space:]])w: |Deprecated Gradle features were used|(^|[[:space:]])WARN(ING)?([[:space:]:]|$)' \
+            grep -nEi '::warning([ ,]|::)|##\[warning\]|(^|[[:space:]])warning:|(^|[[:space:]])w: |Deprecated Gradle features were used|(^|[[:space:]])WARN(ING)?([[:space:]:]|$)' \
               "$work/upstream.log" > "$work/warnings.all.txt" || true
             head -n 80 "$work/warnings.all.txt" > "$work/warnings.txt"
           fi
