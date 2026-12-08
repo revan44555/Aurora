@@ -524,3 +524,59 @@ At the repository owner's explicit request, the automatic verification workflows
 - `.github/workflows/release.yml` — retained. Its triggers remain version tags (`v*`) and manual dispatch; its Rust regression, Android unit-test/build, GPU/export checks and APK validation steps remain unchanged.
 
 **Operational consequence:** ordinary pushes to `main` and pull requests no longer start these two verification suites. The Release workflow is not a replacement for a per-push check because it does not run on normal branch pushes or pull requests. Historical run IDs and workflow changes recorded earlier in this document remain historical evidence, not active workflows. No source code, Rust tests, Android bridge, release packaging steps, signing configuration, or release triggers were changed in this retirement.
+
+
+## Follow-up code audit — 2026-12-08 (R11–R13)
+
+**Exact source revision:** `20a0775b763f3a7464df7caa1bb33bc00ebfcea0` (`main`).
+**Scope:** additional source-level checks after the R1–R10 remediation plan. These findings are additions; they do not change the historical R1–R10 evidence above.
+
+### R11 — ContentResolver fallback does not receive the cancellation signal
+
+**Observed implementation:** `Media.openCancellableInput` first calls `ContentResolver.openAssetFileDescriptor(uri, "r", signal)`, then falls back to `ContentResolver.openInputStream(uri)` when the descriptor path is unsupported or returns null. The latter API has no `CancellationSignal` parameter. Closing the acquired stream from the coroutine cancellation callback is useful best-effort cleanup, but it cannot cancel an open call before the stream reference exists and cannot force a non-cooperative provider to stop.
+
+**Recommended solution:**
+1. Keep `openAssetFileDescriptor(uri, "r", signal)` as the preferred path. Android documents the cancellation-signal overload and notes the descriptor can be a pipe; it must be closed by the caller.
+2. Evaluate `openFileDescriptor(uri, "r", signal)` only as a fallback for providers that expose a full file. It does not support providers that return sub-sections; retain the asset-descriptor path for those providers.
+3. For providers that require `openInputStream`, explicitly label cancellation as best-effort. Install the close callback immediately after acquisition, make acquisition/read stall duration observable, bound import concurrency, and prevent publication of partial files. Do not claim a guaranteed timeout if the provider ignores cancellation/close.
+4. Use `runInterruptible` only as an additional measure for interruptible JVM operations; Kotlin documents cancellation as cooperative and interruption only affects blocking calls that respond to thread interruption.
+5. Avoid broad exception fallback: do not turn permission denial, not-found, provider I/O or cancellation errors into an alternate open attempt. Fallback only for the specific unsupported capability/null result that is understood.
+
+**Regression matrix:** asset descriptor success; descriptor null; unsupported descriptor; full-file descriptor fallback; sliced asset; cancellation during open; cancellation during blocked read; provider ignores interrupt; stream close race; two imports with one stalled; no partial final file/index on every failure.
+
+### R12 — Reservation recovery waits 24 hours despite a 5-second heartbeat
+
+**Observed implementation:** `Media` refreshes reservation marker modification time every 5 seconds, while `STALE_RESERVATION_MS` is 24 hours. `imported(projectPath)` calls recovery when project import metadata is read, but the marker is still considered live until that 24-hour age threshold passes. A process death can therefore leave an interrupted reservation or committed-but-unindexed repair marker for up to a day.
+
+**Recommended solution:**
+- Derive a conservative stale lease from the heartbeat interval rather than using a 24-hour fixed delay. An initial 60-second lease is a testable starting point, not a production constant until Android filesystem timestamp precision, long provider stalls and device behavior are validated.
+- Keep heartbeat independent of the blocked read so a genuinely active stalled import continues refreshing its reservation.
+- Persist a transaction state/token sufficient to distinguish an in-progress staging file from a media file already committed but not indexed.
+- Recovery rules: committed final file + matching marker => repair the derived index idempotently, then remove marker; no committed final file + stale marker => remove abandoned marker/staging file; never delete a valid final asset solely because its timestamp is old.
+- Make recovery idempotent under concurrent project reads/imports using the existing project-level serialization (or a narrowly scoped lock); do not assume AndroidX `AtomicFile` provides inter-thread/process locking.
+- Add fault-injection tests at reservation, first/partial write, sync, AtomicFile finish, index write/commit and marker deletion, plus lease boundary and concurrent recovery tests.
+
+### R13 — Oversized FrameCache replacement can leave an obsolete cached frame
+
+**Observed implementation:** `FrameCache::insert` computes the incoming frame byte size and returns immediately when it exceeds `self.budget`. This happens before the map entry for the same key is removed. If that key already has a cached frame, `get(key)` can subsequently return the old frame even though the caller just replaced it with an oversized new frame. The old bytes also remain counted in `held`.
+
+**Recommended solution:**
+- Remove any existing entry for the key first and subtract its pixel bytes from `held`.
+- If the new frame exceeds the budget, return without inserting it. Preserve the documented behavior that an oversized frame is used by the caller but not cached; do not evict unrelated entries.
+- For normal-sized frames, insert/update and perform the existing LRU eviction until `held <= budget`.
+- Use checked accounting or debug assertions so `held` always equals the sum of cached pixel-buffer lengths.
+- Add tests for oversized replacement (old key absent, exact held/len), same-key normal replacement, zero-byte/zero-budget behavior, and LRU eviction after replacement.
+
+### External technical references reviewed
+
+- Android `ContentResolver` cancellation-aware asset/file descriptor APIs: https://developer.android.com/reference/android/content/ContentResolver
+- AndroidX `AtomicFile` transaction semantics and explicit lack of locking: https://developer.android.com/reference/androidx/core/util/AtomicFile
+- Kotlin coroutine cancellation and `runInterruptible` limits: https://kotlinlang.org/docs/cancellation-and-timeouts.html and https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/run-interruptible.html
+- Android Macrobenchmark frame timing percentiles and deadline overrun: https://developer.android.com/topic/performance/benchmarking/macrobenchmark-metrics
+- Android app memory budget pressure levels (optional, API 37.2+; runtime-gate and preserve legacy trim path): https://developer.android.com/topic/performance/memory/app-memory-budgets
+- wgpu resource reuse guidance: https://wgpu.rs/doc/wgpu/documentation/best_practices/dos_and_donts/index.html
+- Android `MediaCodec.createInputSurface()` requirements for a separate hardware-rendered encoder path: https://developer.android.com/reference/android/media/MediaCodec#createInputSurface()
+
+### Audit status
+
+These are source-level findings and researched designs, not implemented fixes. No performance improvement, provider cancellation guarantee, physical-device behavior or CI pass is claimed. Track implementation and exact-SHA validation in the modular architecture roadmap.
