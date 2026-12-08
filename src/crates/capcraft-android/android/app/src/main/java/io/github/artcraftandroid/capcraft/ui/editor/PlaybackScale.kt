@@ -65,9 +65,12 @@ internal fun rungUp(scale: Float): Float =
  * of playback already pays the decoder's warm-up, and the measured value behind [persisted] was
  * proven on whatever clip played then, not this one - starting one rung down lets the first
  * window hold the deadline and climb back on evidence, instead of paying for the climb with the
- * frames a person is most likely to notice.
+ * frames a person is most likely to notice. A persisted value outside the rungs was never
+ * measured, so it is trusted with the floor instead of a step from it.
  */
-internal fun playbackStartScale(persisted: Float): Float = rungDown(persisted.coerceIn(0.5f, 1f))
+internal fun playbackStartScale(persisted: Float): Float =
+    if (persisted in PLAYBACK_RUNGS.last()..PLAYBACK_RUNGS.first()) rungDown(persisted)
+    else PLAYBACK_RUNGS.last()
 
 /** One window's decision: the scale to render in, and why a climb was refused, for the diagnostics. */
 internal data class ScaleDecision(val scale: Float, val blockedClimb: String? = null)
