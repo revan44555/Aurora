@@ -621,7 +621,7 @@ impl ReaderPool {
         Self::frame_budget_for(total_memory, None)
     }
 
-    /// Bounds the combined frame-cache and retained-still budget by a quarter
+    /// Bounds the combined frame-cache and retained-still budget by a third
     /// of Android's approximate application memory class. Retained stills reserve
     /// one eighth of the frame-cache budget, so the frame cache receives 8/9 of
     /// that combined allowance. No desktop-sized minimum is imposed on phones.
@@ -636,7 +636,7 @@ impl ReaderPool {
         let bytes = app_memory_limit
             .filter(|limit| *limit > 0)
             .map(|limit| {
-                let combined_budget = limit / 4;
+                let combined_budget = limit / 3;
                 // floor(combined_budget * 8 / 9), written without a
                 // potentially overflowing multiplication.
                 let frame_budget =

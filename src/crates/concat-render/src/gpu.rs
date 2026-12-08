@@ -705,7 +705,7 @@ fn pool_budget_for_limit(device: wgpu::DeviceType, app_memory_limit: Option<u64>
     };
     // Reserve no more than one eighth of Android's app memory class for the
     // GPU texture cache, with a 16–64 MiB safety band. The CPU frame cache
-    // already receives its own quarter-class ceiling in ReaderPool.
+    // already receives its own third-class ceiling in ReaderPool.
     app_memory_limit
         .map(|limit| device_budget.min((limit / 8).clamp(16 * MB, 64 * MB)))
         .unwrap_or(device_budget)
