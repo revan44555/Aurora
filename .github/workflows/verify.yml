@@ -11,8 +11,7 @@ on:
 permissions:
   contents: read
 
-# A newer main commit supersedes an older verification. Do not leave stale runs
-# queued behind work that can no longer validate the current HEAD.
+# Only the newest main commit needs a push verification.
 concurrency:
   group: verify-main
   cancel-in-progress: true
@@ -24,8 +23,122 @@ env:
   NDK_VERSION: 29.0.14206865
 
 jobs:
-  rust:
-    name: Rust regressions
+  changes:
+    name: Select validation scope
+    runs-on: ubuntu-24.04
+    outputs:
+      packages: ${{ steps.detect.outputs.packages }}
+      full: ${{ steps.detect.outputs.full }}
+      android: ${{ steps.detect.outputs.android }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - id: detect
+        name: Detect changed crates and build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            {
+              echo 'packages=[]'
+              echo 'full=true'
+              echo 'android=true'
+            } >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          packages=()
+          full=false
+          android=false
+          while IFS= read -r path; do
+            case "$path" in
+              src/Cargo.toml|src/Cargo.lock|src/rust-toolchain.toml)
+                full=true
+                ;;
+              src/scripts/mobile-env.sh|src/scripts/ffmpeg-mobile.sh|src/scripts/sherpa-mobile.sh|src/crates/capcraft-android/*)
+                android=true
+                ;;
+            esac
+
+            if [[ "$path" =~ ^src/crates/([^/]+)/ ]]; then
+              crate="${BASH_REMATCH[1]}"
+              if [ "$crate" != capcraft-android ]; then
+                manifest="src/crates/$crate/Cargo.toml"
+                if [ -f "$manifest" ]; then
+                  package="$(awk '/^\[package\]$/ { in_package=1; next } /^\[/ { in_package=0 } in_package && /^name[[:space:]]*=/ { gsub(/"/, "", $3); print $3; exit }' "$manifest")"
+                  if [ -n "$package" ] && [[ ! " ${packages[*]-} " == *" $package "* ]]; then
+                    packages+=("$package")
+                  fi
+                fi
+              fi
+            fi
+          done < <(git diff --name-only HEAD^ HEAD)
+
+          if [ "$full" = true ]; then
+            android=true
+          fi
+
+          if (("${#packages[@]}" > 0)); then
+            package_json="$(printf '%s\n' "${packages[@]}" | jq -R . | jq -s -c .)"
+          else
+            package_json='[]'
+          fi
+          {
+            echo "packages=$package_json"
+            echo "full=$full"
+            echo "android=$android"
+          } >>"$GITHUB_OUTPUT"
+
+  quick-rust:
+    name: Changed-crate tests
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.full != 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev pkg-config libasound2-dev libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          pkg-config --exists alsa
+          pkg-config --atleast-version=61.2.100 libavcodec
+          pkg-config --atleast-version=59.3.100 libavutil
+
+      - name: Install Rust toolchain
+        working-directory: src
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: verify-quick-${{ env.NDK_VERSION }}
+          cache-on-failure: true
+
+      - name: Test only changed Rust crates
+        working-directory: src
+        env:
+          CHANGED_PACKAGES: ${{ needs.changes.outputs.packages }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANGED_PACKAGES" = "[]" ]; then
+            cargo test --locked -p concat-core --lib yuv::tests
+            exit 0
+          fi
+          while IFS= read -r package; do
+            [ -n "$package" ] || continue
+            echo "::group::Tests: $package"
+            cargo test --locked -p "$package"
+            echo "::endgroup::"
+          done < <(jq -r '.[]' <<<"$CHANGED_PACKAGES")
+
+  full-rust:
+    name: Full Rust and GPU regression suites
+    needs: changes
+    if: needs.changes.outputs.full == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
@@ -39,15 +152,14 @@ jobs:
           pkg-config --atleast-version=61.2.100 libavcodec
           pkg-config --atleast-version=59.3.100 libavutil
 
-      - name: Install Rust and restore build cache
+      - name: Install Rust toolchain
         working-directory: src
-        run: |
-          rustup toolchain install
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
-          key: verify-rust-${{ env.NDK_VERSION }}
+          key: verify-full-${{ env.NDK_VERSION }}
           cache-on-failure: true
 
       - name: Rust core and media regressions
@@ -79,6 +191,8 @@ jobs:
 
   android:
     name: Android unit tests and Kotlin compilation
+    needs: changes
+    if: needs.changes.outputs.android == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
@@ -117,6 +231,7 @@ jobs:
         with:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
+          save-always: true
 
       - name: Build FFmpeg for Android
         if: steps.ffmpeg.outputs.cache-hit != 'true'
@@ -135,6 +250,7 @@ jobs:
         with:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
+          save-always: true
 
       - name: Build sherpa-onnx for Android
         if: steps.sherpa.outputs.cache-hit != 'true'
