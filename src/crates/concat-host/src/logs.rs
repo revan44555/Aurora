@@ -561,8 +561,10 @@ mod tests {
         assert!(line.len() as u64 + 1 <= 32);
         assert!(line.ends_with("[log truncated at 16 MiB]"));
 
-        let unicode = "ééééé";
-        let (line, truncated) = line_within_cap(unicode, 28).expect("unicode truncation");
+        // More than the remaining allowance: five two-byte characters fit,
+        // so use enough to exercise the UTF-8 boundary after the marker.
+        let unicode = "é".repeat(20);
+        let (line, truncated) = line_within_cap(&unicode, 28).expect("unicode truncation");
         assert!(truncated);
         assert_eq!(line, " [log truncated at 16 MiB]");
         assert!(line.len() as u64 + 1 <= 28);
