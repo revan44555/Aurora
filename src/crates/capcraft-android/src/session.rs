@@ -16,7 +16,7 @@ use concat_export::ExportClip;
 use concat_host::preview::FrameSpec;
 use concat_host::session::Session;
 use concat_project::commands::{ClipPatch, NewMedia};
-use concat_project::model::{ClipKind, MediaKind, Timeline, VideoSettings};
+use concat_project::model::{ClipKind, Framing, MediaKind, Timeline, VideoSettings};
 use concat_project::{Command, DocumentSettings};
 use serde_json::{Value, json};
 
@@ -1151,6 +1151,47 @@ impl MobileSession {
         video.rate_num = i64::from(fps.max(1));
         video.rate_den = 1;
         self.run(vec![Command::SetTimelineVideo { timeline_id, video }])
+    }
+
+    /// Sets the frame size to a target's shape and frames every picture on
+    /// the main lane to cover it, centred and unstretched - one undo step,
+    /// what an export target chip asks for. The frame rate is kept.
+    pub fn set_target(
+        &self,
+        width: u32,
+        height: u32,
+        fill: bool,
+    ) -> Result<TimelineView, MobileError> {
+        let (timeline_id, mut video, clips): (String, VideoSettings, Vec<String>) = {
+            let state = self.lock();
+            let project = state.session.project();
+            let timeline = project.active();
+            (
+                project.active_timeline_id.clone(),
+                timeline.video.clone(),
+                timeline
+                    .tracks
+                    .first()
+                    .map(|track| {
+                        timeline
+                            .clips
+                            .iter()
+                            .filter(|clip| clip.track_id == track.id)
+                            .map(|clip| clip.id.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            )
+        };
+        video.width = even(width);
+        video.height = even(height);
+        let mut commands = vec![Command::SetTimelineVideo { timeline_id, video }];
+        commands.extend(clips.into_iter().map(|clip_id| Command::FrameClip {
+            clip_id,
+            framing: if fill { Framing::Fill } else { Framing::Fit },
+            at: 0.0,
+        }));
+        self.run(commands)
     }
 
     /// The composited frame at `time_us`, `width` by `height` (the canvas's

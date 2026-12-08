@@ -926,6 +926,22 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             return ((w * scale).toInt() / 2 * 2) to ((h * scale).toInt() / 2 * 2)
         }
 
+    /**
+     * Puts the canvas at an export target's shape and fills the main pictures to it, one undo
+     * step, and takes the export's resolution ([resolution] null for the canvas's own); the
+     * frame rate and bitrate are left as they were.
+     */
+    fun applyExportTarget(width: Int, height: Int, resolution: Int?) {
+        exportResolution = resolution
+        exportMbps = null
+        val t = timeline ?: return
+        if (t.width.toInt() == width && t.height.toInt() == height) return
+        val s = session ?: return
+        viewModelScope.launch(Threads.commands) {
+            runCatching { s.setTarget(width.toUInt(), height.toUInt(), true) }.onFailure { fail(it) }
+        }
+    }
+
     /** Every picture on the main track scaled to fill the frame (cropping), or back to fitting it. */
     fun fillAll(fill: Boolean) {
         val main = timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN } ?: return

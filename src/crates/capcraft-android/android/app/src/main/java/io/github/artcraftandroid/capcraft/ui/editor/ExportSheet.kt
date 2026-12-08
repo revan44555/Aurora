@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +49,19 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/**
+ * The places a video is usually headed: the canvas shape each asks for, and the short side its
+ * export uses. Applying one reshapes the canvas and fills the pictures to it, one undo step.
+ */
+private data class ExportTarget(val label: String, val width: Int, val height: Int, val shortSide: Int)
+
+private val EXPORT_TARGETS = listOf(
+    ExportTarget("TikTok / Reels", 1080, 1920, 1080),
+    ExportTarget("YouTube", 1920, 1080, 1080),
+    ExportTarget("Square", 1080, 1080, 1080),
+    ExportTarget("WhatsApp", 720, 1280, 720),
+)
 
 private val RESOLUTIONS = listOf(480, 720, 1080, 1440, 2160)
 private val RESOLUTION_LABELS = listOf("480p", "720p", "1080p", "2k", "4k")
@@ -129,6 +145,33 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
                 return@Column
+            }
+            if (!vm.exportPhoto) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EXPORT_TARGETS.forEach { target ->
+                        val chosen = t.width.toInt() == target.width && t.height.toInt() == target.height &&
+                            vm.exportResolution == target.shortSide
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (chosen) Palette.Accent else Palette.Chip)
+                                .clickable { vm.applyExportTarget(target.width, target.height, target.shortSide) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                        ) {
+                            Text(
+                                target.label,
+                                style = Type.Small.copy(
+                                    fontSize = 13.sp,
+                                    color = if (chosen) Palette.OnAccent else Palette.Text,
+                                ),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
             val res = exportResolutionOf(vm)
             val r = RESOLUTIONS.indexOf(res).coerceAtLeast(0)
