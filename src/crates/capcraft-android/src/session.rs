@@ -98,6 +98,8 @@ pub struct ClipBox {
     pub offset_x: f64,
     /// The clip's offset down there.
     pub offset_y: f64,
+    /// The clip's opacity there, 0..1 - keyed or constant.
+    pub opacity: f64,
 }
 
 /// One file added to the project's bin.
@@ -1371,6 +1373,7 @@ impl MobileSession {
             let offset_x = clip.value_at(KeyProperty::OffsetX, at);
             let offset_y = clip.value_at(KeyProperty::OffsetY, at);
             let rotation = clip.value_at(KeyProperty::Rotation, at);
+            let opacity = clip.value_at(KeyProperty::Opacity, at);
             let (width, height, shift) = match clip.kind {
                 ClipKind::Video | ClipKind::Image => {
                     let media = project.media.iter().find(|item| item.id == clip.media_id);
@@ -1417,6 +1420,7 @@ impl MobileSession {
                     scale,
                     offset_x,
                     offset_y,
+                    opacity,
                 },
             ));
         }

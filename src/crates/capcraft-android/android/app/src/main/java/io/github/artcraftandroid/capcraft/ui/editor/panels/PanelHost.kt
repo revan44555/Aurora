@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,7 +62,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.R
+import io.github.artcraftandroid.capcraft.core.ClipBox
 import io.github.artcraftandroid.capcraft.core.RowKind
+import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -74,6 +77,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -715,7 +719,17 @@ private fun BlendPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     val json = remember(clip.json) { vm.clipJson(clip.id) }
     val current = json?.optString("blend")?.ifEmpty { "normal" } ?: "normal"
-    var v by remember(clip.id) { mutableFloatStateOf(((json?.optDouble("opacity", 1.0) ?: 1.0) * 100).toFloat()) }
+    // On a keyed clip the slider sits at the opacity the playhead shows and
+    // writes a key there; without keys it moves the constant.
+    val keyed = clip.keysUs.isNotEmpty()
+    val session = vm.session
+    val box by produceState<ClipBox?>(null, session, vm.timeline?.revision, vm.playhead, clip.id) {
+        val s = session ?: return@produceState
+        value = withContext(Threads.commands) { runCatching { s.clipBoxes(vm.playhead) }.getOrDefault(emptyList()) }.firstOrNull { it.clipId == clip.id }
+    }
+    val constant = json?.optDouble("opacity", 1.0) ?: 1.0
+    val shown = if (keyed) (box?.opacity ?: constant) else constant
+    var v by remember(clip.id, shown) { mutableFloatStateOf((shown * 100).toFloat()) }
     PanelFrame(stringResource(R.string.dock_splice), vm, height = 190.dp) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 10.dp)) {
             BLENDS.forEach { (id, label) ->
@@ -728,7 +742,15 @@ private fun BlendPanel(vm: EditorViewModel) {
         }
         ValueSlider(v, 0f..100f, { "${it.roundToInt()}" }, {
             v = it
-            vm.patch(clip.id, JSONObject().put("opacity", it / 100.0), gesture = "blend-opacity")
+            if (keyed) {
+                val at = ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0)
+                vm.command(
+                    JSONObject().put("op", "setClipKey").put("clipId", clip.id).put("property", "opacity").put("at", at).put("value", it / 100.0),
+                    "blend-opacity",
+                )
+            } else {
+                vm.patch(clip.id, JSONObject().put("opacity", it / 100.0), gesture = "blend-opacity")
+            }
         }, { vm.endGesture() })
     }
 }
