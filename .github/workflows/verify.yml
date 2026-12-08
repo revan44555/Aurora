@@ -80,7 +80,7 @@ jobs:
             android=true
           fi
 
-          if (("${#packages[@]}" > 0)); then
+          if ((${#packages[@]} > 0)); then
             package_json="$(printf '%s\n' "${packages[@]}" | jq -R . | jq -s -c .)"
           else
             package_json='[]'
