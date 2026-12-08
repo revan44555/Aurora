@@ -3,6 +3,10 @@ name: CI Watch
 # Observe the trusted repository CI workflows after they finish.
 # Never check out source code or consume upstream artifacts.
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ci-watch.yml"
   workflow_run:
     workflows: [Verify, Release]
     types: [completed]
@@ -31,6 +35,21 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           work="$RUNNER_TEMP/ci-watch"
           mkdir -p "$work"
+
+          # On a workflow-file push, backfill the latest completed main Verify run.
+          if [ -z "$UPSTREAM_RUN_ID" ]; then
+            selected_run="$(gh api "repos/$repo/actions/workflows/verify.yml/runs?branch=main&per_page=100" |
+              jq -c '.workflow_runs | map(select(.status == "completed")) | .[0] // empty')"
+            if [ -z "$selected_run" ]; then
+              echo "No completed main Verify run is available for the backfill scan." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            UPSTREAM_RUN_ID="$(jq -r '.id' <<< "$selected_run")"
+            UPSTREAM_NAME="$(jq -r '.name' <<< "$selected_run")"
+            UPSTREAM_CONCLUSION="$(jq -r '.conclusion // "unknown"' <<< "$selected_run")"
+            UPSTREAM_SHA="$(jq -r '.head_sha' <<< "$selected_run")"
+            UPSTREAM_URL="$(jq -r '.html_url' <<< "$selected_run")"
+          fi
 
           gh api "repos/$repo/actions/runs/$UPSTREAM_RUN_ID/jobs?per_page=100" > "$work/jobs.json"
 
@@ -74,6 +93,22 @@ jobs:
 
           annotation_count="$(wc -l < "$work/annotations.txt" | tr -d ' ')"
           warning_count="$(wc -l < "$work/warnings.txt" | tr -d ' ')"
+          warning_total=0
+          if [ -f "$work/warnings.all.txt" ]; then
+            warning_total="$(wc -l < "$work/warnings.all.txt" | tr -d ' ')"
+          fi
+
+          echo "CI-WATCH: $UPSTREAM_NAME run $UPSTREAM_RUN_ID concluded $UPSTREAM_CONCLUSION."
+          if [ -n "$failed_steps" ]; then
+            while IFS= read -r line; do echo "CI-WATCH/FAILED-STEP: $line"; done < <(printf '%s\\n' "$failed_steps" | sanitize)
+          fi
+          if [ -s "$work/annotations.txt" ]; then
+            while IFS= read -r line; do echo "CI-WATCH/ANNOTATION: $line"; done < <(sanitize < "$work/annotations.txt")
+          fi
+          if [ -s "$work/warnings.txt" ]; then
+            while IFS= read -r line; do echo "CI-WATCH/WARNING: $line"; done < <(sanitize < "$work/warnings.txt")
+          fi
+
           {
             echo "## CI Watch"
             echo
@@ -96,7 +131,7 @@ jobs:
               echo "None."
             fi
             echo
-            echo "### Detected warning lines ($warning_count shown; maximum 80)"
+            echo "### Detected warning lines ($warning_count shown of $warning_total total; maximum 80)"
             if [ -s "$work/warnings.txt" ]; then
               sanitize < "$work/warnings.txt"
             elif [ "$log_state" = "unavailable" ]; then
@@ -109,8 +144,8 @@ jobs:
           if [ "$UPSTREAM_CONCLUSION" != "success" ] && [ "$UPSTREAM_CONCLUSION" != "neutral" ] && [ "$UPSTREAM_CONCLUSION" != "skipped" ]; then
             echo "::error::Upstream $UPSTREAM_NAME run $UPSTREAM_RUN_ID concluded $UPSTREAM_CONCLUSION. $UPSTREAM_URL"
           fi
-          if [ "$annotation_count" -gt 0 ] || [ "$warning_count" -gt 0 ]; then
-            echo "::warning::CI Watch detected $annotation_count check annotations and $warning_count warning log lines in $UPSTREAM_NAME run $UPSTREAM_RUN_ID. $UPSTREAM_URL"
+          if [ "$annotation_count" -gt 0 ] || [ "$warning_total" -gt 0 ]; then
+            echo "::warning::CI Watch detected $annotation_count check annotations and $warning_total warning log lines in $UPSTREAM_NAME run $UPSTREAM_RUN_ID. $UPSTREAM_URL"
           fi
           if [ "$log_state" = "unavailable" ]; then
             echo "::warning::CI Watch could not retrieve the completed run log for $UPSTREAM_RUN_ID. Verify it manually."
