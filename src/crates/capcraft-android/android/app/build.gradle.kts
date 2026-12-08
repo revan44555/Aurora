@@ -414,6 +414,9 @@ android {
     namespace = "io.github.artcraftandroid.capcraft"
     compileSdk = 37
     ndkVersion = "29.0.14206865"
+    // AGP 9 creates unit-test components only for the tested build type by default.
+    // CI and Release validate the optimized release variant.
+    testBuildType = "release"
 
     defaultConfig {
         applicationId = "io.github.artcraftandroid.capcraft"
