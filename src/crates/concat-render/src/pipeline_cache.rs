@@ -44,6 +44,10 @@ pub fn load(device: &wgpu::Device, name: &str) -> Option<wgpu::PipelineCache> {
     let data = std::fs::read(dir.join(format!("{name}.bin")))
         .ok()
         .filter(|data| !data.is_empty());
+    match &data {
+        Some(data) => log::info!("pipeline cache {name}: {} bytes read", data.len()),
+        None => log::info!("pipeline cache {name}: nothing written yet"),
+    }
     Some(unsafe {
         device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
             label: Some(&format!("concat {name} pipeline cache")),
