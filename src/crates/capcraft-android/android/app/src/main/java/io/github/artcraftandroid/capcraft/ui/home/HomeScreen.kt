@@ -2,14 +2,14 @@ package io.github.artcraftandroid.capcraft.ui.home
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.SurfaceTexture
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
-import android.media.ImageDecoder
 import android.media.MediaPlayer
 import android.net.Uri
 import android.content.Intent
 import android.view.Surface
-import android.view.SurfaceTexture
 import android.view.TextureView
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
