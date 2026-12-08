@@ -29,9 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.SpeechModel
 import io.github.artcraftandroid.capcraft.core.TimelineView
@@ -93,7 +95,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
                 scope.launch(Dispatchers.Main) {
                     job = null
                     vm.transcript = lines
-                    if (lines.isEmpty()) vm.message = "No speech was found"
+                    if (lines.isEmpty()) vm.message = vm.text(R.string.transcribe_none)
                 }
             }
 
@@ -160,7 +162,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
         }
     }
 
-    PanelFrame("Transcript", vm, tall = true, titleOnTop = true, left = {
+    PanelFrame(stringResource(R.string.dock_transcript), vm, tall = true, titleOnTop = true, left = {
         if (lines != null && job == null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -220,10 +222,10 @@ fun TranscriptPanel(vm: EditorViewModel) {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Made on this phone; nothing is uploaded.", style = Type.Tiny.copy(color = Palette.TextSecondary))
+                Text(stringResource(R.string.transcribe_private), style = Type.Tiny.copy(color = Palette.TextSecondary))
             }
             lines.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No speech was found", style = Type.Body.copy(color = Palette.TextSecondary))
+                Text(stringResource(R.string.transcribe_none), style = Type.Body.copy(color = Palette.TextSecondary))
             }
             else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 itemsIndexed(lines, key = { _, l -> "${l.startUs}-${l.text}" }) { i, line ->
@@ -244,7 +246,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
                         Box(
                             Modifier.size(38.dp).clip(CircleShape).clickable { cut(i) },
                             contentAlignment = Alignment.Center,
-                        ) { Glyph(LucideIcons.Trash2, Palette.TextSecondary, size = 18.dp, description = "Cut this line") }
+                        ) { Glyph(LucideIcons.Trash2, Palette.TextSecondary, size = 18.dp, description = stringResource(R.string.transcribe_cut_cd)) }
                     }
                 }
             }

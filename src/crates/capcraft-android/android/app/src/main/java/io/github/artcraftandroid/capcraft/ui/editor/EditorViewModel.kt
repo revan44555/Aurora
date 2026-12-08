@@ -25,6 +25,7 @@ import io.github.artcraftandroid.capcraft.core.play
 import io.github.artcraftandroid.capcraft.core.positionUs
 import io.github.artcraftandroid.capcraft.core.seek
 import io.github.artcraftandroid.capcraft.core.still
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.engine.Media
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.toBitmap
@@ -153,8 +154,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         linkageOn = on
         getApplication<Application>().getSharedPreferences(SETTINGS, android.content.Context.MODE_PRIVATE).edit().putBoolean(LINKAGE_KEY, on).apply()
         runCatching { io.github.artcraftandroid.capcraft.core.setLinkage(on) }
-        message = if (on) "Elements follow the main track" else "Elements stay where they are"
+        message = if (on) text(R.string.msg_follow_on) else text(R.string.msg_follow_off)
     }
+    /** A word from the resources, read outside composition. */
+    internal fun text(res: Int, vararg args: Any): String =
+        getApplication<Application>().getString(res, *args)
+
     var panel: Panel? by mutableStateOf(null)
     var message: String? by mutableStateOf(null)
     /** A long operation in progress, shown over the editor ("Importing"). */
@@ -213,7 +218,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch {
             val shownAt = android.os.SystemClock.uptimeMillis()
             val drawnBefore = lastFrameAt
-            busy = "Importing"
+            busy = text(R.string.busy_importing)
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
                     Media.importUris(getApplication(), path, uris.take(9))
@@ -260,7 +265,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     private fun startAutoCut(uris: List<Uri>) {
         val s = session ?: return
         viewModelScope.launch {
-            busy = "Making your video"
+            busy = text(R.string.busy_making)
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
                     Media.importUris(getApplication(), path, uris.take(20))
@@ -296,7 +301,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             result.onSuccess { v ->
                 timeline = v
                 scheduleSave()
-                message = "Your video is ready - change anything you like"
+                message = text(R.string.msg_video_ready)
             }.onFailure { fail(it) }
         }
     }
@@ -331,13 +336,13 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 runCatching { still(c.path, c.sourceStartUs, 160u).toBitmap()?.let(::autoAdjustments) }.getOrNull()
             }
             if (found == null) {
-                message = "Could not read the photo"
+                message = text(R.string.msg_photo_error_read)
                 return@launch
             }
             val light = JSONObject()
             listOf("brightness", "contrast", "highlights", "shadows").forEach { k -> if (found.has(k)) light.put(k, found.get(k)) }
             if (light.length() == 0) {
-                message = "The photo is already well lit"
+                message = text(R.string.msg_photo_lit)
                 return@launch
             }
             val chain = clipJson(c.id)?.optJSONArray("videoEffects") ?: org.json.JSONArray()
@@ -355,7 +360,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             }
             if (!merged) next.put(JSONObject().put("id", "concat.adjust").put("params", light))
             patch(c.id, JSONObject().put("videoEffects", next))
-            message = "Lighting fixed"
+            message = text(R.string.msg_lighting_fixed)
         }
     }
 
@@ -387,7 +392,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 timeline = v
                 if (selected != null && clip(selected!!) == null) selected = null
                 scheduleSave()
-                if (name.isNotEmpty()) message = (if (back) "Undo: " else "Redo: ") + name
+                if (name.isNotEmpty()) message = if (back) text(R.string.msg_undo_prefix, name) else text(R.string.msg_redo_prefix, name)
             }.onFailure { fail(it) }
         }
     }
@@ -395,16 +400,16 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** A `.cube` table picked on the phone made a filter of the user's own, named after the file; [then] gets its id. */
     fun importLook(uri: Uri, then: (String) -> Unit) {
         viewModelScope.launch {
-            busy = "Importing"
+            busy = text(R.string.busy_importing)
             val result = withContext(Threads.commands) {
                 runCatching {
                     val app = getApplication<Application>()
                     val name = Media.displayName(app.contentResolver, uri)
-                    if (!name.endsWith(".cube", ignoreCase = true)) throw IllegalArgumentException("Choose a .cube file")
+                    if (!name.endsWith(".cube", ignoreCase = true)) throw IllegalArgumentException(text(R.string.msg_choose_cube))
                     // copied under its own name, which the look takes; the engine keeps its own copy
                     val file = java.io.File(java.io.File(app.cacheDir, "looks").apply { mkdirs() }, Media.safeName(name))
                     app.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
-                        ?: throw IllegalStateException("Could not read the file.")
+                        ?: throw IllegalStateException(text(R.string.msg_file_error_read))
                     try {
                         io.github.artcraftandroid.capcraft.core.importLook(file.absolutePath)
                     } finally {
@@ -491,7 +496,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch {
             val shownAt = android.os.SystemClock.uptimeMillis()
             val drawnBefore = lastFrameAt
-            busy = "Importing"
+            busy = text(R.string.busy_importing)
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
                     Media.importUris(getApplication(), path, uris)
@@ -522,8 +527,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             "cover" -> editingCover = true
             "ratio" -> panel = Panel.Ratio
             "reverse" -> mainClipAtPlayhead()?.let { selected = it.id; reverse(it) }
-            "noise" -> mainClipAtPlayhead()?.let { selected = it.id; toggleCleaner(it, "concat.denoise", "Noise reduction") }
-            "enhancevoice" -> mainClipAtPlayhead()?.let { selected = it.id; toggleCleaner(it, "concat.enhance-voice", "Voice enhancement") }
+            "noise" -> mainClipAtPlayhead()?.let { selected = it.id; toggleCleaner(it, "concat.denoise", R.string.cleaner_noise) }
+            "enhancevoice" -> mainClipAtPlayhead()?.let { selected = it.id; toggleCleaner(it, "concat.enhance-voice", R.string.cleaner_voice) }
             "extract" -> mainClipAtPlayhead()?.let { extractAudio(it) }
             "enhance" -> mainClipAtPlayhead()?.let { selected = it.id; panel = Panel.Quality }
             "transcript" -> panel = Panel.Transcript
@@ -540,7 +545,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 photoTab = true
                 exportPhoto = true
                 exportGif = false
-                message = "Stop on the frame you want, then Export"
+                message = text(R.string.msg_export_frame_hint)
             }
             "record" -> panel = Panel.Voiceover
         }
@@ -552,7 +557,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch {
             val shownAt = android.os.SystemClock.uptimeMillis()
             val drawnBefore = lastFrameAt
-            busy = "Importing"
+            busy = text(R.string.busy_importing)
             val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) {
@@ -750,8 +755,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         command(JSONObject().put("op", "setTimelineExtra").put("key", BEATS).put("value", if (all.length() == 0) JSONObject.NULL else all))
     }
 
-    /** Puts the sound package [id] on [clip]'s sound, or takes it off, saying which. */
-    fun toggleCleaner(clip: ClipView, id: String, name: String) {
+    /** Puts the sound package [id] on [clip]'s sound, or takes it off, saying which, by [nameRes]. */
+    fun toggleCleaner(clip: ClipView, id: String, nameRes: Int) {
         val j = clipJson(clip.id) ?: return
         val old = j.optJSONArray("filters") ?: org.json.JSONArray()
         val next = org.json.JSONArray()
@@ -767,7 +772,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         } else {
             patch(clip.id, JSONObject().put("filters", next))
         }
-        message = if (had) "$name off" else "$name on"
+        message = if (had) text(R.string.effect_off, text(nameRes)) else text(R.string.effect_on, text(nameRes))
     }
 
     /** The clip as the engine holds it. */
@@ -778,7 +783,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         command(
             JSONObject().put("op", "setTrackFlag").put("trackId", main.trackId).put("flag", "muted").put("value", !main.muted),
         )
-        message = if (main.muted) "Clip audio on" else "Clip audio muted"
+        message = if (main.muted) text(R.string.msg_clip_audio_on) else text(R.string.msg_clip_audio_muted)
     }
 
     fun switchToOverlay(clip: ClipView) = edit(select = { clip.id }) { toOverlay(clip.id) }
@@ -816,7 +821,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         if (!had) next.put(clip.id)
         if (next.length() == 0) note.remove("unlinked") else note.put("unlinked", next)
         command(JSONObject().put("op", "setTimelineExtra").put("key", LINKAGE_EXTRA).put("value", if (note.length() == 0) JSONObject.NULL else note))
-        message = if (had) "Linked to this clip" else "Unlinked from this clip"
+        message = if (had) text(R.string.msg_linked) else text(R.string.msg_unlinked)
     }
 
     fun freeze(clip: ClipView) = edit(select = { it.createdId.ifEmpty { clip.id } }) { freeze(clip.id, playhead) }
@@ -838,7 +843,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch {
             val shownAt = android.os.SystemClock.uptimeMillis()
             val drawnBefore = lastFrameAt
-            busy = "Importing"
+            busy = text(R.string.busy_importing)
             val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) { s.replaceMedia(clip.id, file.absolutePath) }
@@ -855,7 +860,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun reverse(clip: ClipView) {
         val s = session ?: return
         viewModelScope.launch {
-            busy = "Reversing"
+            busy = text(R.string.busy_reversing)
             val result = withContext(Threads.commands) { runCatching { s.reverse(clip.id) } }
             busy = null
             result.onSuccess { timeline = it; scheduleSave() }.onFailure { fail(it) }
@@ -915,7 +920,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun addStickerFrom(uri: Uri) {
         viewModelScope.launch {
             val file = withContext(Threads.mediaIo) { runCatchingCancellable { Media.importUri(getApplication(), path, uri) }.getOrNull() }
-            if (file == null) message = "Could not add that picture" else addSticker(file)
+            if (file == null) message = text(R.string.msg_sticker_error) else addSticker(file)
         }
     }
 
@@ -1025,10 +1030,10 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             val result = withContext(Threads.commands) {
                 runCatching {
                     getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-                        ?: error("Could not write the file.")
+                        ?: error(text(R.string.msg_file_error_write))
                 }
             }
-            result.onSuccess { message = "Captions saved" }.onFailure { fail(it) }
+            result.onSuccess { message = text(R.string.msg_captions_saved) }.onFailure { fail(it) }
         }
     }
 
@@ -1042,7 +1047,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 val bytes = withContext(Threads.mediaIo) {
                     getApplication<Application>().contentResolver.openInputStream(uri)?.use {
                         Media.readBoundedBytes(it, 4 shl 20)
-                    } ?: error("Could not read the file.")
+                    } ?: error(text(R.string.msg_file_error_read))
                 }
                 withContext(Threads.commands) {
                     s.importCaptions(String(bytes, Charsets.UTF_8))
@@ -1050,7 +1055,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             }
             result.onSuccess { v ->
                 applyView(v)
-                message = "Captions added"
+                message = text(R.string.msg_captions_added)
             }.onFailure { fail(it) }
         }
     }

@@ -27,7 +27,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -79,7 +81,7 @@ fun SpeedCurveEditor(vm: EditorViewModel, clip: ClipView, start: List<Pair<Doubl
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.clickable(onClick = onBack).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(LucideIcons.ChevronLeft, Palette.Text, size = 18.dp)
-                Text("Curves", style = Type.Small.copy(color = Palette.Text))
+                Text(stringResource(R.string.speed_curves), style = Type.Small.copy(color = Palette.Text))
             }
             Spacer(Modifier.weight(1f))
             Text("%.1fs → %.1fs".format(sourceSeconds, sourceSeconds / meanOf(points)), style = Type.Small)

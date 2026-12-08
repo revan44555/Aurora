@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -179,7 +181,7 @@ fun CropPanel(vm: EditorViewModel) {
     ) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clickable { vm.panel = null }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.X, Color.White, size = 24.dp, description = "Cancel")
+                Glyph(LucideIcons.X, Color.White, size = 24.dp, description = stringResource(R.string.common_cancel))
             }
             Text(
                 "Resize",
@@ -188,7 +190,7 @@ fun CropPanel(vm: EditorViewModel) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Box(Modifier.size(44.dp).clickable(onClick = ::apply), contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Check, Color.White, size = 26.dp, description = "Done")
+                Glyph(LucideIcons.Check, Color.White, size = 26.dp, description = stringResource(R.string.projects_done))
             }
         }
         // the picture and the frame
@@ -227,7 +229,7 @@ fun CropPanel(vm: EditorViewModel) {
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Text("Rotate", style = Type.BodyStrong.copy(color = Color.White, fontSize = 15.sp))
+            Text(stringResource(R.string.dock_rotate), style = Type.BodyStrong.copy(color = Color.White, fontSize = 15.sp))
             Text(
                 "${straighten.roundToInt()}°",
                 style = Type.BodyStrong.copy(color = Color.White, fontSize = 15.sp),
@@ -236,7 +238,7 @@ fun CropPanel(vm: EditorViewModel) {
         }
         DegreeRuler(straighten, { straighten = it }, Modifier.fillMaxWidth().height(56.dp))
         Spacer(Modifier.height(10.dp))
-        Text("Aspect ratio", style = Type.BodyStrong.copy(color = Color.White, fontSize = 15.sp), modifier = Modifier.padding(horizontal = 16.dp))
+        Text(stringResource(R.string.dock_aspect_ratio), style = Type.BodyStrong.copy(color = Color.White, fontSize = 15.sp), modifier = Modifier.padding(horizontal = 16.dp))
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
             RATIOS.forEachIndexed { i, (label, aspect) ->
@@ -293,7 +295,7 @@ fun CropPanel(vm: EditorViewModel) {
         ) {
             Glyph(LucideIcons.Trash2, Color.White, size = 16.dp)
             Spacer(Modifier.width(6.dp))
-            Text("Reset", style = Type.Small.copy(color = Color.White, fontSize = 13.sp))
+            Text(stringResource(R.string.panel_reset), style = Type.Small.copy(color = Color.White, fontSize = 13.sp))
         }
         Spacer(Modifier.height(14.dp))
     }

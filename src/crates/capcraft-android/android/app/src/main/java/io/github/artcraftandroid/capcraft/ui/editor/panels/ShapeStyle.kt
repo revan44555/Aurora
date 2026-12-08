@@ -15,9 +15,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
@@ -45,7 +47,7 @@ fun ShapeStylePanel(vm: EditorViewModel) {
         next.edit()
         vm.patch(clip.id, JSONObject().put("shape", next), gesture)
     }
-    PanelFrame("Style", vm, height = 200.dp) {
+    PanelFrame(stringResource(R.string.dock_style), vm, height = 200.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             listOf("Fill", "Outline").forEachIndexed { i, label ->
                 if (drawn && i == 0) return@forEachIndexed
@@ -90,7 +92,7 @@ fun ShapeStylePanel(vm: EditorViewModel) {
                         thickness = null
                         vm.endGesture()
                     },
-                    title = "Thickness",
+                    title = stringResource(R.string.text_thickness),
                 )
             }
         }

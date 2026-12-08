@@ -42,7 +42,7 @@ class ExportService : Service() {
         private fun channel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (manager.getNotificationChannel(CHANNEL) == null) {
-                manager.createNotificationChannel(NotificationChannel(CHANNEL, "Exports", NotificationManager.IMPORTANCE_LOW))
+                manager.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(io.github.artcraftandroid.capcraft.R.string.notif_channel_exports), NotificationManager.IMPORTANCE_LOW))
             }
         }
 
@@ -55,7 +55,7 @@ class ExportService : Service() {
 
         private fun running(context: Context, fraction: Float) = NotificationCompat.Builder(context, CHANNEL.also { channel(context) })
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("Exporting video")
+            .setContentTitle(context.getString(io.github.artcraftandroid.capcraft.R.string.notif_exporting))
             .setContentText("${(fraction * 100).toInt()}%")
             .setProgress(100, (fraction * 100).toInt(), false)
             .setOngoing(true)

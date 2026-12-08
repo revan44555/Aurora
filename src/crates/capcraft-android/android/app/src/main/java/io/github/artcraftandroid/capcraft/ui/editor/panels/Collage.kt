@@ -14,7 +14,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.MobileSession
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -138,7 +140,7 @@ fun CollagePanel(vm: EditorViewModel) {
         return
     }
     val layouts = collageLayouts(kept.ids.size)
-    PanelFrame("Layout", vm, height = 150.dp) {
+    PanelFrame(stringResource(R.string.dock_layout), vm, height = 150.dp) {
         LazyRow(Modifier.fillMaxWidth().padding(top = 22.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
             items(layouts.size) { i ->
                 LayoutTile(layouts[i], i == kept.layout) {

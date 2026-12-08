@@ -55,10 +55,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -182,7 +184,7 @@ fun PanelFrame(
             }
             Box(Modifier.then(if (header != null) Modifier.padding(end = 12.dp) else Modifier.weight(1f)), contentAlignment = Alignment.CenterEnd) {
                 Box(Modifier.size(44.dp).clickable(onClick = onDone), contentAlignment = Alignment.Center) {
-                    Glyph(LucideIcons.Check, Palette.DockText, size = 26.dp, description = "Done")
+                    Glyph(LucideIcons.Check, Palette.DockText, size = 26.dp, description = stringResource(R.string.projects_done))
                 }
             }
         }
@@ -538,7 +540,7 @@ private fun SpeedPanel(vm: EditorViewModel, curve: Boolean) {
                 contentAlignment = Alignment.Center,
             ) { if (pitchFollows) Box(Modifier.size(7.dp).clip(CircleShape).background(Palette.OnAccent)) }
             Spacer(Modifier.width(8.dp))
-            Text("Change audio pitch", style = Type.Small.copy(color = Palette.DockText, fontSize = 13.sp), maxLines = 1)
+            Text(stringResource(R.string.volume_pitch), style = Type.Small.copy(color = Palette.DockText, fontSize = 13.sp), maxLines = 1)
         }
     }
     PanelFrame(if (curve) "Curve" else "Speed", vm, height = if (sound) 200.dp else 230.dp, left = if (curve || !clip.audible || sound) null else pitch) {
@@ -551,7 +553,7 @@ private fun SpeedPanel(vm: EditorViewModel, curve: Boolean) {
             } else {
                 // the lengths before and after, heading the sheet
                 Row(Modifier.padding(start = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Duration:  %.1fs".format(sourceUs / 1e6), style = Type.Small.copy(fontSize = 14.sp, color = Palette.TextSecondary))
+                    Text(stringResource(R.string.volume_duration, "%.1fs".format(sourceUs / 1e6)), style = Type.Small.copy(fontSize = 14.sp, color = Palette.TextSecondary))
                     Text("  →  ", style = Type.Small.copy(fontSize = 14.sp, color = Color(0xFFFFC94D)))
                     Text("%.1fs".format(sourceUs / 1e6 / speed), style = Type.Small.copy(fontSize = 14.sp, color = Palette.Text))
                 }
@@ -714,7 +716,7 @@ private fun BlendPanel(vm: EditorViewModel) {
     val json = remember(clip.json) { vm.clipJson(clip.id) }
     val current = json?.optString("blend")?.ifEmpty { "normal" } ?: "normal"
     var v by remember(clip.id) { mutableFloatStateOf(((json?.optDouble("opacity", 1.0) ?: 1.0) * 100).toFloat()) }
-    PanelFrame("Splice", vm, height = 190.dp) {
+    PanelFrame(stringResource(R.string.dock_splice), vm, height = 190.dp) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 10.dp)) {
             BLENDS.forEach { (id, label) ->
                 ChoiceTile(label, current == id, onClick = {
@@ -764,7 +766,7 @@ private fun VolumePanel(vm: EditorViewModel) {
 
     // a sound's volume has its title below and only the noise switch, as the reference's has
     val sound = clip.kind == "audio"
-    PanelFrame("Volume", vm, height = if (sound) 200.dp else if (clip.audible) 280.dp else 170.dp, titleOnTop = !sound) {
+    PanelFrame(stringResource(R.string.dock_volume), vm, height = if (sound) 200.dp else if (clip.audible) 280.dp else 170.dp, titleOnTop = !sound) {
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.Bottom) {
             Text("0", style = Type.Body.copy(color = Palette.TextSecondary), modifier = Modifier.padding(bottom = 6.dp))
@@ -871,7 +873,7 @@ private fun OpacityPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     val start = remember(clip.id) { vm.clipJson(clip.id)?.optDouble("opacity", 1.0) ?: 1.0 }
     var v by remember(clip.id) { mutableFloatStateOf((start * 100).toFloat()) }
-    PanelFrame("Opacity", vm, height = 170.dp) {
+    PanelFrame(stringResource(R.string.dock_opacity), vm, height = 170.dp) {
         Spacer(Modifier.height(40.dp))
         ValueSlider(
             value = v,
@@ -894,26 +896,26 @@ private fun FadePanel(vm: EditorViewModel) {
     var fadeIn by remember(clip.id) { mutableFloatStateOf((json?.optDouble("fadeIn", 0.0) ?: 0.0).toFloat().coerceAtMost(max)) }
     var fadeOut by remember(clip.id) { mutableFloatStateOf((json?.optDouble("fadeOut", 0.0) ?: 0.0).toFloat().coerceAtMost(max)) }
     // a short sheet, the names indented and the sliders stopping short of the edge, as the reference's
-    PanelFrame("Fade", vm, height = 168.dp) {
+    PanelFrame(stringResource(R.string.dock_fade), vm, height = 168.dp) {
         val inset = Modifier.padding(start = 34.dp, end = 50.dp)
         Spacer(Modifier.height(10.dp))
         ValueSlider(fadeIn, 0f..max, { "%.1fs".format(it) }, {
             fadeIn = it
             vm.patch(clip.id, JSONObject().put("fadeIn", it.toDouble()), gesture = "fadein")
-        }, { vm.endGesture() }, inset, title = "Fade in")
+        }, { vm.endGesture() }, inset, title = stringResource(R.string.volume_fade_in))
         ValueSlider(fadeOut, 0f..max, { "%.1fs".format(it) }, {
             fadeOut = it
             vm.patch(clip.id, JSONObject().put("fadeOut", it.toDouble()), gesture = "fadeout")
-        }, { vm.endGesture() }, inset, title = "Fade out")
+        }, { vm.endGesture() }, inset, title = stringResource(R.string.volume_fade_out))
     }
 }
 
 // ── Aspect ratio ──
 
-private data class Ratio(val label: String, val w: Int, val h: Int)
+private data class Ratio(val label: String, val w: Int, val h: Int, val labelRes: Int = 0)
 
 private val RATIOS = listOf(
-    Ratio("Original", 0, 0),
+    Ratio("", 0, 0, R.string.ratio_original),
     Ratio("9:16", 9, 16),
     Ratio("16:9", 16, 9),
     Ratio("1:1", 1, 1),
@@ -935,7 +937,7 @@ fun frameFor(w: Int, h: Int): Pair<Int, Int> =
 @Composable
 private fun RatioPanel(vm: EditorViewModel) {
     val t = vm.timeline ?: return
-    PanelFrame("Ratio", vm, height = 180.dp) {
+    PanelFrame(stringResource(R.string.panel_ratio), vm, height = 180.dp) {
         Row(
             Modifier.fillMaxWidth().weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.Bottom,
@@ -977,7 +979,7 @@ private fun RatioPanel(vm: EditorViewModel) {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(r.label, style = Type.Small.copy(fontSize = 12.sp, color = if (selected) Palette.Text else Palette.DockText))
+                    Text(if (r.labelRes != 0) stringResource(r.labelRes) else r.label, style = Type.Small.copy(fontSize = 12.sp, color = if (selected) Palette.Text else Palette.DockText))
                 }
             }
         }
@@ -1051,15 +1053,15 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
         targets.forEach { batch.put(JSONObject().put("op", "updateClip").put("clipId", it).put("patch", JSONObject().put("transitionIn", value))) }
         vm.edit { applyBatch(batch.toString()) }
     }
-    PanelFrame("Transitions", vm, tall = !browsing, towering = browsing, titleOnTop = true, header = {
+    PanelFrame(stringResource(R.string.panel_transitions), vm, tall = !browsing, towering = browsing, titleOnTop = true, header = {
         SearchField(query, { query = it }, "Search transitions")
     }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.padding(start = 10.dp).size(36.dp).clickable { keptTab = true; query = "" }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Bookmark, if (keptTab && query.isBlank()) Palette.Text else Palette.TextSecondary, size = 19.dp, description = "Favorites")
+                Glyph(LucideIcons.Bookmark, if (keptTab && query.isBlank()) Palette.Text else Palette.TextSecondary, size = 19.dp, description = stringResource(R.string.panel_favorites))
             }
             Box(Modifier.weight(1f)) {
-                Tabs(categories, if (query.isBlank() && !keptTab) tab else -1) {
+                Tabs(categories.mapIndexed { i, c -> if (i == 0) stringResource(R.string.kind_all) else c }, if (query.isBlank() && !keptTab) tab else -1) {
                     tab = it
                     keptTab = false
                     query = ""
@@ -1070,7 +1072,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val none = if (query.isBlank() && !keptTab) 1 else 0
             if (keptTab && query.isBlank() && shown.isEmpty()) {
-                Text("Press and hold one to keep it here", style = Type.Small, modifier = Modifier.align(Alignment.Center))
+                Text(stringResource(R.string.panel_hold_hint), style = Type.Small, modifier = Modifier.align(Alignment.Center))
             }
             ChoiceGrid(shown.size + none, Modifier.fillMaxSize()) { i ->
                 if (i < none) {
@@ -1107,14 +1109,14 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
                         .background(Color(0xF2333333))
                         .clickable {
                             applyTo(chosen, duration, true)
-                            vm.message = "Applied to all"
+                            vm.message = vm.text(R.string.msg_applied_all)
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Glyph(LucideIcons.Layers, Palette.Text, size = 16.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Apply to all", style = Type.Body.copy(color = Palette.Text))
+                    Text(stringResource(R.string.panel_apply_all), style = Type.Body.copy(color = Palette.Text))
                 }
             }
         }

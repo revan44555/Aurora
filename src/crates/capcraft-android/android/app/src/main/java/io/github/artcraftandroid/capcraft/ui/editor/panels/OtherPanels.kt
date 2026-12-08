@@ -47,9 +47,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.engine.Media
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -210,11 +212,11 @@ private data class Chosen(val name: String, val seconds: Float)
 fun AnimationPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     var tab by remember { mutableIntStateOf(0) }
-    val third = if (loops(vm, clip.id)) "Loop" else "Combo"
+    val third = if (loops(vm, clip.id)) stringResource(R.string.anim_loop) else stringResource(R.string.anim_combo)
     // a search and the kept ones ahead of the tabs, as the reference's bar has them
     var query by remember { mutableStateOf<String?>(null) }
     var kept by remember { mutableStateOf(false) }
-    PanelFrame("Animations", vm, tall = true, titleOnTop = true, header = {
+    PanelFrame(stringResource(R.string.panel_animations), vm, tall = true, titleOnTop = true, header = {
         AnimHeader(third, tab, query, kept, onTab = { tab = it; kept = false }, onQuery = { query = it }, onKept = { kept = true })
     }) {
         AnimationChoices(vm, clip.id, fixedTab = tab, query = query.orEmpty(), kept = kept)
@@ -234,7 +236,7 @@ private fun AnimHeader(
 ) {
     if (query != null) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp)) {
-            Box(Modifier.weight(1f)) { SearchField(query, { onQuery(it) }, "Search animations", autoFocus = true) }
+            Box(Modifier.weight(1f)) { SearchField(query, { onQuery(it) }, stringResource(R.string.panel_search_anim), autoFocus = true) }
             Text(
                 "Cancel",
                 style = Type.Body.copy(color = Palette.DockText, fontSize = 14.sp),
@@ -247,12 +249,12 @@ private fun AnimHeader(
         Box(
             Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable { onQuery("") },
             contentAlignment = Alignment.Center,
-        ) { Glyph(LucideIcons.Search, Palette.DockText, size = 16.dp, description = "Search animations") }
+        ) { Glyph(LucideIcons.Search, Palette.DockText, size = 16.dp, description = stringResource(R.string.panel_search_anim)) }
         Box(Modifier.padding(horizontal = 8.dp).size(1.dp, 16.dp).background(Color(0xFF444444)))
         Box(Modifier.size(32.dp).clickable(onClick = onKept), contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.Bookmark, if (kept) Palette.Text else Palette.TextSecondary, size = 18.dp, description = "Favorites")
+            Glyph(LucideIcons.Bookmark, if (kept) Palette.Text else Palette.TextSecondary, size = 18.dp, description = stringResource(R.string.panel_favorites))
         }
-        Tabs(listOf("In", "Out", third), if (kept) -1 else tab) { onTab(it) }
+        Tabs(listOf(stringResource(R.string.anim_in), stringResource(R.string.anim_out), third), if (kept) -1 else tab) { onTab(it) }
     }
 }
 
@@ -400,7 +402,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
         val categories = remember(tab) { listOf("All") + shelf.map { it.category }.distinct() }
         var category by remember(tab) { mutableIntStateOf(0) }
         // the clip's own panel sorts them into kinds; a title's tab shows them all, as the reference's
-        if (query.isBlank() && !kept && fixedTab != null) Tabs(categories, category) { category = it }
+        if (query.isBlank() && !kept && fixedTab != null) Tabs(categories.mapIndexed { i, c -> if (i == 0) stringResource(R.string.kind_all) else c }, category) { category = it }
         // a still of the clip for the tiles, copied once: the preview's own buffer is drawn over
         val picture = remember(clip.id) {
             if (clip.kind == "text") SAMPLE_WORDS
@@ -416,7 +418,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
         }
         val none = if (query.isBlank() && !kept) 1 else 0
         if (kept && list.isEmpty()) {
-            Text("Press and hold one to keep it here", style = Type.Small, modifier = Modifier.padding(24.dp))
+            Text(stringResource(R.string.panel_hold_hint), style = Type.Small, modifier = Modifier.padding(24.dp))
         }
         ChoiceGrid(list.size + none, Modifier.weight(1f)) { i ->
             if (i < none) {
@@ -429,7 +431,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
                     a.name,
                     current?.name == a.name,
                     onClick = { choose(a.name) },
-                    onLongClick = { vm.message = if (Favorites.toggle(context, "animation", keyOf(a))) "Added to favorites" else "Removed from favorites" },
+                    onLongClick = { vm.message = if (Favorites.toggle(context, "animation", keyOf(a))) vm.text(R.string.msg_fav_on) else vm.text(R.string.msg_fav_off) },
                 ) {
                     AnimGlyph(a, playing = true, picture = picture, modifier = Modifier.fillMaxSize())
                     if (keyOf(a) in keptSet) {
@@ -572,7 +574,7 @@ fun BackgroundPanel(vm: EditorViewModel, tab: Int) {
     fun applyToAll() {
         val chosen = current
         vm.edit { setBackground(chosen?.toString() ?: "") }
-        vm.message = "Applied to all"
+        vm.message = vm.text(R.string.msg_applied_all)
     }
     val kind = current?.optString("kind")
     // the clip's own frame for the blur tiles, softened more at each level
@@ -592,7 +594,7 @@ fun BackgroundPanel(vm: EditorViewModel, tab: Int) {
         Row(Modifier.clickable(onClick = ::applyToAll).padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(LucideIcons.Layers, Palette.DockText, size = 18.dp)
             Spacer(Modifier.width(6.dp))
-            Text("Apply to all", style = Type.Body.copy(color = Palette.DockText))
+            Text(stringResource(R.string.panel_apply_all), style = Type.Body.copy(color = Palette.DockText))
         }
     }) {
         Row(
@@ -605,7 +607,7 @@ fun BackgroundPanel(vm: EditorViewModel, tab: Int) {
                     Box(
                         Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable {
                             vm.pickColor = { rgb -> set(JSONObject().put("kind", "color").put("color", "#%06x".format(rgb and 0xFFFFFF))) }
-                            vm.message = "Tap the preview to pick a colour"
+                            vm.message = vm.text(R.string.msg_pick_colour)
                         },
                         contentAlignment = Alignment.Center,
                     ) { Glyph(LucideIcons.Pipette, Palette.DockText, size = 18.dp) }
@@ -715,7 +717,7 @@ fun VoiceoverPanel(vm: EditorViewModel) {
             setAudioEncodingBitRate(128_000)
             setOutputFile(out.absolutePath)
         }
-        runCatching { r.prepare(); r.start() }.onFailure { r.release(); vm.message = "The microphone is not available."; return }
+        runCatching { r.prepare(); r.start() }.onFailure { r.release(); vm.message = vm.text(R.string.msg_no_mic); return }
         recorder = r
         file = out
         startedAt = vm.playhead
@@ -726,7 +728,7 @@ fun VoiceoverPanel(vm: EditorViewModel) {
 
     DisposableEffect(Unit) { onDispose { stop() } }
 
-    PanelFrame("Record", vm, height = if (choosingVoice) 270.dp else 220.dp, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.at_record), vm, height = if (choosingVoice) 270.dp else 220.dp, titleOnTop = true) {
         if (choosingVoice) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf<PackageInfo?>(null) + voices).forEach { p ->
@@ -752,7 +754,7 @@ fun VoiceoverPanel(vm: EditorViewModel) {
                     if (recorder != null) {
                         Box(Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)).background(Color.White))
                     } else {
-                        Glyph(LucideIcons.Mic, Color.White, size = 28.dp, description = "Record")
+                        Glyph(LucideIcons.Mic, Color.White, size = 28.dp, description = stringResource(R.string.at_record))
                     }
                 }
             }
@@ -779,7 +781,7 @@ fun VoiceoverPanel(vm: EditorViewModel) {
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Accent),
                     decorationBox = { inner ->
                         Box {
-                            if (script.isEmpty()) Text("Type what you will say; it scrolls over the picture while you record.", style = Type.Small)
+                            if (script.isEmpty()) Text(stringResource(R.string.rec_script_hint), style = Type.Small)
                             inner()
                         }
                     },

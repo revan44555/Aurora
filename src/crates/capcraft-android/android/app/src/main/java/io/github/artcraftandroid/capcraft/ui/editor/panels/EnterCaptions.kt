@@ -37,10 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.SpeechModel
 import io.github.artcraftandroid.capcraft.core.TimelineView
@@ -113,7 +115,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
         if (!voiceover || m == null || v == null) {
             vm.edit { enterCaptions(words, at) }
             vm.panel = null
-            vm.message = "Captions added"
+            vm.message = vm.text(R.string.msg_captions_added)
             return
         }
         busy = "Reading aloud" to 0f
@@ -134,7 +136,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
         ) {
             Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clickable { vm.panel = null }, contentAlignment = Alignment.Center) {
-                    Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = "Close")
+                    Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = stringResource(R.string.common_close_cd))
                 }
                 Spacer(Modifier.weight(1f))
                 val ready = words.isNotBlank() && busy == null
@@ -148,7 +150,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                             if (voiceover && m != null && !m.downloaded) {
                                 // the voice is fetched once, then the captions are made
                                 afterDownload = true
-                                busy = "Downloading the voice" to 0f
+                                busy = vm.text(R.string.tts_dl_voice) to 0f
                                 runCatching {
                                     downloadSpeechModel(m.id, m.family, listener(scope, vm, { busy = it }) {
                                         refresh++
@@ -180,7 +182,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                             Text(words, style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text, lineHeight = 24.sp))
                         } else {
                             Column {
-                                Text("Enter text", style = Type.Body.copy(fontSize = 16.sp, color = Palette.TextSecondary))
+                                Text(stringResource(R.string.text_enter), style = Type.Body.copy(fontSize = 16.sp, color = Palette.TextSecondary))
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     "Type or paste a script. Each line becomes a caption of its own.",
@@ -206,12 +208,12 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                         contentAlignment = Alignment.Center,
                     ) { if (voiceover) Glyph(LucideIcons.Check, Color.Black, size = 14.dp) }
                     Spacer(Modifier.width(10.dp))
-                    Text("Voiceover", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text))
+                    Text(stringResource(R.string.tts_voiceover), style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text))
                 }
                 if (voiceover) {
                     Spacer(Modifier.height(10.dp))
                     val size = model?.let { if (it.downloaded) "" else " · %.0f MB download".format(it.sizeBytes.toLong() / 1_048_576.0) }.orEmpty()
-                    Text("Read by: Text to speech$size", style = Type.Small.copy(color = Palette.TextSecondary))
+                    Text(stringResource(R.string.tts_read_by, size), style = Type.Small.copy(color = Palette.TextSecondary))
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         voiceList.forEach { v ->
@@ -238,7 +240,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = Palette.Accent, trackColor = Palette.Disabled)
                     Spacer(Modifier.height(10.dp))
-                    Text("Cancel", style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; busy = null; afterDownload = false })
+                    Text(stringResource(R.string.common_cancel), style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; busy = null; afterDownload = false })
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -260,10 +262,10 @@ private fun listener(
         scope.launch(Dispatchers.Main) {
             onBusy(
                 when (stage) {
-                    "download" -> "Downloading the voice"
-                    "unpack" -> "Unpacking"
-                    "load" -> "Loading the voice"
-                    else -> "Reading aloud"
+                    "download" -> vm.text(R.string.tts_dl_voice)
+                    "unpack" -> vm.text(R.string.capt_unpack)
+                    "load" -> vm.text(R.string.tts_load_voice)
+                    else -> vm.text(R.string.tts_reading)
                 } to fraction,
             )
         }
@@ -275,7 +277,7 @@ private fun listener(
                 onBusy(null)
                 vm.applyView(result)
                 vm.panel = null
-                vm.message = "Captions added"
+                vm.message = vm.text(R.string.msg_captions_added)
             } else {
                 // a download finished
                 onFetched()

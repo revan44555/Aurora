@@ -33,8 +33,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -87,7 +89,7 @@ fun BatchEditPanel(vm: EditorViewModel) {
                 modifier = Modifier.align(Alignment.Center),
             )
             Box(Modifier.size(44.dp).align(Alignment.CenterEnd).clickable(onClick = ::done), contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Check, Palette.Text, size = 26.dp, description = "Done")
+                Glyph(LucideIcons.Check, Palette.Text, size = 26.dp, description = stringResource(R.string.projects_done))
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF2E2E2E)))
@@ -159,7 +161,7 @@ private fun CaptionLine(vm: EditorViewModel, id: String, start: Long, current: B
                     vm.start()
                 },
                 contentAlignment = Alignment.Center,
-            ) { Glyph(LucideIcons.Play, if (current) Palette.Text else Palette.TextSecondary, size = 14.dp, description = "Play") }
+            ) { Glyph(LucideIcons.Play, if (current) Palette.Text else Palette.TextSecondary, size = 14.dp, description = stringResource(R.string.edit_play_cd)) }
         }
         Text(clock(start), style = Type.Small.copy(color = if (current) Palette.Text else Palette.TextSecondary), modifier = Modifier.width(48.dp))
         BasicTextField(

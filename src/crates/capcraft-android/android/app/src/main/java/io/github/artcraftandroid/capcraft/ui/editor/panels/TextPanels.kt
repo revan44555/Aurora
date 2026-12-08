@@ -62,9 +62,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -91,6 +93,38 @@ val FONTS = listOf(
 
 /** The kinds the Fonts tab sorts the families into, the first showing them all. */
 private val FONT_KINDS = listOf("All", "Clean", "Bold", "Script", "Serif", "Fun")
+
+private val KIND_RES = mapOf(
+    "All" to R.string.kind_all,
+    "Clean" to R.string.kind_clean,
+    "Bold" to R.string.kind_bold,
+    "Script" to R.string.kind_script,
+    "Serif" to R.string.kind_serif,
+    "Fun" to R.string.kind_fun,
+    "Trending" to R.string.dock_trending,
+    "Glow" to R.string.kind_glow,
+    "Outline" to R.string.kind_outline,
+    "Gradient" to R.string.kind_gradient,
+    "Comic" to R.string.kind_comic,
+    "Labels" to R.string.kind_labels,
+    "Classic" to R.string.kind_classic,
+)
+
+private val KIND_RES = mapOf(
+    "All" to R.string.kind_all,
+    "Clean" to R.string.kind_clean,
+    "Bold" to R.string.kind_bold,
+    "Script" to R.string.kind_script,
+    "Serif" to R.string.kind_serif,
+    "Fun" to R.string.kind_fun,
+    "Trending" to R.string.dock_trending,
+    "Glow" to R.string.kind_glow,
+    "Outline" to R.string.kind_outline,
+    "Gradient" to R.string.kind_gradient,
+    "Comic" to R.string.kind_comic,
+    "Labels" to R.string.kind_labels,
+    "Classic" to R.string.kind_classic,
+)
 
 /** Which kind each bundled family is shown under, besides All. */
 private val FONT_KIND = mapOf(
@@ -253,7 +287,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
     // favourites: a long press on a template or a font keeps it under the bookmark
     val context = androidx.compose.ui.platform.LocalContext.current
     fun kept(on: Boolean) {
-        vm.message = if (on) "Added to favorites" else "Removed from favorites"
+        vm.message = if (on) vm.text(R.string.msg_fav_on) else vm.text(R.string.msg_fav_off)
     }
 
     // the words open in a full-screen editor from the field's expand button
@@ -299,7 +333,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                 decorationBox = { inner ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            if (text.isEmpty()) Text("Enter text", style = Type.Body.copy(fontSize = 16.sp, color = Palette.TextSecondary))
+                            if (text.isEmpty()) Text(stringResource(R.string.text_enter), style = Type.Body.copy(fontSize = 16.sp, color = Palette.TextSecondary))
                             inner()
                         }
                         Glyph(
@@ -310,7 +344,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                                 expanded = true
                             },
                             size = 18.dp,
-                            description = "Expand",
+                            description = stringResource(R.string.text_expand_cd),
                         )
                     }
                 },
@@ -323,11 +357,11 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                     vm.panel = null
                 },
                 contentAlignment = Alignment.Center,
-            ) { Glyph(LucideIcons.Check, Palette.DockText, size = 26.dp, description = "Done") }
+            ) { Glyph(LucideIcons.Check, Palette.DockText, size = 26.dp, description = stringResource(R.string.projects_done)) }
         }
         // the sheet's handle
         Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF555555)))
-        Tabs(listOf("Templates", "Fonts", "Styles", "Effects", "Animations", "Bubbles"), tab - 1) {
+        Tabs(listOf(stringResource(R.string.text_tab_templates), stringResource(R.string.text_tab_fonts), stringResource(R.string.text_tab_styles), stringResource(R.string.text_tab_effects), stringResource(R.string.text_tab_animations), stringResource(R.string.text_tab_bubbles)), tab - 1) {
             tab = it + 1
             keyboard?.hide()
             focusManager.clearFocus()
@@ -345,7 +379,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                     contentAlignment = Alignment.Center,
                 ) { if (toAll) Box(Modifier.size(7.dp).clip(CircleShape).background(Color.Black)) }
                 Spacer(Modifier.width(8.dp))
-                Text("Apply to all captions", style = Type.Small.copy(color = Palette.Text))
+                Text(stringResource(R.string.text_apply_all_captions), style = Type.Small.copy(color = Palette.Text))
             }
         }
         if (tab != 0) {
@@ -385,7 +419,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                         var fontQuery by remember { mutableStateOf<String?>(null) }
                         var keptFonts by remember { mutableStateOf(false) }
                         val keptSet = remember(Favorites.version.intValue) { Favorites.of(context, "font") }
-                        KindsRow(FONT_KINDS, fontKind, fontQuery, { fontKind = it; keptFonts = false }, { fontQuery = it }, "Search fonts", keptFonts) { keptFonts = true }
+                        KindsRow(FONT_KINDS.map { stringResource(KIND_RES.getValue(it)) }, fontKind, fontQuery, { fontKind = it; keptFonts = false }, { fontQuery = it }, stringResource(R.string.panel_search_fonts), keptFonts) { keptFonts = true }
                         // the Import tile first (the empty name), then the project's own fonts, then everyone's;
                         // a kind shows its own families alone
                         val everyone = bundled.filter { b -> own.none { it.first == b.first } }
@@ -407,7 +441,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                                             verticalArrangement = Arrangement.Center,
                                         ) {
                                             Glyph(LucideIcons.Plus, Palette.Text, size = 16.dp)
-                                            Text("Import", style = Type.Small.copy(color = Palette.Text, fontSize = 11.sp))
+                                            Text(stringResource(R.string.text_import), style = Type.Small.copy(color = Palette.Text, fontSize = 11.sp))
                                         }
                                         return@forEach
                                     }
@@ -447,7 +481,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                     5 -> {
                         val made = id
                         if (made == null) {
-                            Text("Type the words first, then choose how they come and go.", style = Type.Small, modifier = Modifier.padding(top = 16.dp))
+                            Text(stringResource(R.string.text_hint_animate), style = Type.Small, modifier = Modifier.padding(top = 16.dp))
                         } else {
                             AnimationChoices(vm, made)
                         }
@@ -492,7 +526,7 @@ internal fun FullTextEditor(start: String, onBack: () -> Unit, onDone: (String) 
         Column(Modifier.fillMaxSize().background(Color(0xFF1E1E1E)).statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                    Glyph(LucideIcons.ChevronLeft, Palette.Text, size = 26.dp, description = "Back")
+                    Glyph(LucideIcons.ChevronLeft, Palette.Text, size = 26.dp, description = stringResource(R.string.common_back_cd))
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
@@ -501,14 +535,14 @@ internal fun FullTextEditor(start: String, onBack: () -> Unit, onDone: (String) 
                         words = back.removeAt(back.lastIndex)
                     },
                     contentAlignment = Alignment.Center,
-                ) { Glyph(LucideIcons.Undo2, if (back.isNotEmpty()) Palette.Text else Palette.Disabled, size = 22.dp, description = "Undo") }
+                ) { Glyph(LucideIcons.Undo2, if (back.isNotEmpty()) Palette.Text else Palette.Disabled, size = 22.dp, description = stringResource(R.string.edit_undo_cd)) }
                 Box(
                     Modifier.size(40.dp).clickable(enabled = ahead.isNotEmpty()) {
                         back.add(words)
                         words = ahead.removeAt(ahead.lastIndex)
                     },
                     contentAlignment = Alignment.Center,
-                ) { Glyph(LucideIcons.Redo2, if (ahead.isNotEmpty()) Palette.Text else Palette.Disabled, size = 22.dp, description = "Redo") }
+                ) { Glyph(LucideIcons.Redo2, if (ahead.isNotEmpty()) Palette.Text else Palette.Disabled, size = 22.dp, description = stringResource(R.string.edit_redo_cd)) }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Done",
@@ -610,7 +644,7 @@ private fun BubbleSample(b: Bubble) {
             if (edge != null) outlines.forEach { drawPath(it, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round)) }
             outlines.forEach { drawPath(it, fill) }
         }
-        Text("Hi!", style = Type.BodyStrong.copy(fontSize = 13.sp, color = ink), modifier = Modifier.offset(y = if (b.shape == "speech" || b.shape == "thought" || b.shape == "oval") (-6).dp else 0.dp))
+        Text(stringResource(R.string.text_bubble_sample), style = Type.BodyStrong.copy(fontSize = 13.sp, color = ink), modifier = Modifier.offset(y = if (b.shape == "speech" || b.shape == "thought" || b.shape == "oval") (-6).dp else 0.dp))
     }
 }
 
@@ -757,7 +791,7 @@ private fun wornSignature(vm: EditorViewModel, clipId: String, style: JSONObject
 @Composable
 private fun WordArtTab(vm: EditorViewModel, clipId: String?, style: JSONObject, change: (String?, JSONObject.() -> Unit) -> Unit) {
     val made = clipId ?: run {
-        Text("Type the words first, then give them an effect.", style = Type.Small, modifier = Modifier.padding(16.dp))
+        Text(stringResource(R.string.text_hint_fx), style = Type.Small, modifier = Modifier.padding(16.dp))
         return
     }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -801,9 +835,9 @@ private fun WordArtTab(vm: EditorViewModel, clipId: String?, style: JSONObject, 
         vm.endGesture()
     }
 
-    KindsRow(WORD_ART_KINDS, kind, query, { kind = it; keptTab = false }, { query = it }, "Search effects", keptTab) { keptTab = true }
+    KindsRow(WORD_ART_KINDS.map { stringResource(KIND_RES.getValue(it)) }, kind, query, { kind = it; keptTab = false }, { query = it }, stringResource(R.string.panel_search_effects), keptTab) { keptTab = true }
     if (keptTab && shown.isEmpty()) {
-        Text("Press and hold one to keep it here", style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
+        Text(stringResource(R.string.panel_hold_hint), style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
     }
     val none = if (words.isEmpty() && !keptTab) 1 else 0
     Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -822,7 +856,7 @@ private fun WordArtTab(vm: EditorViewModel, clipId: String?, style: JSONObject, 
                                 onClick = { wear(look) },
                                 onLongClick = {
                                     if (look != null) {
-                                        vm.message = if (Favorites.toggle(context, "wordart", look.name)) "Added to favorites" else "Removed from favorites"
+                                        vm.message = if (Favorites.toggle(context, "wordart", look.name)) vm.text(R.string.msg_fav_on) else vm.text(R.string.msg_fav_off)
                                     }
                                 },
                             ),
@@ -958,9 +992,9 @@ private fun TemplatesTab(style: JSONObject, onKept: (Boolean) -> Unit, onPick: (
     } else {
         TEMPLATES.filter { it === DEFAULT_TEMPLATE || kind == 0 || TEMPLATE_KINDS[kind] in it.kinds }
     }
-    KindsRow(TEMPLATE_KINDS, kind, query, { kind = it; keptTab = false }, { query = it }, "Search templates", keptTab) { keptTab = true }
+    KindsRow(TEMPLATE_KINDS.map { stringResource(KIND_RES.getValue(it)) }, kind, query, { kind = it; keptTab = false }, { query = it }, stringResource(R.string.panel_search_templates), keptTab) { keptTab = true }
     if (keptTab && shown.isEmpty()) {
-        Text("Press and hold one to keep it here", style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
+        Text(stringResource(R.string.panel_hold_hint), style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
     }
     Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         shown.chunked(4).forEach { row ->
@@ -983,7 +1017,7 @@ private fun TemplatesTab(style: JSONObject, onKept: (Boolean) -> Unit, onPick: (
                         contentAlignment = Alignment.Center,
                     ) {
                         if (t === DEFAULT_TEMPLATE) {
-                            Text("Default", style = Type.Body.copy(color = Palette.Text, fontSize = 15.sp))
+                            Text(stringResource(R.string.panel_default), style = Type.Body.copy(color = Palette.Text, fontSize = 15.sp))
                             return@Box
                         }
                         if (t.key in kept) {
@@ -1046,7 +1080,7 @@ private fun KindsRow(
         if (query != null) {
             Box(Modifier.weight(1f)) { SearchField(query, { onQuery(it) }, hint, autoFocus = true) }
             Text(
-                "Cancel",
+                stringResource(R.string.common_cancel),
                 style = Type.Body.copy(color = Palette.DockText, fontSize = 14.sp),
                 modifier = Modifier.clickable { onQuery(null) }.padding(horizontal = 10.dp, vertical = 8.dp),
             )
@@ -1058,7 +1092,7 @@ private fun KindsRow(
         Box(Modifier.padding(horizontal = 8.dp).size(1.dp, 16.dp).background(Color(0xFF444444)))
         // the ones kept by a long press
         Box(Modifier.padding(end = 10.dp).size(28.dp).clickable(onClick = onKept), contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.Bookmark, if (keptOn) Palette.Text else Palette.TextSecondary, size = 17.dp, description = "Favorites")
+            Glyph(LucideIcons.Bookmark, if (keptOn) Palette.Text else Palette.TextSecondary, size = 17.dp, description = stringResource(R.string.panel_favorites))
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             kinds.forEachIndexed { i, name ->
@@ -1249,7 +1283,7 @@ private fun StylesTab(
     }
     Spacer(Modifier.height(4.dp))
     if (part in setOf(2, 4, 5) && clipId == null) {
-        Text("Type the words first, then give them this.", style = Type.Small, modifier = Modifier.padding(top = 12.dp))
+        Text(stringResource(R.string.text_hint_look), style = Type.Small, modifier = Modifier.padding(top = 12.dp))
         return
     }
     when (part) {
@@ -1261,7 +1295,7 @@ private fun StylesTab(
                 label = { "${it.toInt()}" },
                 onChange = { v -> change("text-size") { put("fontSize", v / 1000.0) } },
                 onDone = { vm.endGesture() },
-                title = "Size",
+                title = stringResource(R.string.panel_size),
             )
             ValueSlider(
                 value = (style.optDouble("opacity", 1.0) * 100).toFloat(),
@@ -1269,7 +1303,7 @@ private fun StylesTab(
                 label = { "${it.toInt()}" },
                 onChange = { v -> change("text-opacity") { put("opacity", v / 100.0) } },
                 onDone = { vm.endGesture() },
-                title = "Opacity",
+                title = stringResource(R.string.dock_opacity),
             )
         }
         1 -> {
@@ -1290,7 +1324,7 @@ private fun StylesTab(
                 label = { "${it.toInt()}" },
                 onChange = { v -> change("text-stroke") { put("strokeWidth", v / 100.0 * MAX_STROKE) } },
                 onDone = { vm.endGesture() },
-                title = "Thickness",
+                title = stringResource(R.string.text_thickness),
             )
         }
         2 -> GlowPart(vm, clipId ?: return)
@@ -1310,7 +1344,7 @@ private fun StylesTab(
                         change("text-plate-opacity") { put("background", hex + "%02x".format((v / 100f * 255).toInt().coerceIn(0, 255))) }
                     },
                     onDone = { vm.endGesture() },
-                    title = "Opacity",
+                    title = stringResource(R.string.dock_opacity),
                 )
                 ValueSlider(
                     value = (style.optDouble("backgroundRadius", 0.0135) / MAX_RADIUS * 100).toFloat().coerceIn(0f, 100f),
@@ -1318,7 +1352,7 @@ private fun StylesTab(
                     label = { "${it.toInt()}" },
                     onChange = { v -> change("text-plate-radius") { put("backgroundRadius", v / 100.0 * MAX_RADIUS) } },
                     onDone = { vm.endGesture() },
-                    title = "Round",
+                    title = stringResource(R.string.text_round),
                 )
                 // the air between the words and the plate's sides, and above and below them
                 ValueSlider(
@@ -1327,7 +1361,7 @@ private fun StylesTab(
                     label = { "${it.toInt()}" },
                     onChange = { v -> change("text-plate-width") { put("backgroundPaddingX", v / 100.0 * MAX_PAD_X) } },
                     onDone = { vm.endGesture() },
-                    title = "Width",
+                    title = stringResource(R.string.text_width),
                 )
                 ValueSlider(
                     value = (style.optDouble("backgroundPaddingY", 0.018) / MAX_PAD_Y * 100).toFloat().coerceIn(0f, 100f),
@@ -1335,7 +1369,7 @@ private fun StylesTab(
                     label = { "${it.toInt()}" },
                     onChange = { v -> change("text-plate-height") { put("backgroundPaddingY", v / 100.0 * MAX_PAD_Y) } },
                     onDone = { vm.endGesture() },
-                    title = "Height",
+                    title = stringResource(R.string.text_height),
                 )
             }
         }
@@ -1365,7 +1399,7 @@ private fun StylesTab(
                 label = { "${it.toInt()}" },
                 onChange = { v -> change("text-tracking") { put("tracking", v / 1000.0) } },
                 onDone = { vm.endGesture() },
-                title = "Character",
+                title = stringResource(R.string.text_char),
             )
             ValueSlider(
                 value = (style.optDouble("lineHeight", 1.2) * 10).toFloat().coerceIn(6f, 30f),
@@ -1373,7 +1407,7 @@ private fun StylesTab(
                 label = { "%.1f".format(it / 10f) },
                 onChange = { v -> change("text-leading") { put("lineHeight", v / 10.0) } },
                 onDone = { vm.endGesture() },
-                title = "Line",
+                title = stringResource(R.string.text_line),
             )
         }
         7 -> Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1439,7 +1473,7 @@ private fun GlowPart(vm: EditorViewModel, clipId: String) {
         label = { "${it.toInt()}" },
         onChange = { v -> glowWith("text-glow-strength") { put("strength", v.toInt()) } },
         onDone = { vm.endGesture() },
-        title = "Intensity",
+        title = stringResource(R.string.text_intensity),
     )
     ValueSlider(
         value = glow.optDouble("range", 50.0).toFloat(),
@@ -1447,7 +1481,7 @@ private fun GlowPart(vm: EditorViewModel, clipId: String) {
         label = { "${it.toInt()}" },
         onChange = { v -> glowWith("text-glow-range") { put("range", v.toInt()) } },
         onDone = { vm.endGesture() },
-        title = "Range",
+        title = stringResource(R.string.text_range),
     )
 }
 
@@ -1489,7 +1523,7 @@ private fun ShadowPart(vm: EditorViewModel, clipId: String, style: JSONObject, c
         label = { "${it.toInt()}" },
         onChange = { v -> shadowWith("text-shadow-opacity") { put("opacity", v.toInt()) } },
         onDone = { vm.endGesture() },
-        title = "Opacity",
+        title = stringResource(R.string.dock_opacity),
     )
     ValueSlider(
         value = now.optDouble("blur", 20.0).toFloat(),
@@ -1497,7 +1531,7 @@ private fun ShadowPart(vm: EditorViewModel, clipId: String, style: JSONObject, c
         label = { "${it.toInt()}" },
         onChange = { v -> shadowWith("text-shadow-blur") { put("blur", v.toInt()) } },
         onDone = { vm.endGesture() },
-        title = "Blur",
+        title = stringResource(R.string.text_blur),
     )
     ValueSlider(
         value = now.optDouble("distance", 20.0).toFloat(),
@@ -1505,7 +1539,7 @@ private fun ShadowPart(vm: EditorViewModel, clipId: String, style: JSONObject, c
         label = { "${it.toInt()}" },
         onChange = { v -> shadowWith("text-shadow-distance") { put("distance", v.toInt()) } },
         onDone = { vm.endGesture() },
-        title = "Distance",
+        title = stringResource(R.string.text_distance),
     )
     ValueSlider(
         value = now.optDouble("angle", 45.0).toFloat(),
@@ -1513,7 +1547,7 @@ private fun ShadowPart(vm: EditorViewModel, clipId: String, style: JSONObject, c
         label = { "${it.toInt()}°" },
         onChange = { v -> shadowWith("text-shadow-angle") { put("angle", v.toInt()) } },
         onDone = { vm.endGesture() },
-        title = "Angle",
+        title = stringResource(R.string.text_angle),
     )
 }
 
@@ -1532,7 +1566,7 @@ private fun CurvePart(vm: EditorViewModel, clipId: String) {
         label = { "${it.toInt()}" },
         onChange = { v -> setStyle(vm, clipId, CURVE, JSONObject().put("bend", v.toInt()), "text-curve") },
         onDone = { vm.endGesture() },
-        title = "Intensity",
+        title = stringResource(R.string.text_intensity),
     )
 }
 
@@ -1625,11 +1659,11 @@ internal fun SwatchRow(selected: String?, allowNone: Boolean = false, vm: Editor
                         vm.pickColor = null
                     } else {
                         vm.pickColor = { rgb -> onPick(hexOf(rgb)) }
-                        vm.message = "Tap the picture to take a colour from it"
+                        vm.message = vm.text(R.string.msg_pick_colour)
                     }
                 },
                 contentAlignment = Alignment.Center,
-            ) { Glyph(LucideIcons.Pipette, if (picking) Palette.Black else Palette.Text, size = 15.dp, description = "Pick a colour") }
+            ) { Glyph(LucideIcons.Pipette, if (picking) Palette.Black else Palette.Text, size = 15.dp, description = stringResource(R.string.text_pick_colour_cd)) }
         }
         Box(
             Modifier.size(28.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.sweepGradient(HUES))

@@ -37,7 +37,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -52,11 +54,11 @@ private fun SheetHead(title: String, onReset: () -> Unit, onClose: () -> Unit) {
         Row(Modifier.align(Alignment.CenterStart).clickable(onClick = onReset).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(LucideIcons.RotateCcw, Palette.TextSecondary, size = 16.dp)
             Spacer(Modifier.width(6.dp))
-            Text("Reset", style = Type.Small.copy(color = Palette.TextSecondary))
+            Text(stringResource(R.string.panel_reset), style = Type.Small.copy(color = Palette.TextSecondary))
         }
         Text(title, style = Type.Body.copy(color = Palette.Text), modifier = Modifier.align(Alignment.Center))
         Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.CircleChevronDown, Palette.DockText, size = 20.dp, description = "Close")
+            Glyph(LucideIcons.CircleChevronDown, Palette.DockText, size = 20.dp, description = stringResource(R.string.common_close_cd))
         }
     }
 }

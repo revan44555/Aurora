@@ -32,7 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.SpeechModel
 import io.github.artcraftandroid.capcraft.core.TimelineView
@@ -125,7 +127,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     if (result != null) {
                         vm.applyView(result)
                         vm.panel = null
-                        vm.message = if (captions) "Captions added" else "Speech added"
+                        vm.message = if (captions) vm.text(R.string.msg_captions_added) else vm.text(R.string.msg_speech_added)
                     } else {
                         refresh++
                     }
@@ -153,7 +155,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Accent),
                     decorationBox = { inner ->
                         Box {
-                            if (words.isEmpty()) Text("Type the words to be read aloud", style = Type.Body.copy(color = Palette.TextSecondary))
+                            if (words.isEmpty()) Text(stringResource(R.string.speech_hint), style = Type.Body.copy(color = Palette.TextSecondary))
                             inner()
                         }
                     },
@@ -176,7 +178,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
             }
             if (!captions) {
                 Spacer(Modifier.height(12.dp))
-                Text("Voice", style = Type.Small)
+                Text(stringResource(R.string.speech_voice), style = Type.Small)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     voiceList.filter { chosen == null || it.family == chosen.family }.take(40).forEach { v ->
@@ -200,7 +202,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                         trackColor = Palette.Disabled,
                     )
                     Spacer(Modifier.height(10.dp))
-                    Text("Cancel", style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; job = Job.Idle })
+                    Text(stringResource(R.string.common_cancel), style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; job = Job.Idle })
                 }
                 Job.Idle -> {
                     val m = chosen

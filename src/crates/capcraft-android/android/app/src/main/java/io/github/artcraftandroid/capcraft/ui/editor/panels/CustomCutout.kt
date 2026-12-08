@@ -34,8 +34,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.ClipBox
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
@@ -81,10 +83,10 @@ private val BRUSHES = listOf(
  */
 private fun readStrokes(vm: EditorViewModel, clipId: String) {
     val s = vm.session ?: return
-    CutoutBrush.reading = "Reading the stroke" to 0f
+    CutoutBrush.reading = vm.text(R.string.cutout_reading) to 0f
     val listener = object : SpeechListener {
         override fun onProgress(fraction: Float, stage: String) {
-            CutoutBrush.reading = (if (stage == "download") "Downloading the brush model" else "Reading the stroke") to fraction
+            CutoutBrush.reading = (if (stage == "download") vm.text(R.string.cutout_dl_brush) else vm.text(R.string.cutout_reading)) to fraction
         }
 
         override fun onDone(result: TimelineView?) {
@@ -117,7 +119,7 @@ fun CustomCutoutPanel(vm: EditorViewModel) {
     val listener = remember {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { progress = (if (stage == "download") "Downloading the model" else "Finding the subject") to fraction }
+                scope.launch(Dispatchers.Main) { progress = (if (stage == "download") vm.text(R.string.panel_dl_model) else vm.text(R.string.cutout_find_subject)) to fraction }
             }
 
             override fun onDone(result: TimelineView?) {
@@ -146,7 +148,7 @@ fun CustomCutoutPanel(vm: EditorViewModel) {
                 .onFailure { e -> withContext(Dispatchers.Main) { progress = null; vm.message = e.userMessage } }
         }
     }
-    PanelFrame("Custom removal", vm, height = 200.dp) {
+    PanelFrame(stringResource(R.string.dock_custom_removal), vm, height = 200.dp) {
         val p = progress ?: CutoutBrush.reading
         if (p != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
@@ -181,7 +183,7 @@ fun CustomCutoutPanel(vm: EditorViewModel) {
             label = { "${it.roundToInt()}" },
             onChange = { CutoutBrush.size = it / 100f },
             onDone = {},
-            title = "Size",
+            title = stringResource(R.string.panel_size),
         )
     }
 }

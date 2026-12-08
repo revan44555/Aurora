@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.core.Motion
@@ -40,6 +41,7 @@ import io.github.artcraftandroid.capcraft.engine.Media
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.toBitmap
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -103,10 +105,10 @@ fun CoverEditor(vm: EditorViewModel, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Palette.Black).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.X, Palette.Text, size = 26.dp, description = "Close")
+                Glyph(LucideIcons.X, Palette.Text, size = 26.dp, description = stringResource(R.string.common_close_cd))
             }
             Spacer(Modifier.weight(1f))
-            Text("Reset", style = Type.Body, modifier = Modifier.clickable { at = 0; tab = 0 }.padding(12.dp))
+            Text(stringResource(R.string.cover_reset), style = Type.Body, modifier = Modifier.clickable { at = 0; tab = 0 }.padding(12.dp))
             Box(
                 Modifier.padding(end = 12.dp).height(32.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Accent)
                     .clickable {
@@ -138,7 +140,7 @@ fun CoverEditor(vm: EditorViewModel, onClose: () -> Unit) {
                     }
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text("Save", style = Type.BodyStrong.copy(color = Palette.OnAccent)) }
+            ) { Text(stringResource(R.string.cover_save), style = Type.BodyStrong.copy(color = Palette.OnAccent)) }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
             val density = LocalDensity.current

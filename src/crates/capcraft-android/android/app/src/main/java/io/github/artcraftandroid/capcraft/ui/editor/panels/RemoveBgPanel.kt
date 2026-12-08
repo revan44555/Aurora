@@ -35,11 +35,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.ClipBox
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.SpeechListener
@@ -173,7 +175,7 @@ fun RemoveBgPanel(vm: EditorViewModel) {
         vm.session?.let { s -> scope.launch(Threads.commands) { runCatching { s.cancelBackground() } } }
         vm.panel = null
     }
-    PanelFrame("Auto removal", vm, height = 150.dp, onDone = ::stop) {
+    PanelFrame(stringResource(R.string.dock_auto_removal), vm, height = 150.dp, onDone = ::stop) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
             val p = progress
             if (p != null && !wasOn) {
@@ -269,7 +271,7 @@ fun ChromaPanel(vm: EditorViewModel) {
         onDispose { ChromaPick.at = null }
     }
     val picking = ChromaPick.at != null
-    PanelFrame("Chroma key", vm, height = 376.dp, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.dock_chroma), vm, height = 376.dp, titleOnTop = true) {
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
@@ -279,7 +281,7 @@ fun ChromaPanel(vm: EditorViewModel) {
                 contentAlignment = Alignment.Center,
             ) { Glyph(LucideIcons.Crosshair, if (picking || chroma != null) Palette.Accent else Palette.DockText, size = 22.dp) }
             Spacer(Modifier.height(6.dp))
-            Text("Color picker", style = Type.Small.copy(fontSize = 12.sp, color = if (picking || chroma != null) Palette.Accent else Palette.TextSecondary))
+            Text(stringResource(R.string.pick_colour_picker), style = Type.Small.copy(fontSize = 12.sp, color = if (picking || chroma != null) Palette.Accent else Palette.TextSecondary))
         }
         Spacer(Modifier.height(12.dp))
         val on = chroma != null

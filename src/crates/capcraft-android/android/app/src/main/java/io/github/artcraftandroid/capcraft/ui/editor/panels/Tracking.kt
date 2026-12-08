@@ -29,9 +29,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.TrackListener
 import io.github.artcraftandroid.capcraft.core.cancelTracking
@@ -102,7 +104,7 @@ fun TrackingPanel(vm: EditorViewModel) {
                     progress = null
                     vm.applyView(result)
                     vm.panel = null
-                    vm.message = "Tracking added"
+                    vm.message = vm.text(R.string.msg_tracking_added)
                 }
             }
 
@@ -114,7 +116,7 @@ fun TrackingPanel(vm: EditorViewModel) {
             }
         }
     }
-    PanelFrame("Tracking", vm, height = 200.dp, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.dock_tracking), vm, height = 200.dp, titleOnTop = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val running = progress
             Text(
@@ -176,7 +178,7 @@ fun CameraTrackingPanel(vm: EditorViewModel) {
                     progress = null
                     vm.applyView(result)
                     vm.panel = null
-                    vm.message = "Camera tracking added"
+                    vm.message = vm.text(R.string.msg_camtrack_added)
                 }
             }
 
@@ -188,9 +190,9 @@ fun CameraTrackingPanel(vm: EditorViewModel) {
             }
         }
     }
-    PanelFrame("Camera tracking", vm, height = 300.dp, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.dock_camera_tracking), vm, height = 300.dp, titleOnTop = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("Select tracking subject", style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 13.sp))
+            Text(stringResource(R.string.track_select), style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 13.sp))
             Spacer(Modifier.height(10.dp))
             Box(
                 Modifier.size(width = 104.dp, height = 56.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF262626))
@@ -199,11 +201,11 @@ fun CameraTrackingPanel(vm: EditorViewModel) {
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Glyph(LucideIcons.Crosshair, Palette.Accent, size = 20.dp)
-                    Text("Custom", style = Type.Small.copy(color = Palette.Accent, fontSize = 12.sp))
+                    Text(stringResource(R.string.track_custom), style = Type.Small.copy(color = Palette.Accent, fontSize = 12.sp))
                 }
             }
             Spacer(Modifier.height(6.dp))
-            ValueSlider(zoom, 1f..2f, { "${(it * 100).roundToInt()}%" }, { zoom = it }, {}, title = "Zoom")
+            ValueSlider(zoom, 1f..2f, { "${(it * 100).roundToInt()}%" }, { zoom = it }, {}, title = stringResource(R.string.track_zoom))
             Spacer(Modifier.height(4.dp))
             val running = progress
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

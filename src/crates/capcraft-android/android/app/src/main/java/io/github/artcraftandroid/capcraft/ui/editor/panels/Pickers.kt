@@ -45,9 +45,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.PackageInfo
 import io.github.artcraftandroid.capcraft.core.RowKind
@@ -117,7 +119,7 @@ fun PackagesPanel(vm: EditorViewModel, kind: String, target: Panel.Target) {
     }
     // effects are browsed as the reference does: a search field in the bar, categories under it
     var query by remember { mutableStateOf("") }
-    PanelFrame("Effects", vm, tall = true, titleOnTop = true, header = { SearchField(query, { query = it }, "Search effects") }) {
+    PanelFrame(stringResource(R.string.dock_effects), vm, tall = true, titleOnTop = true, header = { SearchField(query, { query = it }, stringResource(R.string.panel_search_effects)) }) {
         PackagesContent(vm, kind, target, query)
     }
 }
@@ -175,7 +177,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
     var keptTab by remember { mutableStateOf(false) }
     val kept = remember(Favorites.version.intValue, kind) { if (keepable) Favorites.of(context, kind) else emptySet() }
     fun keep(p: PackageInfo) {
-        vm.message = if (Favorites.toggle(context, kind, p.id)) "Added to favorites" else "Removed from favorites"
+        vm.message = if (Favorites.toggle(context, kind, p.id)) vm.text(R.string.msg_fav_on) else vm.text(R.string.msg_fav_off)
     }
     val shown = when {
         query.isNotBlank() -> all.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -269,7 +271,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         if (kind == "filter") {
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (searching) {
-                    Box(Modifier.weight(1f)) { SearchField(ownQuery, { ownQuery = it }, "Search filters", autoFocus = true) }
+                    Box(Modifier.weight(1f)) { SearchField(ownQuery, { ownQuery = it }, stringResource(R.string.panel_search_filters), autoFocus = true) }
                     Text(
                         "Cancel",
                         style = Type.Body.copy(color = Palette.DockText),
@@ -279,13 +281,13 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                     Box(
                         Modifier.padding(start = 12.dp).size(32.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable { searching = true },
                         contentAlignment = Alignment.Center,
-                    ) { Glyph(LucideIcons.Search, Palette.DockText, size = 16.dp, description = "Search filters") }
+                    ) { Glyph(LucideIcons.Search, Palette.DockText, size = 16.dp, description = stringResource(R.string.panel_search_filters)) }
                     // a .cube table from the phone, made a filter of the user's own
                     Box(
                         Modifier.padding(start = 8.dp).size(32.dp).clip(CircleShape).background(Color(0xFF3A3A3A))
                             .clickable { importLook.launch(arrayOf("*/*")) },
                         contentAlignment = Alignment.Center,
-                    ) { Glyph(LucideIcons.Upload, Palette.DockText, size = 16.dp, description = "Import a .cube look") }
+                    ) { Glyph(LucideIcons.Upload, Palette.DockText, size = 16.dp, description = stringResource(R.string.pick_import_cube_cd)) }
                     KeptTab(keptTab) { keptTab = true }
                     Box(Modifier.weight(1f)) { Tabs(categories, if (keptTab) -1 else category) { category = it; keptTab = false } }
                 }
@@ -302,7 +304,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         }
         if (keptTab && query.isBlank() && shown.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("Press and hold one to keep it here", style = Type.Small)
+                Text(stringResource(R.string.panel_hold_hint), style = Type.Small)
             }
             return@run
         }
@@ -351,7 +353,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Glyph(LucideIcons.SlidersHorizontal, Color.White, size = 20.dp)
-                            Text("Adjust", style = Type.Small.copy(color = Color.White, fontSize = 11.sp))
+                            Text(stringResource(R.string.dock_adjust), style = Type.Small.copy(color = Color.White, fontSize = 11.sp))
                         }
                     }
                 }
@@ -395,7 +397,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                 Row(Modifier.clickable { filterToAll(vm, clip.id, ids) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(LucideIcons.Layers, Palette.DockText, size = 18.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Apply to all", style = Type.Body.copy(color = Palette.DockText))
+                    Text(stringResource(R.string.panel_apply_all), style = Type.Body.copy(color = Palette.DockText))
                 }
             }
         }
@@ -406,7 +408,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
 @Composable
 private fun KeptTab(on: Boolean, onClick: () -> Unit) {
     Box(Modifier.padding(start = 10.dp).size(36.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Glyph(LucideIcons.Bookmark, if (on) Palette.Text else Palette.TextSecondary, size = 19.dp, description = "Favorites")
+        Glyph(LucideIcons.Bookmark, if (on) Palette.Text else Palette.TextSecondary, size = 19.dp, description = stringResource(R.string.panel_favorites))
     }
 }
 
@@ -438,7 +440,7 @@ private fun ColumnScope.EffectAdjust(vm: EditorViewModel, clipId: String, p: Pac
     val params = (0 until (chain?.length() ?: 0)).map { chain!!.getJSONObject(it) }
         .firstOrNull { it.optString("id") == p.id }?.optJSONObject("params") ?: JSONObject()
     Row(Modifier.fillMaxWidth().height(46.dp).clickable(onClick = onBack).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(LucideIcons.ChevronLeft, Palette.DockText, size = 20.dp, description = "Back")
+        Glyph(LucideIcons.ChevronLeft, Palette.DockText, size = 20.dp, description = stringResource(R.string.common_back_cd))
         Spacer(Modifier.width(6.dp))
         Text(p.name, style = Type.BodyStrong)
     }
@@ -483,7 +485,7 @@ private fun filterToAll(vm: EditorViewModel, clipId: String, ids: Set<String>) {
     }
     if (batch.length() > 0) {
         vm.edit { applyBatch(batch.toString()) }
-        vm.message = "Applied to all"
+        vm.message = vm.text(R.string.msg_applied_all)
     }
 }
 
@@ -648,7 +650,7 @@ private fun ColumnScope.PresetsContent(vm: EditorViewModel) {
     fun apply(params: JSONObject) {
         val c = clip?.takeIf { visual }
         if (c == null) {
-            vm.message = "Choose a clip to put the preset on"
+            vm.message = vm.text(R.string.msg_choose_clip)
             return
         }
         val adjust = JSONObject(params.toString()).apply { remove(PRESET_PLUS) }
@@ -690,7 +692,7 @@ private fun ColumnScope.PresetsContent(vm: EditorViewModel) {
                 Box(
                     Modifier.size(40.dp).clickable { AdjustPresets.remove(context, name); items = AdjustPresets.all(context) },
                     contentAlignment = Alignment.Center,
-                ) { Glyph(LucideIcons.Trash2, Palette.TextSecondary, size = 18.dp, description = "Delete $name") }
+                ) { Glyph(LucideIcons.Trash2, Palette.TextSecondary, size = 18.dp, description = stringResource(R.string.pick_delete_cd, name)) }
             }
         }
     }
@@ -806,7 +808,7 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
     /** Reads the picture under the playhead and puts what [tool] makes of it on the knobs. */
     fun runSmart(tool: SmartTool) {
         val c = target?.takeIf { it.kind == "video" || it.kind == "image" } ?: run {
-            vm.message = "Choose a video or photo first"
+            vm.message = vm.text(R.string.msg_choose_media)
             return
         }
         val key = "${c.id}:${-1 - SMART.indexOf(tool)}"
@@ -824,13 +826,13 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
             }
             reading = false
             if (all == null) {
-                vm.message = "Could not read the picture"
+                vm.message = vm.text(R.string.msg_picture_read)
                 return@launch
             }
             val base = JSONObject()
             all.keys().forEach { key -> if (!tool.colourOnly || key in COLOUR_KEYS) base.put(key, all.get(key)) }
             if (base.length() == 0) {
-                vm.message = "The picture already looks balanced"
+                vm.message = vm.text(R.string.pick_balanced)
                 return@launch
             }
             found = key to base
@@ -842,13 +844,13 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
     /** The selected clip's adjustments kept as a preset, to put on other clips later. */
     fun savePreset() {
         if (target == null || adjust.length() + plus.length() == 0) {
-            vm.message = "Adjust something first"
+            vm.message = vm.text(R.string.pick_nothing)
             return
         }
         val kept = JSONObject(adjust.toString())
         if (plus.length() > 0) kept.put(PRESET_PLUS, JSONObject(plus.toString()))
         val saved = AdjustPresets.save(vm.getApplication(), kept)
-        vm.message = "Saved as $saved"
+        vm.message = vm.text(R.string.pick_saved, saved)
     }
 
     /** The selected clip's adjustments, on every picture of the main track too. */
@@ -865,7 +867,7 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
         }
         if (batch.length() > 0) {
             vm.edit { applyBatch(batch.toString()) }
-            vm.message = "Applied to all"
+            vm.message = vm.text(R.string.msg_applied_all)
         }
     }
 
@@ -945,7 +947,7 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
             // how much of what the smart tool worked out is on
             val base = found?.takeIf { it.first == "${target?.id}:$which" }?.second
             when {
-                reading -> Text("Reading the picture…", style = Type.Small, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp))
+                reading -> Text(stringResource(R.string.pick_reading), style = Type.Small, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp))
                 base != null -> ValueSlider(
                     value = strength,
                     range = 0f..100f,
@@ -978,19 +980,19 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
             Row(Modifier.clickable(onClick = ::reset).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(LucideIcons.RotateCcw, Palette.DockText, size = 18.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("Reset", style = Type.Body.copy(color = Palette.DockText))
+                Text(stringResource(R.string.panel_reset), style = Type.Body.copy(color = Palette.DockText))
             }
             Spacer(Modifier.width(12.dp))
             Row(Modifier.clickable(onClick = ::applyToAll).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(LucideIcons.Layers, Palette.DockText, size = 18.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("Apply to all", style = Type.Body.copy(color = Palette.DockText))
+                Text(stringResource(R.string.panel_apply_all), style = Type.Body.copy(color = Palette.DockText))
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.clickable(onClick = ::savePreset).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(LucideIcons.Bookmark, Palette.DockText, size = 18.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("Save preset", style = Type.Body.copy(color = Palette.DockText))
+                Text(stringResource(R.string.pick_save_preset), style = Type.Body.copy(color = Palette.DockText))
             }
         }
     }

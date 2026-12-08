@@ -11,7 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -40,7 +42,7 @@ fun LayerPanel(vm: EditorViewModel) {
 
     fun move(step: Int) = vm.edit { restack(clip.id, step) }
 
-    PanelFrame("Layer", vm) {
+    PanelFrame(stringResource(R.string.dock_layer), vm) {
         Spacer(Modifier.height(20.dp))
         Text(
             if (count == 1) "Nothing else of its kind to stack against" else "Layer ${place + 1} of $count, counted from the back",

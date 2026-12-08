@@ -29,9 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -403,7 +405,7 @@ internal fun addSoundFx(vm: EditorViewModel, name: String, scope: kotlinx.corout
                 File(dir, "${fx.name}.wav").also { if (!it.exists()) writeWav(it, render(fx)) }
             }.getOrNull()
         }
-        if (file == null) vm.message = "Could not make that sound" else placeFx(vm, file, fx.name)
+        if (file == null) vm.message = vm.text(R.string.msg_sfx_fail) else placeFx(vm, file, fx.name)
     }
 }
 
@@ -485,11 +487,11 @@ fun SoundFxPanel(vm: EditorViewModel) {
                     File(dir, "${fx.name}.wav").also { if (!it.exists()) writeWav(it, render(fx)) }
                 }.getOrNull()
             }
-            if (file == null) vm.message = "Could not make that sound" else placeFx(vm, file, fx.name)
+            if (file == null) vm.message = vm.text(R.string.msg_sfx_fail) else placeFx(vm, file, fx.name)
         }
     }
 
-    PanelFrame("Sound FX", vm, tall = true, titleOnTop = true, header = { SearchField(query, { query = it }, "Search sound effects") }) {
+    PanelFrame(stringResource(R.string.dock_sound_fx), vm, tall = true, titleOnTop = true, header = { SearchField(query, { query = it }, stringResource(R.string.panel_search_sfx)) }) {
         Tabs(categories, if (query.isBlank()) category else -1) {
             category = it
             query = ""
@@ -516,7 +518,7 @@ fun SoundFxPanel(vm: EditorViewModel) {
                     Box(
                         Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable { add(fx) },
                         contentAlignment = Alignment.Center,
-                    ) { Glyph(LucideIcons.Plus, Palette.Text, size = 18.dp, description = "Add ${fx.name}") }
+                    ) { Glyph(LucideIcons.Plus, Palette.Text, size = 18.dp, description = stringResource(R.string.sfx_add_cd, fx.name)) }
                 }
             }
         }

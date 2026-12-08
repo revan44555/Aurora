@@ -24,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -57,7 +59,7 @@ fun EffectObjectPanel(vm: EditorViewModel) {
         if (every != all) vm.edit(select = { clip.id }) { setReach(clip.id, every) }
     }
 
-    PanelFrame("Object", vm, height = 200.dp) {
+    PanelFrame(stringResource(R.string.dock_object), vm, height = 200.dp) {
         Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             ChoiceTile("All videos", selected = all, onClick = { choose(true) }) {
                 Glyph(LucideIcons.Database, Palette.Text, size = 24.dp)
@@ -98,7 +100,7 @@ fun LayerAdjustPanel(vm: EditorViewModel) {
             Row(Modifier.clickable(onClick = ::reset).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(LucideIcons.RotateCcw, Palette.DockText, size = 18.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("Reset", style = Type.Body.copy(color = Palette.DockText))
+                Text(stringResource(R.string.panel_reset), style = Type.Body.copy(color = Palette.DockText))
             }
         },
     ) {
@@ -107,7 +109,7 @@ fun LayerAdjustPanel(vm: EditorViewModel) {
             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
             if (knobs.isEmpty()) {
-                Text("This effect has nothing to set", style = Type.Small, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text(stringResource(R.string.fx_nothing), style = Type.Small, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
             knobs.forEach { knob ->
                 key(knob.key) {

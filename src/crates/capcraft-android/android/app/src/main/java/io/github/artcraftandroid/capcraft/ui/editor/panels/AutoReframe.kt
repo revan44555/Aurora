@@ -27,8 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.engine.Threads
@@ -59,7 +61,7 @@ fun AutoReframePanel(vm: EditorViewModel) {
     val listener = remember {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Downloading the model" else "Finding the person") to fraction }
+                scope.launch(Dispatchers.Main) { job = (if (stage == "download") vm.text(R.string.panel_dl_model) else vm.text(R.string.panel_find_person)) to fraction }
             }
 
             override fun onDone(result: TimelineView?) {
@@ -67,7 +69,7 @@ fun AutoReframePanel(vm: EditorViewModel) {
                     job = null
                     result?.let { vm.applyView(it) }
                     vm.panel = null
-                    vm.message = "Reframed"
+                    vm.message = vm.text(R.string.msg_reframed)
                 }
             }
 
@@ -93,7 +95,7 @@ fun AutoReframePanel(vm: EditorViewModel) {
             }.onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
         }
     }
-    PanelFrame("Auto reframe", vm, height = 250.dp, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.dock_auto_reframe), vm, height = 250.dp, titleOnTop = true) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
                 SHAPES.forEachIndexed { i, (label, r) ->

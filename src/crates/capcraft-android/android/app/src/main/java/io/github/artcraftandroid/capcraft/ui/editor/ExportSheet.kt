@@ -32,11 +32,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.core.exportSize
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.suggestedBitrateKbps
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.MaterialIcons
@@ -54,13 +56,13 @@ import kotlin.math.roundToInt
  * The places a video is usually headed: the canvas shape each asks for, and the short side its
  * export uses. Applying one reshapes the canvas and fills the pictures to it, one undo step.
  */
-private data class ExportTarget(val label: String, val width: Int, val height: Int, val shortSide: Int)
+private data class ExportTarget(val label: Int, val width: Int, val height: Int, val shortSide: Int)
 
 private val EXPORT_TARGETS = listOf(
-    ExportTarget("TikTok / Reels", 1080, 1920, 1080),
-    ExportTarget("YouTube", 1920, 1080, 1080),
-    ExportTarget("Square", 1080, 1080, 1080),
-    ExportTarget("WhatsApp", 720, 1280, 720),
+    ExportTarget(R.string.export_target_tiktok, 1080, 1920, 1080),
+    ExportTarget(R.string.export_target_youtube, 1920, 1080, 1080),
+    ExportTarget(R.string.export_target_square, 1080, 1080, 1080),
+    ExportTarget(R.string.export_target_whatsapp, 720, 1280, 720),
 )
 
 private val RESOLUTIONS = listOf(480, 720, 1080, 1440, 2160)
@@ -102,7 +104,11 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    Tabs(if (vm.photoTab) listOf("Video", "GIF", "Photo") else listOf("Video", "GIF"), if (vm.exportPhoto) 2 else if (vm.exportGif) 1 else 0) {
+                    Tabs(
+                        if (vm.photoTab) listOf(stringResource(R.string.export_video), "GIF", stringResource(R.string.export_photo))
+                        else listOf(stringResource(R.string.export_video), "GIF"),
+                        if (vm.exportPhoto) 2 else if (vm.exportGif) 1 else 0,
+                    ) {
                         vm.exportGif = it == 1
                         vm.exportPhoto = it == 2
                     }
@@ -125,22 +131,22 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                         .clickable { vm.exportSheet = false; onExport() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                    Text(stringResource(R.string.export_export), style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Medium))
                 }
                 Spacer(Modifier.width(16.dp))
             }
             if (vm.exportGif) {
                 val size = GIF_SIZES.indexOf(vm.gifSize).coerceAtLeast(0)
-                SettingSlider("Resolution", "Smaller files load faster", GIF_SIZES.map { "${it}p" }, size.toFloat()) {
+                SettingSlider(stringResource(R.string.export_resolution), stringResource(R.string.export_resolution_hint_smaller), GIF_SIZES.map { "${it}p" }, size.toFloat()) {
                     vm.gifSize = GIF_SIZES[it.roundToInt().coerceIn(0, GIF_SIZES.size - 1)]
                 }
                 val rate = GIF_RATES.indexOf(vm.gifFps).coerceAtLeast(0)
-                SettingSlider("Frame rate", "More pictures, smoother motion", GIF_RATES.map { "$it" }, rate.toFloat()) {
+                SettingSlider(stringResource(R.string.export_frame_rate), stringResource(R.string.export_rate_more), GIF_RATES.map { "$it" }, rate.toFloat()) {
                     vm.gifFps = GIF_RATES[it.roundToInt().coerceIn(0, GIF_RATES.size - 1)]
                 }
                 Divider()
                 Text(
-                    "A looping picture without sound",
+                    stringResource(R.string.export_gif_desc),
                     style = Type.Small.copy(fontSize = 13.sp),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
@@ -162,7 +168,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                         ) {
                             Text(
-                                target.label,
+                                stringResource(target.label),
                                 style = Type.Small.copy(
                                     fontSize = 13.sp,
                                     color = if (chosen) Palette.OnAccent else Palette.Text,
@@ -175,26 +181,31 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
             }
             val res = exportResolutionOf(vm)
             val r = RESOLUTIONS.indexOf(res).coerceAtLeast(0)
-            SettingSlider("Resolution", RESOLUTION_HINTS[r], RESOLUTION_LABELS, r.toFloat()) {
+            SettingSlider(stringResource(R.string.export_resolution), stringResource(resolutionHint(r)), RESOLUTION_LABELS, r.toFloat()) {
                 vm.exportResolution = RESOLUTIONS[it.roundToInt().coerceIn(0, RESOLUTIONS.size - 1)]
             }
             if (vm.exportPhoto) {
                 Divider()
                 Text(
-                    "The picture under the playhead, saved as a photo",
+                    stringResource(R.string.export_photo_desc),
                     style = Type.Small.copy(fontSize = 13.sp),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
                 return@Column
             }
             val f = FRAME_RATES.indexOf(vm.exportFps).coerceAtLeast(2)
-            SettingSlider("Frame rate", if (vm.exportFps >= 50) "Very smooth motion" else "Steady, everyday motion", FRAME_RATES.map { "$it" }, f.toFloat()) {
+            SettingSlider(
+                stringResource(R.string.export_frame_rate),
+                if (vm.exportFps >= 50) stringResource(R.string.export_rate_very_smooth) else stringResource(R.string.export_rate_steady),
+                FRAME_RATES.map { "$it" },
+                f.toFloat(),
+            ) {
                 vm.exportFps = FRAME_RATES[it.roundToInt().coerceIn(0, FRAME_RATES.size - 1)]
             }
             val dims = exportSize(t.width, t.height, res.toUInt())
             val suggested = (suggestedBitrateKbps(dims[0], dims[1], vm.exportFps.toUInt()).toInt() / 1000.0).roundToInt().coerceAtLeast(1)
             val mbps = vm.exportMbps ?: suggested
-            SettingSlider("Bitrate (Mbps)", "Suggested for this video: $suggested", MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
+            SettingSlider(stringResource(R.string.export_bitrate), stringResource(R.string.export_bitrate_suggested, "$suggested"), MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
                 val chosen = positionToMbps(it)
                 // the suggestion is sticky, so it can be found again
                 vm.exportMbps = if (abs(chosen - suggested) <= max(1, suggested / 10)) null else chosen
@@ -203,7 +214,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
             val kbps = exportKbps(vm, dims[0].toInt(), dims[1].toInt())
             val mb = (kbps + 128) / 8.0 / 1000.0 * (t.durationUs / 1e6)
             Text(
-                "Estimated file size: %s MB".format(if (mb < 10) "%.1f".format(mb) else "${mb.roundToInt()}"),
+                stringResource(R.string.export_estimated_size, if (mb < 10) "%.1f".format(mb) else "${mb.roundToInt()}"),
                 style = Type.Small.copy(fontSize = 13.sp),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
@@ -211,13 +222,14 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
     }
 }
 
-private val RESOLUTION_HINTS = listOf(
-    "Small file for quick sharing",
-    "Good for most sharing",
-    "Sharp on any phone",
-    "Extra sharp on big screens",
-    "The finest detail, the biggest file",
-)
+/** What each resolution stop is for, said briefly. */
+private fun resolutionHint(r: Int): Int = when (r) {
+    0 -> R.string.export_hint_480
+    1 -> R.string.export_hint_720
+    2 -> R.string.export_hint_1080
+    3 -> R.string.export_hint_1440
+    else -> R.string.export_hint_2160
+}
 
 @Composable
 private fun Divider() {

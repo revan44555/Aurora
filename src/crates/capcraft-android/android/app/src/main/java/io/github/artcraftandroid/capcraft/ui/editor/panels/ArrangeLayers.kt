@@ -35,11 +35,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -77,7 +79,7 @@ fun ArrangeLayersPanel(vm: EditorViewModel) {
         if (moving.id != target.id) vm.edit(select = { moving.id }) { arrange(moving.id, target.id, above) }
     }
 
-    PanelFrame("Arrange layers", vm, height = 216.dp, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.panel_arrange), vm, height = 216.dp, titleOnTop = true) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
             Column(Modifier.fillMaxSize()) {
                 Row(
@@ -96,7 +98,7 @@ fun ArrangeLayersPanel(vm: EditorViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (layers.isEmpty()) {
-                            Text("Nothing on screen here to arrange", style = Type.Small)
+                            Text(stringResource(R.string.arrange_empty), style = Type.Small)
                         }
                         val slot = with(LocalDensity.current) { (LAYER_TILE + 10.dp).toPx() }
                         layers.forEachIndexed { i, c ->

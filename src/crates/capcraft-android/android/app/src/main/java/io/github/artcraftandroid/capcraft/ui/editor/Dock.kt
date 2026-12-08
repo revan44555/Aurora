@@ -52,6 +52,8 @@ import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.MaterialIcons
+import androidx.compose.ui.res.stringResource
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.MediaKinds
@@ -73,20 +75,21 @@ data class Tool(
  * The bar while several clips are chosen together: a new title set apart, then what can be done to
  * all of them at once, and Deselect all to stop choosing.
  */
+@Composable
 private fun multiTools(vm: EditorViewModel): List<Tool> {
     val chosen = vm.chosen.orEmpty()
     return listOf(
-        Tool("addtext", "Add text", LucideIcons.Type) {
+        Tool("addtext", stringResource(R.string.dock_add_text), LucideIcons.Type) {
             vm.chosen = null
             vm.select(null)
             vm.panel = Panel.Text(null)
         },
         divider("d-multi"),
-        Tool("delete", "Delete", LucideIcons.Trash2, enabled = chosen.isNotEmpty()) {
+        Tool("delete", stringResource(R.string.common_delete), LucideIcons.Trash2, enabled = chosen.isNotEmpty()) {
             vm.edit { delete(chosen.toList()) }
             vm.chosen = null
         },
-        Tool("deselect", if (chosen.isEmpty()) "Deselect all" else "Deselect all (${chosen.size})", LucideIcons.SquareCheckBig) { vm.chosen = null },
+        Tool("deselect", if (chosen.isEmpty()) stringResource(R.string.select_none) else stringResource(R.string.dock_deselect_count, chosen.size), LucideIcons.SquareCheckBig) { vm.chosen = null },
     )
 }
 
@@ -190,7 +193,7 @@ fun Dock(vm: EditorViewModel) {
                         if ((selected != null && !restingMain) || choosing) LucideIcons.ChevronsLeft else LucideIcons.ChevronLeft,
                         Palette.DockText,
                         size = 22.dp,
-                        description = "Back",
+                        description = stringResource(R.string.common_back_cd),
                     )
                 }
             }
@@ -246,133 +249,137 @@ private fun ToolItem(tool: Tool, width: androidx.compose.ui.unit.Dp = 60.dp) {
     }
 }
 
+@Composable
 private fun rootTools(vm: EditorViewModel): List<Tool> = listOfNotNull(
     // a collage's layouts first, as its own editor starts with them
     if (vm.timeline != null && vm.session?.collage() != null) {
-        Tool("collage", "Layout", LucideIcons.LayoutTemplate) { vm.panel = Panel.Collage }
+        Tool("collage", stringResource(R.string.dock_layout), LucideIcons.LayoutTemplate) { vm.panel = Panel.Collage }
     } else {
         null
     },
-    Tool("edit", "Edit", LucideIcons.Scissors) {
-        vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = "Add a clip first" }
+    Tool("edit", stringResource(R.string.tab_edit), LucideIcons.Scissors) {
+        vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = stringResource(R.string.dock_add_clip_first) }
     },
-    Tool("audio", "Audio", LucideIcons.Music2) { vm.dock = vm.dock + DockLevel.Group("audio") },
-    Tool("text", "Text", LucideIcons.Type) { vm.dock = vm.dock + DockLevel.Group("text") },
-    Tool("effects", "Effects", LucideIcons.Star) { vm.dock = vm.dock + DockLevel.Group("effects") },
-    Tool("overlay", "Overlay", LucideIcons.Image) { vm.dock = vm.dock + DockLevel.Group("overlay") },
+    Tool("audio", stringResource(R.string.dock_audio), LucideIcons.Music2) { vm.dock = vm.dock + DockLevel.Group("audio") },
+    Tool("text", stringResource(R.string.dock_text), LucideIcons.Type) { vm.dock = vm.dock + DockLevel.Group("text") },
+    Tool("effects", stringResource(R.string.dock_effects), LucideIcons.Star) { vm.dock = vm.dock + DockLevel.Group("effects") },
+    Tool("overlay", stringResource(R.string.dock_overlay), LucideIcons.Image) { vm.dock = vm.dock + DockLevel.Group("overlay") },
     // the auto captions sheet opens straight over the group, as the reference does
-    Tool("captions", "Captions", LucideIcons.Captions) {
+    Tool("captions", stringResource(R.string.dock_captions), LucideIcons.Captions) {
         vm.dock = vm.dock + DockLevel.Group("captions")
         vm.panel = Panel.Captions
     },
     // both open their sheet over a group of the two, as the reference does
-    Tool("filters", "Filters", LucideIcons.Blend) {
+    Tool("filters", stringResource(R.string.dock_filters), LucideIcons.Blend) {
         vm.dock = vm.dock + DockLevel.Group("filters")
         vm.panel = Panel.Packages("filter", Panel.Target.Layer)
     },
-    Tool("adjust", "Adjust", LucideIcons.Settings2) {
+    Tool("adjust", stringResource(R.string.dock_adjust), LucideIcons.Settings2) {
         vm.dock = vm.dock + DockLevel.Group("filters")
         vm.panel = Panel.Adjust
     },
-    Tool("stickers", "Stickers", LucideIcons.Sticker) { vm.panel = Panel.Stickers },
-    Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
-    Tool("ratio", "Aspect ratio", LucideIcons.Square) { vm.panel = Panel.Ratio },
-    Tool("background", "Background", MaterialIcons.Texture) { vm.dock = vm.dock + DockLevel.Group("background") },
+    Tool("stickers", stringResource(R.string.dock_stickers), LucideIcons.Sticker) { vm.panel = Panel.Stickers },
+    Tool("transcript", stringResource(R.string.dock_transcript), LucideIcons.FileText) { vm.panel = Panel.Transcript },
+    Tool("ratio", stringResource(R.string.dock_aspect_ratio), LucideIcons.Square) { vm.panel = Panel.Ratio },
+    Tool("background", stringResource(R.string.dock_background), MaterialIcons.Texture) { vm.dock = vm.dock + DockLevel.Group("background") },
 )
 
+@Composable
 private fun groupTools(vm: EditorViewModel, id: String, pickers: Pickers): List<Tool> = when (id) {
     "audio" -> listOf(
-        Tool("extracted", "Extract", LucideIcons.AudioLines) { pickers.video { vm.addFile(it, asAudio = true) } },
-        Tool("sounds", "Sounds", LucideIcons.Music2) { vm.panel = Panel.Sounds },
-        Tool("soundfx", "Sound FX", LucideIcons.Sparkles) { vm.panel = Panel.SoundFx },
-        Tool("voiceover", "Record", LucideIcons.Mic) { vm.panel = Panel.Voiceover },
+        Tool("extracted", stringResource(R.string.dock_extract), LucideIcons.AudioLines) { pickers.video { vm.addFile(it, asAudio = true) } },
+        Tool("sounds", stringResource(R.string.dock_sounds), LucideIcons.Music2) { vm.panel = Panel.Sounds },
+        Tool("soundfx", stringResource(R.string.dock_sound_fx), LucideIcons.Sparkles) { vm.panel = Panel.SoundFx },
+        Tool("voiceover", stringResource(R.string.at_record), LucideIcons.Mic) { vm.panel = Panel.Voiceover },
         divider("d-audiomake"),
-        Tool("texttoaudio", "Text to audio", LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
+        Tool("texttoaudio", stringResource(R.string.dock_text_to_audio), LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
     )
     "text" -> listOf(
-        Tool("addtext", "Add text", LucideIcons.Type) { vm.panel = Panel.Text(null) },
-        Tool("autocaptions", "Auto Captions", LucideIcons.Captions) { vm.panel = Panel.Captions },
-        Tool("stickers", "Stickers", LucideIcons.Sticker) { vm.panel = Panel.Stickers },
-        Tool("draw", "Draw", LucideIcons.Paintbrush) { vm.panel = Panel.Draw },
+        Tool("addtext", stringResource(R.string.dock_add_text), LucideIcons.Type) { vm.panel = Panel.Text(null) },
+        Tool("autocaptions", stringResource(R.string.tool_captions), LucideIcons.Captions) { vm.panel = Panel.Captions },
+        Tool("stickers", stringResource(R.string.dock_stickers), LucideIcons.Sticker) { vm.panel = Panel.Stickers },
+        Tool("draw", stringResource(R.string.dock_draw), LucideIcons.Paintbrush) { vm.panel = Panel.Draw },
         divider("d-textmore"),
         // a new title starts on the text panel's templates
-        Tool("texttemplate", "Text template", LucideIcons.LayoutTemplate) { vm.panel = Panel.Text(null) },
-        Tool("texttoaudio", "Text to audio", LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
-        Tool("autolyrics", "Auto lyrics", LucideIcons.Music) { vm.panel = Panel.Lyrics },
+        Tool("texttemplate", stringResource(R.string.dock_text_template), LucideIcons.LayoutTemplate) { vm.panel = Panel.Text(null) },
+        Tool("texttoaudio", stringResource(R.string.dock_text_to_audio), LucideIcons.AudioLines) { vm.panel = Panel.Speech(null) },
+        Tool("autolyrics", stringResource(R.string.dock_autolyrics), LucideIcons.Music) { vm.panel = Panel.Lyrics },
     )
     "overlay" -> listOf(
-        Tool("addoverlay", "Add overlay", LucideIcons.SquarePlus) { pickers.single { vm.addFile(it, asAudio = false) } },
+        Tool("addoverlay", stringResource(R.string.dock_add_overlay), LucideIcons.SquarePlus) { pickers.single { vm.addFile(it, asAudio = false) } },
     )
     "filters" -> listOf(
-        Tool("filterlayer", "Filters", LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Layer) },
-        Tool("adjustlayer", "Adjust", LucideIcons.Settings2) { vm.panel = Panel.Adjust },
+        Tool("filterlayer", stringResource(R.string.dock_filters), LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Layer) },
+        Tool("adjustlayer", stringResource(R.string.dock_adjust), LucideIcons.Settings2) { vm.panel = Panel.Adjust },
     )
     "effects" -> listOf(
-        Tool("videoeffects", "Video effects", LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Layer) },
-        Tool("bodyeffects", "Body effects", LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
+        Tool("videoeffects", stringResource(R.string.dock_video_effects), LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Layer) },
+        Tool("bodyeffects", stringResource(R.string.dock_body_effects), LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
     )
     "background" -> listOf(
-        Tool("bgcolor", "Color", LucideIcons.Palette) { vm.panel = Panel.Background(0) },
-        Tool("bgimage", "Image", LucideIcons.Image) { vm.panel = Panel.Background(1) },
-        Tool("bgblur", "Blur", LucideIcons.Droplet) { vm.panel = Panel.Background(2) },
+        Tool("bgcolor", stringResource(R.string.dock_color), LucideIcons.Palette) { vm.panel = Panel.Background(0) },
+        Tool("bgimage", stringResource(R.string.dock_image), LucideIcons.Image) { vm.panel = Panel.Background(1) },
+        Tool("bgblur", stringResource(R.string.dock_blur), LucideIcons.Droplet) { vm.panel = Panel.Background(2) },
     )
     "captions" -> listOf(
-        Tool("entercaptions", "Enter captions", LucideIcons.TextCursorInput) { vm.panel = Panel.EnterCaptions },
-        Tool("autocaptions", "Auto Captions", LucideIcons.Captions) { vm.panel = Panel.Captions },
-        Tool("captiontemplates", "Caption templates", LucideIcons.LayoutTemplate) { vm.panel = Panel.CaptionTemplates },
-        Tool("autolyrics", "Auto lyrics", LucideIcons.Music) { vm.panel = Panel.Lyrics },
-        Tool("importcaptions", "Import captions", LucideIcons.FolderOpen) { pickers.captions { vm.importCaptions(it) } },
-        Tool("exportcaptions", "Export captions", LucideIcons.Download) { vm.exportCaptions { name -> pickers.saveCaptions(name) { vm.saveCaptions(it) } } },
+        Tool("entercaptions", stringResource(R.string.dock_enter_captions), LucideIcons.TextCursorInput) { vm.panel = Panel.EnterCaptions },
+        Tool("autocaptions", stringResource(R.string.tool_captions), LucideIcons.Captions) { vm.panel = Panel.Captions },
+        Tool("captiontemplates", stringResource(R.string.dock_caption_templates), LucideIcons.LayoutTemplate) { vm.panel = Panel.CaptionTemplates },
+        Tool("autolyrics", stringResource(R.string.dock_autolyrics), LucideIcons.Music) { vm.panel = Panel.Lyrics },
+        Tool("importcaptions", stringResource(R.string.dock_import_captions), LucideIcons.FolderOpen) { pickers.captions { vm.importCaptions(it) } },
+        Tool("exportcaptions", stringResource(R.string.dock_export_captions), LucideIcons.Download) { vm.exportCaptions { name -> pickers.saveCaptions(name) { vm.saveCaptions(it) } } },
     )
     else -> emptyList()
 }
 
 /** The second level a clip tool opens: Speed's two kinds, Transform's three tools (Advanced the rulers), Remove BG's three, Effects' two. */
+@Composable
 private fun clipSubTools(vm: EditorViewModel, clip: ClipView, level: String): List<Tool> = when (level) {
     // effects on the clip itself: the picture's, or those that treat the person apart
     "effects" -> listOf(
-        Tool("videoeffects", "Video effects", LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Clip) },
-        Tool("bodyeffects", "Body effects", LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
+        Tool("videoeffects", stringResource(R.string.dock_video_effects), LucideIcons.Star) { vm.panel = Panel.Packages("effect", Panel.Target.Clip) },
+        Tool("bodyeffects", stringResource(R.string.dock_body_effects), LucideIcons.UserRound) { vm.panel = Panel.BodyEffects },
     )
     "speed" -> listOf(
-        Tool("normal", "Normal", LucideIcons.TrendingUp) { vm.panel = Panel.Speed(curve = false) },
-        Tool("curve", "Curve", LucideIcons.ChartSpline) { vm.panel = Panel.Speed(curve = true) },
+        Tool("normal", stringResource(R.string.dock_normal), LucideIcons.TrendingUp) { vm.panel = Panel.Speed(curve = false) },
+        Tool("curve", stringResource(R.string.dock_curve), LucideIcons.ChartSpline) { vm.panel = Panel.Speed(curve = true) },
     )
     "transform" -> listOf(
-        Tool("rotate", "Rotate", LucideIcons.RotateCw) { vm.rotate(clip) },
-        Tool("mirror", "Mirror", LucideIcons.FlipVertical2) { vm.mirror(clip) },
-        Tool("advanced", "Advanced", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
+        Tool("rotate", stringResource(R.string.dock_rotate), LucideIcons.RotateCw) { vm.rotate(clip) },
+        Tool("mirror", stringResource(R.string.dock_mirror), LucideIcons.FlipVertical2) { vm.mirror(clip) },
+        Tool("advanced", stringResource(R.string.dock_advanced), LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
     )
     // the model takes the background off, or a colour is keyed out; a new background then shows behind
     "removebg" -> listOf(
-        Tool("autoremove", "Auto removal", LucideIcons.UserRoundX) { vm.panel = Panel.RemoveBg },
-        Tool("customremove", "Custom removal", LucideIcons.Paintbrush) { vm.panel = Panel.CustomCutout },
-        Tool("chroma", "Chroma key", LucideIcons.Pipette) { vm.panel = Panel.Chroma },
-        Tool("changebg", "Change BG", LucideIcons.ImagePlus, enabled = io.github.artcraftandroid.capcraft.ui.editor.panels.cutoutOn(vm, clip)) {
+        Tool("autoremove", stringResource(R.string.dock_auto_removal), LucideIcons.UserRoundX) { vm.panel = Panel.RemoveBg },
+        Tool("customremove", stringResource(R.string.dock_custom_removal), LucideIcons.Paintbrush) { vm.panel = Panel.CustomCutout },
+        Tool("chroma", stringResource(R.string.dock_chroma), LucideIcons.Pipette) { vm.panel = Panel.Chroma },
+        Tool("changebg", stringResource(R.string.dock_change_bg), LucideIcons.ImagePlus, enabled = io.github.artcraftandroid.capcraft.ui.editor.panels.cutoutOn(vm, clip)) {
             vm.panel = Panel.Background(0)
         },
     )
     else -> emptyList()
 }
 
+@Composable
 private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers: Pickers): List<Tool> {
     val inside = vm.playhead > clip.startUs + 30_000 && vm.playhead < clip.startUs + clip.durationUs - 30_000
     // always offered, as the reference does; at a clip's very edge there is nothing to cut
-    val split = Tool("split", "Split", LucideIcons.SquareSplitHorizontal) {
-        if (inside) vm.edit { split(listOf(clip.id), vm.playhead) } else vm.message = "Move the playhead inside the clip to split it"
+    val split = Tool("split", stringResource(R.string.dock_split), LucideIcons.SquareSplitHorizontal) {
+        if (inside) vm.edit { split(listOf(clip.id), vm.playhead) } else vm.message = stringResource(R.string.dock_split_playhead)
     }
-    val delete = Tool("delete", "Delete", LucideIcons.Trash) {
+    val delete = Tool("delete", stringResource(R.string.common_delete), LucideIcons.Trash) {
         vm.edit { delete(listOf(clip.id)) }
         vm.select(null)
     }
-    val duplicate = Tool("duplicate", "Duplicate", LucideIcons.Copy) { vm.edit(select = { it.createdId.ifEmpty { null } }) { duplicate(clip.id) } }
+    val duplicate = Tool("duplicate", stringResource(R.string.sheet_duplicate), LucideIcons.Copy) { vm.edit(select = { it.createdId.ifEmpty { null } }) { duplicate(clip.id) } }
     // the curve between keyframes needs two of them
-    val graphs = Tool("graphs", "Graphs", LucideIcons.Spline, enabled = clip.keysUs.distinct().size >= 2) { vm.panel = Panel.Graphs }
-    val layer = Tool("layer", "Layers", LucideIcons.Layers) { vm.panel = Panel.Layer }
+    val graphs = Tool("graphs", stringResource(R.string.dock_graphs), LucideIcons.Spline, enabled = clip.keysUs.distinct().size >= 2) { vm.panel = Panel.Graphs }
+    val layer = Tool("layer", stringResource(R.string.dock_layers), LucideIcons.Layers) { vm.panel = Panel.Layer }
     if (clip.kind == "image" && row == RowKind.TEXT) {
         // a sticker, in the reference's order: another sticker set apart, the clip's edits, then the rest
         return listOfNotNull(
-            Tool("stickers", "Stickers", LucideIcons.Sticker) {
+            Tool("stickers", stringResource(R.string.dock_stickers), LucideIcons.Sticker) {
                 vm.select(null)
                 vm.panel = Panel.Stickers
             },
@@ -381,16 +388,16 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
             duplicate,
             delete,
-            Tool("mirror", "Mirror", LucideIcons.FlipVertical2) { vm.mirror(clip) },
+            Tool("mirror", stringResource(R.string.dock_mirror), LucideIcons.FlipVertical2) { vm.mirror(clip) },
             divider("d-stickermore"),
             // several titles and stickers at once, starting with this one
-            Tool("multiselect", "Multi-select", LucideIcons.SquareCheckBig) {
+            Tool("multiselect", stringResource(R.string.dock_multiselect), LucideIcons.SquareCheckBig) {
                 vm.select(null)
                 vm.chosen = setOf(clip.id)
             },
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
-            Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
+            Tool("tracking", stringResource(R.string.dock_tracking), LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
             // the curve between keyframes, once there are two
             graphs.takeIf { it.enabled },
         )
@@ -399,12 +406,12 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
     if (clip.kind == "text" && clip.id in vm.captions) {
         return listOf(
             split,
-            Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = Panel.Text(clip.id) },
+            Tool("style", stringResource(R.string.dock_style), LucideIcons.ALargeSmall) { vm.panel = Panel.Text(clip.id) },
             // every caption's words in one list
-            Tool("editcaptions", "Edit captions", LucideIcons.TextCursorInput) { vm.panel = Panel.BatchEdit },
+            Tool("editcaptions", stringResource(R.string.dock_edit_captions), LucideIcons.TextCursorInput) { vm.panel = Panel.BatchEdit },
             duplicate,
             delete,
-            Tool("tts", "Text to speech", LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
+            Tool("tts", stringResource(R.string.dock_tts), LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
         )
@@ -415,7 +422,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             val main = row == RowKind.MAIN
             // over the video, the bar starts with another overlay, set apart, as the reference's does
             if (!main) {
-                add(Tool("addoverlay", "Add overlay", LucideIcons.SquarePlus) {
+                add(Tool("addoverlay", stringResource(R.string.dock_add_overlay), LucideIcons.SquarePlus) {
                     vm.select(null)
                     pickers.single { vm.addFile(it, asAudio = false) }
                 })
@@ -425,149 +432,149 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             // a picture with no sound of its own (none recorded, or taken out to a track) has no
             // Volume, and its Delete comes after Speed, as the reference lays such a clip's bar out
             val ownSound = video && (clip.audible || clip.muted) && !vm.extracted(clip)
-            if (ownSound) add(Tool("volume", "Volume", LucideIcons.Volume2) { vm.panel = Panel.Volume })
+            if (ownSound) add(Tool("volume", stringResource(R.string.dock_volume), LucideIcons.Volume2) { vm.panel = Panel.Volume })
             // how an overlay mixes with what is under it, under the reference's name for it
-            if (!main) add(Tool("blend", "Splice", LucideIcons.Layers2) { vm.panel = Panel.Blend })
+            if (!main) add(Tool("blend", stringResource(R.string.dock_splice), LucideIcons.Layers2) { vm.panel = Panel.Blend })
             if (main) {
                 add(Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
-                add(Tool("effects", "Effects", LucideIcons.Star) { vm.clipLevel = "effects" })
+                add(Tool("effects", stringResource(R.string.dock_effects), LucideIcons.Star) { vm.clipLevel = "effects" })
                 if (ownSound || !video) add(delete)
             } else {
                 add(delete)
                 add(Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
-                add(Tool("effects", "Effects", LucideIcons.Star) { vm.clipLevel = "effects" })
+                add(Tool("effects", stringResource(R.string.dock_effects), LucideIcons.Star) { vm.clipLevel = "effects" })
             }
-            if (video) add(Tool("speed", "Speed", LucideIcons.Gauge) { vm.clipLevel = "speed" })
+            if (video) add(Tool("speed", stringResource(R.string.dock_speed), LucideIcons.Gauge) { vm.clipLevel = "speed" })
             if (main && video && !ownSound) add(delete)
-            if (video) add(Tool("beats", "Beats", LucideIcons.Flag, enabled = clip.audible) { vm.panel = Panel.Beats })
-            add(Tool("crop", "Crop", LucideIcons.Crop) { vm.panel = Panel.Crop })
+            if (video) add(Tool("beats", stringResource(R.string.dock_beats), LucideIcons.Flag, enabled = clip.audible) { vm.panel = Panel.Beats })
+            add(Tool("crop", stringResource(R.string.dock_crop), LucideIcons.Crop) { vm.panel = Panel.Crop })
             add(duplicate)
-            add(Tool("replace", "Replace", LucideIcons.Repeat) { pickers.single { vm.replace(clip, it) } })
-            if (main) add(Tool("tooverlay", "Overlay", LucideIcons.Shuffle) { vm.switchToOverlay(clip) })
-            else add(Tool("tomain", "Maintrack", LucideIcons.Shuffle) { vm.switchToMain(clip) })
-            add(Tool("adjust", "Adjust", LucideIcons.Settings2) { vm.panel = Panel.Adjust })
-            add(Tool("filters", "Filters", LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Clip) })
+            add(Tool("replace", stringResource(R.string.dock_replace), LucideIcons.Repeat) { pickers.single { vm.replace(clip, it) } })
+            if (main) add(Tool("tooverlay", stringResource(R.string.dock_overlay), LucideIcons.Shuffle) { vm.switchToOverlay(clip) })
+            else add(Tool("tomain", stringResource(R.string.dock_maintrack), LucideIcons.Shuffle) { vm.switchToMain(clip) })
+            add(Tool("adjust", stringResource(R.string.dock_adjust), LucideIcons.Settings2) { vm.panel = Panel.Adjust })
+            add(Tool("filters", stringResource(R.string.dock_filters), LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Clip) })
             add(divider("d-look"))
-            add(Tool("retouch", "Retouch", LucideIcons.Smile) { vm.panel = Panel.Retouch })
+            add(Tool("retouch", stringResource(R.string.tool_retouch), LucideIcons.Smile) { vm.panel = Panel.Retouch })
             // a clearer copy, for photos and footage alike
-            add(Tool("enhancequality", "Video quality", MaterialIcons.Hd) { vm.panel = Panel.Quality })
-            add(Tool("removebg", "Remove BG", LucideIcons.UserRoundX) { vm.clipLevel = "removebg" })
+            add(Tool("enhancequality", stringResource(R.string.dock_video_quality), MaterialIcons.Hd) { vm.panel = Panel.Quality })
+            add(Tool("removebg", stringResource(R.string.tool_removebg), LucideIcons.UserRoundX) { vm.clipLevel = "removebg" })
             // the picture lit again, on the main track as the reference offers it
-            if (main) add(Tool("relight", "Relight", LucideIcons.Lightbulb) { vm.panel = Panel.Relight })
-            add(Tool("opacity", "Opacity", LucideIcons.Droplet) { vm.panel = Panel.Opacity })
-            if (video) add(Tool("motionblur", "Motion blur", LucideIcons.Wind) { vm.panel = Panel.MotionBlur })
+            if (main) add(Tool("relight", stringResource(R.string.dock_relight), LucideIcons.Lightbulb) { vm.panel = Panel.Relight })
+            add(Tool("opacity", stringResource(R.string.dock_opacity), LucideIcons.Droplet) { vm.panel = Panel.Opacity })
+            if (video) add(Tool("motionblur", stringResource(R.string.dock_motion_blur), LucideIcons.Wind) { vm.panel = Panel.MotionBlur })
             add(divider("d-shape"))
-            add(Tool("transform", "Transform", LucideIcons.Crop) { vm.clipLevel = "transform" })
-            if (!main) add(Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer })
-            add(Tool("autoreframe", "Auto reframe", LucideIcons.Ratio) { vm.panel = Panel.AutoReframe })
+            add(Tool("transform", stringResource(R.string.dock_transform), LucideIcons.Crop) { vm.clipLevel = "transform" })
+            if (!main) add(Tool("layer", stringResource(R.string.dock_layer), LucideIcons.Layers) { vm.panel = Panel.Layer })
+            add(Tool("autoreframe", stringResource(R.string.dock_auto_reframe), LucideIcons.Ratio) { vm.panel = Panel.AutoReframe })
             if (video) {
-                add(Tool("stabilize", "Stabilize", LucideIcons.Vibrate) { vm.panel = Panel.Stabilize })
-                add(Tool("cameratracking", "Camera tracking", LucideIcons.Crosshair) { vm.panel = Panel.CameraTracking })
+                add(Tool("stabilize", stringResource(R.string.dock_stabilize), LucideIcons.Vibrate) { vm.panel = Panel.Stabilize })
+                add(Tool("cameratracking", stringResource(R.string.dock_camera_tracking), LucideIcons.Crosshair) { vm.panel = Panel.CameraTracking })
             }
             // a picture over the video can follow what is under it
-            if (!main) add(Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking })
+            if (!main) add(Tool("tracking", stringResource(R.string.dock_tracking), LucideIcons.Crosshair) { vm.panel = Panel.Tracking })
             if (video) {
                 add(divider("d-sound"))
                 // once its sound is out on a track of its own, the clip offers only to take it back
                 if (vm.extracted(clip)) {
-                    add(Tool("recover", "Recover audio", LucideIcons.Undo2) { vm.recoverAudio(clip) })
+                    add(Tool("recover", stringResource(R.string.dock_recover_audio), LucideIcons.Undo2) { vm.recoverAudio(clip) })
                 } else {
-                    add(Tool("extract", "Extract audio", LucideIcons.AudioLines, enabled = clip.audible) { vm.extractAudio(clip) })
-                    add(Tool("isolate", "Isolate voice", LucideIcons.Speech, enabled = clip.audible) { vm.panel = Panel.IsolateVoice })
-                    add(Tool("noise", "Reduce noise", LucideIcons.AudioWaveform, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") })
-                    add(Tool("voice", "Audio effects", LucideIcons.Headphones, enabled = clip.audible) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) })
-                    add(Tool("enhance", "Enhance voice", LucideIcons.MicVocal, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.enhance-voice", "Voice enhancement") })
+                    add(Tool("extract", stringResource(R.string.at_extract), LucideIcons.AudioLines, enabled = clip.audible) { vm.extractAudio(clip) })
+                    add(Tool("isolate", stringResource(R.string.dock_isolate_voice), LucideIcons.Speech, enabled = clip.audible) { vm.panel = Panel.IsolateVoice })
+                    add(Tool("noise", stringResource(R.string.at_noise), LucideIcons.AudioWaveform, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.denoise", R.string.cleaner_noise) })
+                    add(Tool("voice", stringResource(R.string.dock_audio_effects), LucideIcons.Headphones, enabled = clip.audible) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) })
+                    add(Tool("enhance", stringResource(R.string.at_enhancevoice), LucideIcons.MicVocal, enabled = clip.audible) { vm.toggleCleaner(clip, "concat.enhance-voice", R.string.cleaner_voice) })
                 }
             }
             add(divider("d-time"))
             if (video) {
-                add(Tool("freeze", "Freeze", LucideIcons.GalleryHorizontal, enabled = inside) { vm.freeze(clip) })
-                add(Tool("reverse", "Reverse", LucideIcons.RotateCcw) { vm.reverse(clip) })
+                add(Tool("freeze", stringResource(R.string.dock_freeze), LucideIcons.GalleryHorizontal, enabled = inside) { vm.freeze(clip) })
+                add(Tool("reverse", stringResource(R.string.dock_reverse), LucideIcons.RotateCcw) { vm.reverse(clip) })
             }
-            add(Tool("mask", "Mask", LucideIcons.CircleDashed) { vm.panel = Panel.Mask })
+            add(Tool("mask", stringResource(R.string.dock_mask), LucideIcons.CircleDashed) { vm.panel = Panel.Mask })
             if (main) {
                 val free = vm.unlinked(clip)
-                add(Tool("unlink", if (free) "Link" else "Unlink", if (free) LucideIcons.Link2 else LucideIcons.Unlink2) { vm.toggleUnlinked(clip) })
+                add(Tool("unlink", if (free) stringResource(R.string.dock_link) else stringResource(R.string.dock_unlink), if (free) LucideIcons.Link2 else LucideIcons.Unlink2) { vm.toggleUnlinked(clip) })
             }
-            if (video) add(Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript })
+            if (video) add(Tool("transcript", stringResource(R.string.dock_transcript), LucideIcons.FileText) { vm.panel = Panel.Transcript })
             add(graphs)
         }
         // in the reference's order: a new recording set apart, the clip's edits, then its sound
         "audio" -> listOf(
-            Tool("record", "Record", LucideIcons.Mic) {
+            Tool("record", stringResource(R.string.at_record), LucideIcons.Mic) {
                 vm.select(null)
                 vm.panel = Panel.Voiceover
             },
             divider("d-record"),
             split,
-            Tool("volume", "Volume", LucideIcons.Volume2) { vm.panel = Panel.Volume },
+            Tool("volume", stringResource(R.string.dock_volume), LucideIcons.Volume2) { vm.panel = Panel.Volume },
             duplicate,
             delete,
             // another sound in its place, keeping where it sits and how long it plays
-            Tool("replace", "Replace", LucideIcons.Repeat) {
+            Tool("replace", stringResource(R.string.dock_replace), LucideIcons.Repeat) {
                 vm.replacingSound = clip.id
                 vm.panel = Panel.Sounds
             },
-            Tool("beats", "Beats", LucideIcons.Flag) { vm.panel = Panel.Beats },
+            Tool("beats", stringResource(R.string.dock_beats), LucideIcons.Flag) { vm.panel = Panel.Beats },
             // a sound's speed is one ruler, no curve, as the reference has it
-            Tool("speed", "Speed", LucideIcons.Gauge) { vm.panel = Panel.Speed(curve = false) },
-            Tool("fade", "Fade", LucideIcons.ChartSpline) { vm.panel = Panel.Fade },
-            Tool("isolate", "Isolate voice", LucideIcons.Speech) { vm.panel = Panel.IsolateVoice },
-            Tool("voice", "Audio effects", LucideIcons.Headphones) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) },
-            Tool("enhance", "Enhance voice", LucideIcons.MicVocal) { vm.toggleCleaner(clip, "concat.enhance-voice", "Voice enhancement") },
-            Tool("noise", "Reduce noise", LucideIcons.AudioWaveform) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") },
-            Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
+            Tool("speed", stringResource(R.string.dock_speed), LucideIcons.Gauge) { vm.panel = Panel.Speed(curve = false) },
+            Tool("fade", stringResource(R.string.dock_fade), LucideIcons.ChartSpline) { vm.panel = Panel.Fade },
+            Tool("isolate", stringResource(R.string.dock_isolate_voice), LucideIcons.Speech) { vm.panel = Panel.IsolateVoice },
+            Tool("voice", stringResource(R.string.dock_audio_effects), LucideIcons.Headphones) { vm.panel = Panel.Packages("audio", Panel.Target.Clip) },
+            Tool("enhance", stringResource(R.string.at_enhancevoice), LucideIcons.MicVocal) { vm.toggleCleaner(clip, "concat.enhance-voice", R.string.cleaner_voice) },
+            Tool("noise", stringResource(R.string.at_noise), LucideIcons.AudioWaveform) { vm.toggleCleaner(clip, "concat.denoise", R.string.cleaner_noise) },
+            Tool("transcript", stringResource(R.string.dock_transcript), LucideIcons.FileText) { vm.panel = Panel.Transcript },
         )
         "text", "shape" -> listOf(
             // a new title from here too, set apart, as the reference starts this bar
-            Tool("addtext", "Add text", LucideIcons.Type) {
+            Tool("addtext", stringResource(R.string.dock_add_text), LucideIcons.Type) {
                 vm.select(null)
                 vm.panel = Panel.Text(null)
             },
             divider("d-addtext"),
             split,
-            Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = if (clip.kind == "shape") Panel.ShapeStyle else Panel.Text(clip.id) },
+            Tool("style", stringResource(R.string.dock_style), LucideIcons.ALargeSmall) { vm.panel = if (clip.kind == "shape") Panel.ShapeStyle else Panel.Text(clip.id) },
             Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
             delete,
             duplicate,
             divider("d-texttools"),
-            Tool("tts", "Text to speech", LucideIcons.AudioLines, enabled = clip.kind == "text") { vm.panel = Panel.Speech(clip.id) },
+            Tool("tts", stringResource(R.string.dock_tts), LucideIcons.AudioLines, enabled = clip.kind == "text") { vm.panel = Panel.Speech(clip.id) },
             // on screen from the first frame to the last
-            Tool("lasting", "Lasting text", LucideIcons.MoveHorizontal) {
+            Tool("lasting", stringResource(R.string.dock_lasting_text), LucideIcons.MoveHorizontal) {
                 vm.edit(select = { clip.id }) { lastingText(clip.id) }
-                vm.message = "The text now shows for the whole video"
+                vm.message = stringResource(R.string.dock_lasting_msg)
             },
             Tool("texteffects", "Effects", LucideIcons.WandSparkles, enabled = clip.kind == "text") { vm.panel = Panel.Text(clip.id, tab = 4) },
-            Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
+            Tool("tracking", stringResource(R.string.dock_tracking), LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
             // one clip per line or sentence, each for its share of the time
-            Tool("autosplit", "Auto split", LucideIcons.SquareSplitHorizontal, enabled = clip.kind == "text") {
+            Tool("autosplit", stringResource(R.string.dock_autosplit), LucideIcons.SquareSplitHorizontal, enabled = clip.kind == "text") {
                 vm.edit(select = { clip.id }) { autoSplitText(clip.id) }
             },
             layer,
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             // several titles and stickers at once, starting with this one
-            Tool("multiselect", "Multi-select", LucideIcons.SquareCheckBig) {
+            Tool("multiselect", stringResource(R.string.dock_multiselect), LucideIcons.SquareCheckBig) {
                 vm.select(null)
                 vm.chosen = setOf(clip.id)
             },
         )
         // a look on its row: its strength or its settings, then the clip tools
         else -> if (row == RowKind.FILTER) listOf(
-            Tool("adjust", "Adjust", LucideIcons.SlidersHorizontal) {
+            Tool("adjust", stringResource(R.string.dock_adjust), LucideIcons.SlidersHorizontal) {
                 vm.panel = if (clip.effectId == "concat.adjust") Panel.Adjust else Panel.Packages("filter", Panel.Target.Layer)
             },
             duplicate,
             split,
-            Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer },
+            Tool("layer", stringResource(R.string.dock_layer), LucideIcons.Layers) { vm.panel = Panel.Layer },
             delete,
         ) else listOf(
             // an effect: its settings, another in its place, and what it treats
-            Tool("adjust", "Adjust", LucideIcons.SlidersHorizontal) { vm.panel = Panel.LayerAdjust },
-            Tool("replace", "Replace", LucideIcons.Replace) { vm.panel = Panel.Packages("effect", Panel.Target.Layer) },
+            Tool("adjust", stringResource(R.string.dock_adjust), LucideIcons.SlidersHorizontal) { vm.panel = Panel.LayerAdjust },
+            Tool("replace", stringResource(R.string.dock_replace), LucideIcons.Replace) { vm.panel = Panel.Packages("effect", Panel.Target.Layer) },
             duplicate,
-            Tool("object", "Object", LucideIcons.Database) { vm.panel = Panel.EffectObject },
+            Tool("object", stringResource(R.string.dock_object), LucideIcons.Database) { vm.panel = Panel.EffectObject },
             delete,
-            Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer },
+            Tool("layer", stringResource(R.string.dock_layer), LucideIcons.Layers) { vm.panel = Panel.Layer },
         )
     }
 }
@@ -616,22 +623,22 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    io.github.artcraftandroid.capcraft.ui.editor.panels.SearchField(query, { query = it }, "Describe what you want to do")
+                    io.github.artcraftandroid.capcraft.ui.editor.panels.SearchField(query, { query = it }, stringResource(R.string.dock_search_hint))
                 }
                 Text(
-                    "Done",
+                    stringResource(R.string.projects_done),
                     style = Type.BodyStrong.copy(color = Palette.Text, fontSize = 16.sp),
                     modifier = Modifier.clickable(onClick = onClose).padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 if (words.isEmpty()) {
-                    SearchHeading("Recommended")
+                    SearchHeading(stringResource(R.string.dock_recommended))
                     listOf<Pair<String, () -> Unit>>(
-                        "Flip video horizontally" to { target()?.let { vm.mirror(it) } ?: run { vm.message = "Add a clip first" } },
-                        "Add auto captions" to { vm.panel = Panel.Captions },
-                        "Reduce video noise" to {
-                            target()?.let { vm.toggleCleaner(it, "concat.denoise", "Noise reduction") } ?: run { vm.message = "Add a clip first" }
+                        stringResource(R.string.dock_flip_suggestion) to { target()?.let { vm.mirror(it) } ?: run { vm.message = stringResource(R.string.dock_add_clip_first) } },
+                        stringResource(R.string.dock_captions_suggestion) to { vm.panel = Panel.Captions },
+                        stringResource(R.string.dock_denoise_suggestion) to {
+                            target()?.let { vm.toggleCleaner(it, "concat.denoise", R.string.cleaner_noise) } ?: run { vm.message = stringResource(R.string.dock_add_clip_first) }
                         },
                     ).forEach { (line, act) ->
                         Text(
@@ -641,8 +648,8 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(18.dp))
-                    SearchHeading("Trending")
-                    SearchSubheading("Effects") {
+                    SearchHeading(stringResource(R.string.dock_trending))
+                    SearchSubheading(stringResource(R.string.dock_effects)) {
                         onClose()
                         vm.panel = Panel.Packages("effect", Panel.Target.Layer)
                     }
@@ -651,7 +658,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                         vm.addLayer(e.id, e.name)
                     }
                     Spacer(Modifier.height(16.dp))
-                    SearchSubheading("Sounds") {
+                    SearchSubheading(stringResource(R.string.dock_sounds)) {
                         onClose()
                         vm.panel = Panel.SoundFx
                     }
@@ -672,16 +679,16 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                                     onClose()
                                 },
                                 contentAlignment = Alignment.Center,
-                            ) { Glyph(LucideIcons.Plus, Palette.Text, size = 18.dp, description = "Add $name") }
+                            ) { Glyph(LucideIcons.Plus, Palette.Text, size = 18.dp, description = stringResource(R.string.dock_add_name_cd, name)) }
                         }
                     }
                     Spacer(Modifier.height(24.dp))
                 } else {
                     if (tools.isEmpty() && found.isEmpty()) {
-                        Text("Nothing by that name", style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
+                        Text(stringResource(R.string.dock_nothing_found), style = Type.Small, modifier = Modifier.padding(vertical = 24.dp))
                     }
                     if (tools.isNotEmpty()) {
-                        SearchHeading("Tools")
+                        SearchHeading(stringResource(R.string.dock_tools))
                         tools.chunked(4).forEach { line ->
                             Row(Modifier.fillMaxWidth()) {
                                 line.forEach { tool ->
@@ -695,7 +702,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                     }
                     if (found.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        SearchHeading("Effects")
+                        SearchHeading(stringResource(R.string.dock_effects))
                         found.chunked(4).forEach { line ->
                             EffectRow(vm, line) { e ->
                                 onClose()
@@ -722,7 +729,7 @@ private fun SearchSubheading(title: String, onMore: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = Type.Body.copy(color = Palette.DockText, fontSize = 14.sp), modifier = Modifier.weight(1f))
         Row(Modifier.clickable(onClick = onMore).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("More", style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 13.sp))
+            Text(stringResource(R.string.projects_more_cd), style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 13.sp))
             Glyph(LucideIcons.ChevronRight, Palette.TextSecondary, size = 16.dp)
         }
     }

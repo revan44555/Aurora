@@ -38,8 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -237,7 +239,7 @@ fun StickersPanel(vm: EditorViewModel) {
             if (file != null) vm.addSticker(file)
         }
     }
-    PanelFrame("Stickers", vm, tall = true, titleOnTop = true, header = { SearchField(query, { query = it }, "Search stickers") }) {
+    PanelFrame(stringResource(R.string.dock_stickers), vm, tall = true, titleOnTop = true, header = { SearchField(query, { query = it }, stringResource(R.string.panel_search_stickers)) }) {
         Row(
             Modifier.fillMaxWidth().height(48.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -248,12 +250,12 @@ fun StickersPanel(vm: EditorViewModel) {
                     photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
                 contentAlignment = Alignment.Center,
-            ) { Glyph(LucideIcons.ImagePlus, Palette.DockText, size = 22.dp, description = "A photo of your own") }
+            ) { Glyph(LucideIcons.ImagePlus, Palette.DockText, size = 22.dp, description = stringResource(R.string.stickers_own_cd)) }
             Box(
                 Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(if (query.isBlank() && shelf == -1) Color(0xFF3A3A3A) else Color.Transparent)
                     .clickable { shelf = -1; query = "" },
                 contentAlignment = Alignment.Center,
-            ) { Glyph(LucideIcons.Bookmark, Palette.DockText, size = 21.dp, description = "Favorites") }
+            ) { Glyph(LucideIcons.Bookmark, Palette.DockText, size = 21.dp, description = stringResource(R.string.panel_favorites)) }
             SHELVES.forEachIndexed { i, s ->
                 val on = query.isBlank() && i == shelf
                 Box(
@@ -281,7 +283,7 @@ fun StickersPanel(vm: EditorViewModel) {
                 Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF333333))
                     .combinedClickable(
                         onClick = { add(s) },
-                        onLongClick = { vm.message = if (Favorites.toggle(context, "sticker", s.key)) "Added to favorites" else "Removed from favorites" },
+                        onLongClick = { vm.message = if (Favorites.toggle(context, "sticker", s.key)) vm.text(R.string.msg_fav_on) else vm.text(R.string.msg_fav_off) },
                     ),
                 contentAlignment = Alignment.Center,
             ) {

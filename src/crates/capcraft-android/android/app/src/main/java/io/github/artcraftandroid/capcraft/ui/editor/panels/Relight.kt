@@ -32,10 +32,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -132,10 +134,10 @@ fun RelightPanel(vm: EditorViewModel) {
         vm.patch(clip.id, JSONObject().put("videoEffects", next), gesture)
     }
 
-    PanelFrame("Relight", vm, height = 220.dp, titleOnTop = true, header = {
+    PanelFrame(stringResource(R.string.dock_relight), vm, height = 220.dp, titleOnTop = true, header = {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clickable { set(null, null, null) }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Ban, if (current == null) Palette.Text else Palette.TextSecondary, size = 20.dp, description = "None")
+                Glyph(LucideIcons.Ban, if (current == null) Palette.Text else Palette.TextSecondary, size = 20.dp, description = stringResource(R.string.panel_none))
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 LIGHTS.forEachIndexed { i, (name, _) ->

@@ -1,6 +1,7 @@
 package io.github.artcraftandroid.capcraft.ui.editor.panels
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.BiasAlignment
@@ -27,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.cancelStabilize
@@ -93,7 +95,7 @@ fun StabilizePanel(vm: EditorViewModel) {
         }
     }
 
-    PanelFrame("Stabilize", vm, height = if (progress != null) 200.dp else 162.dp) {
+    PanelFrame(stringResource(R.string.dock_stabilize), vm, height = if (progress != null) 200.dp else 162.dp) {
         Spacer(Modifier.height(22.dp))
         StopSlider(level, LEVELS.size, enabled = progress == null, onChoose = ::choose)
         Spacer(Modifier.height(10.dp))
@@ -115,7 +117,7 @@ fun StabilizePanel(vm: EditorViewModel) {
         Spacer(Modifier.height(14.dp))
         if (p != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Steadying… ${(p * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.stab_working, (p * 100).roundToInt()), style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
                 Text(
                     "Cancel",
                     style = Type.Small.copy(color = Palette.Text),

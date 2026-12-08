@@ -33,9 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.detectBeats
 import io.github.artcraftandroid.capcraft.engine.Threads
@@ -81,14 +83,14 @@ fun BeatsPanel(vm: EditorViewModel) {
             }
             finding = false
             when {
-                found == null -> vm.message = "Could not read the sound"
-                found.isEmpty() -> vm.message = "No beats found"
+                found == null -> vm.message = vm.text(R.string.msg_sound_read)
+                found.isEmpty() -> vm.message = vm.text(R.string.beats_none)
                 else -> vm.setBeats(clip.mediaId, found.map { it / 1e6 })
             }
         }
     }
 
-    PanelFrame("Beats", vm, tall = true, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.dock_beats), vm, tall = true, titleOnTop = true) {
         Spacer(Modifier.height(14.dp))
         BeatStrip(vm, clip)
         Spacer(Modifier.height(30.dp))
@@ -133,9 +135,9 @@ fun BeatsPanel(vm: EditorViewModel) {
                 }
                 Row(Modifier.fillMaxWidth()) {
                     val tone = if (auto) Palette.Text else Palette.TextSecondary
-                    Text("Light", style = Type.Small.copy(color = tone, fontSize = 13.sp))
+                    Text(stringResource(R.string.beats_light), style = Type.Small.copy(color = tone, fontSize = 13.sp))
                     Spacer(Modifier.weight(1f))
-                    Text("Intense", style = Type.Small.copy(color = tone, fontSize = 13.sp))
+                    Text(stringResource(R.string.beats_intense), style = Type.Small.copy(color = tone, fontSize = 13.sp))
                 }
             }
         }

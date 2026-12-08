@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.engine.Threads
@@ -66,7 +68,7 @@ private val LOOKS = listOf(
 fun BodyEffectsPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip?.takeIf { it.kind == "video" || it.kind == "image" } ?: vm.mainClipAtPlayhead()
     if (clip == null) {
-        vm.message = "Add a video first"
+        vm.message = vm.text(R.string.msg_add_video_first)
         vm.panel = null
         return
     }
@@ -80,7 +82,7 @@ fun BodyEffectsPanel(vm: EditorViewModel) {
         object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
                 scope.launch(Dispatchers.Main) {
-                    progress = (if (stage == "download") "Downloading the model" else "Finding the person") to fraction
+                    progress = (if (stage == "download") vm.text(R.string.panel_dl_model) else vm.text(R.string.panel_find_person)) to fraction
                 }
             }
 
@@ -111,7 +113,7 @@ fun BodyEffectsPanel(vm: EditorViewModel) {
         }
     }
     val frame = vm.lastFrame
-    PanelFrame("Body effects", vm, tall = true, titleOnTop = true) {
+    PanelFrame(stringResource(R.string.dock_body_effects), vm, tall = true, titleOnTop = true) {
         val p = progress
         if (p != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

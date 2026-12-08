@@ -20,7 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.IntentCompat
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.CapCraftTheme
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -109,6 +111,6 @@ private fun Loading() {
 @Composable
 private fun Failed(message: String) {
     Box(Modifier.fillMaxSize().background(Palette.Black), contentAlignment = Alignment.Center) {
-        Text("The editor could not start: $message", style = Type.Body)
+        Text(stringResource(R.string.edit_start_fail, message), style = Type.Body)
     }
 }

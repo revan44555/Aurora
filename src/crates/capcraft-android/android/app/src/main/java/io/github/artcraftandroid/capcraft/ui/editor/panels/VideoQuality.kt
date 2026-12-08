@@ -29,9 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.still
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.toBitmap
@@ -303,7 +305,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
             }
             working = false
             if (base == null) {
-                vm.message = "Could not read the picture"
+                vm.message = vm.text(R.string.msg_picture_read)
                 return@launch
             }
             // whichever one-tap tool was on gives way
@@ -329,7 +331,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
 
     fun tap(key: String) {
         if (!visual) {
-            vm.message = "Choose a video or photo first"
+            vm.message = vm.text(R.string.msg_choose_media)
             return
         }
         when (key) {
@@ -346,29 +348,29 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                 val s = vm.session
                 when {
                     s == null -> {}
-                    c.kind != "video" -> vm.message = "Optical flow is for videos"
+                    c.kind != "video" -> vm.message = vm.text(R.string.vq_flow_videos)
                     smoothing != null -> {}
                     smoothed && which != "flow" -> {}
-                    !smoothed && c.speed > 0.95 -> vm.message = "Slow the clip down first"
+                    !smoothed && c.speed > 0.95 -> vm.message = vm.text(R.string.vq_slow_first)
                     else -> {
                         val on = !smoothed
                         if (on) smoothing = 0f
                         vm.stop()
                         scope.launch(io.github.artcraftandroid.capcraft.engine.Threads.commands) {
                             runCatching { s.smoothSlowMotion(c.id, on, smoothListener) }
-                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { smoothing = null; vm.message = e.message ?: "Could not smooth the motion" } }
+                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { smoothing = null; vm.message = e.message ?: vm.text(R.string.vq_smooth_fail) } }
                         }
                     }
                 }
                 which = "flow"
             }
-            "stabilize" -> if (clip.kind == "video") vm.panel = Panel.Stabilize else vm.message = "Stabilize is for videos"
+            "stabilize" -> if (clip.kind == "video") vm.panel = Panel.Stabilize else vm.message = vm.text(R.string.vq_stab_videos)
             "flicker" -> {
                 val c = clip
                 val s = vm.session
                 when {
                     s == null -> {}
-                    c.kind != "video" -> vm.message = "Remove flickers is for videos"
+                    c.kind != "video" -> vm.message = vm.text(R.string.vq_flicker_videos)
                     evening != null -> {}
                     // a second tap on the chosen tool puts the original back
                     deflickered && which != "flicker" -> {}
@@ -378,7 +380,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                         vm.stop()
                         scope.launch(io.github.artcraftandroid.capcraft.engine.Threads.commands) {
                             runCatching { s.removeFlicker(c.id, on, evenListener) }
-                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { evening = null; vm.message = e.message ?: "Could not remove flickers" } }
+                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { evening = null; vm.message = e.message ?: vm.text(R.string.vq_flicker_fail) } }
                         }
                     }
                 }
@@ -452,7 +454,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
     var held by remember(which, clip?.id) { mutableStateOf<Float?>(null) }
     when {
         smoothing != null -> Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Smoothing the motion… ${((smoothing ?: 0f) * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vq_smoothing, ((smoothing ?: 0f) * 100).roundToInt()), style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
             Text(
                 "Cancel",
                 style = Type.Small.copy(color = Palette.Text),
@@ -460,14 +462,14 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
             )
         }
         evening != null -> Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Removing flickers… ${((evening ?: 0f) * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vq_flickering, ((evening ?: 0f) * 100).roundToInt()), style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
             Text(
                 "Cancel",
                 style = Type.Small.copy(color = Palette.Text),
                 modifier = Modifier.clickable { runCatching { io.github.artcraftandroid.capcraft.core.cancelDeflicker() } }.padding(8.dp),
             )
         }
-        working -> Text("Reading the picture…", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(horizontal = 20.dp))
+        working -> Text(stringResource(R.string.pick_reading), style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(horizontal = 20.dp))
         strength != null -> ValueSlider(
             value = held ?: strength.toFloat(),
             range = 0f..100f,
@@ -498,7 +500,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
         ) {
             Glyph(LucideIcons.RotateCcw, Palette.DockText, size = 18.dp)
             Spacer(Modifier.width(6.dp))
-            Text("Reset", style = Type.Body.copy(color = Palette.DockText))
+            Text(stringResource(R.string.panel_reset), style = Type.Body.copy(color = Palette.DockText))
         }
     }
 }

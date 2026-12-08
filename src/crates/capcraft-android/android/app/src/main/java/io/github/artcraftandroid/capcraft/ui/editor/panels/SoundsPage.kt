@@ -54,11 +54,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -142,7 +144,7 @@ private fun deviceSounds(context: Context): List<Sound> {
 
 /** A video's name and length, for the sound taken from it. */
 private fun describeVideo(context: Context, uri: Uri): Sound {
-    var title = "Extracted audio"
+    var title = context.getString(R.string.sounds_extracted)
     var duration = 0L
     runCatching {
         context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DURATION), null, null, null)?.use { c ->
@@ -256,7 +258,7 @@ fun SoundsPage(vm: EditorViewModel) {
     ) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clickable { vm.panel = null }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.X, Color.White, size = 24.dp, description = "Close")
+                Glyph(LucideIcons.X, Color.White, size = 24.dp, description = stringResource(R.string.common_close_cd))
             }
             Text(
                 "Sounds",
@@ -273,7 +275,7 @@ fun SoundsPage(vm: EditorViewModel) {
             Glyph(LucideIcons.Search, Palette.TextSecondary, size = 18.dp)
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Search your sounds", style = Type.Body.copy(color = Palette.TextSecondary, fontSize = 15.sp))
+                if (query.isEmpty()) Text(stringResource(R.string.sounds_search), style = Type.Body.copy(color = Palette.TextSecondary, fontSize = 15.sp))
                 BasicTextField(
                     query,
                     { query = it },
@@ -301,7 +303,7 @@ fun SoundsPage(vm: EditorViewModel) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                         Spacer(Modifier.height(16.dp))
-                        Text("Your audio", style = Type.Body.copy(color = Color.White, fontSize = 17.sp))
+                        Text(stringResource(R.string.sounds_yours), style = Type.Body.copy(color = Color.White, fontSize = 17.sp))
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.fillMaxWidth()) {
                             ShelfTile("Extracted", LucideIcons.ImagePlay, !device, Modifier.weight(1f)) { device = false }
@@ -325,10 +327,10 @@ fun SoundsPage(vm: EditorViewModel) {
                                         }
                                     },
                                 contentAlignment = Alignment.Center,
-                            ) { Text("Extract audio from video", style = Type.Body.copy(color = Palette.Accent, fontSize = 15.sp)) }
+                            ) { Text(stringResource(R.string.sounds_extract_video), style = Type.Body.copy(color = Palette.Accent, fontSize = 15.sp)) }
                             Spacer(Modifier.height(8.dp))
                         } else if (!allowed) {
-                            Text("Allow access to the music on this phone to list it here.", style = Type.Small.copy(color = Palette.TextSecondary))
+                            Text(stringResource(R.string.sounds_allow), style = Type.Small.copy(color = Palette.TextSecondary))
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 "Choose a file instead",
@@ -346,12 +348,12 @@ fun SoundsPage(vm: EditorViewModel) {
                     })
                 }
                 if (device && allowed && music != null && music.orEmpty().isEmpty()) {
-                    item { Text("No music on this phone", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(20.dp)) }
+                    item { Text(stringResource(R.string.sounds_none), style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(20.dp)) }
                 }
             } else {
                 val list = favourites.matching()
                 if (list.isEmpty()) {
-                    item { Text("Sounds you bookmark show here.", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(20.dp)) }
+                    item { Text(stringResource(R.string.sounds_bookmarked), style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(20.dp)) }
                 }
                 items(list, key = { "fav|${it.uri}" }) { s ->
                     SoundRow(s, playing == s.uri, true, heard, ::seek, onPlay = { play(s) }, onUse = { use(s) }, onKeep = {
@@ -420,13 +422,13 @@ private fun SoundRow(
             }
             if (playing) {
                 Box(Modifier.size(40.dp).clickable(onClick = onKeep), contentAlignment = Alignment.Center) {
-                    Glyph(LucideIcons.Bookmark, if (kept) Palette.Accent else Color.White, size = 20.dp, description = "Bookmark")
+                    Glyph(LucideIcons.Bookmark, if (kept) Palette.Accent else Color.White, size = 20.dp, description = stringResource(R.string.sounds_bookmark_cd))
                 }
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent).clickable(onClick = onUse),
                     contentAlignment = Alignment.Center,
-                ) { Glyph(LucideIcons.Plus, Color.White, size = 18.dp, description = "Use") }
+                ) { Glyph(LucideIcons.Plus, Color.White, size = 18.dp, description = stringResource(R.string.sounds_use_cd)) }
             }
         }
         if (playing) {
