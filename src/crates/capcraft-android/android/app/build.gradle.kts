@@ -548,7 +548,7 @@ val patchedGraphicsPathAar = tasks.register<PatchGraphicsPathAar>("patchGraphics
 // Debug builds remain unaffected; unsigned release builds require the deliberate opt-in above.
 gradle.taskGraph.whenReady {
     val createsReleaseArtifact = allTasks.any { task ->
-        task.project == project && Regex("^(assemble|bundle|package).*Release.*$").matches(task.name)
+        task.project == project && task.name in setOf("assembleRelease", "bundleRelease", "packageRelease")
     }
     if (createsReleaseArtifact && !unsignedRelease) {
         val keystore = releaseKeystore?.let(::File)
