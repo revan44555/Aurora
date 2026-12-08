@@ -27,6 +27,9 @@ APP_RES = Path(__file__).resolve().parent.parent / "crates/capcraft-android/andr
 DEFAULT = "values"
 
 ARG = re.compile(r"%\d+\$[sd]")
+# A locale qualifier is a language (tr) with an optional region (pt-rBR); other
+# values-* directories (values-night, ...) are not translations and are skipped.
+LOCALE = re.compile(r"[a-z]{2,3}(?:-r[A-Z]{2})?")
 
 
 def fail(message: str) -> None:
@@ -72,7 +75,10 @@ def main() -> None:
     if not default_strings and not default_plurals:
         fail(f"{default_path} defines no strings")
 
-    locales = sorted(path for path in APP_RES.glob(f"{DEFAULT}-*/strings.xml"))
+    locales = sorted(
+        path for path in APP_RES.glob(f"{DEFAULT}-*/strings.xml")
+        if LOCALE.fullmatch(path.parent.name.removeprefix(f"{DEFAULT}-"))
+    )
     if not locales:
         count = len(default_strings) + len(default_plurals)
         print(f"i18n-check: {default_path} has {count} strings; no translations yet")
