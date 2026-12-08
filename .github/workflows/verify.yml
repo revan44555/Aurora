@@ -39,7 +39,8 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev pkg-config libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          sudo apt-get install -y cmake libclang-dev pkg-config libasound2-dev libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          pkg-config --exists alsa
           pkg-config --atleast-version=61.2.100 libavcodec
           pkg-config --atleast-version=59.3.100 libavutil
 
@@ -135,8 +136,5 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Verification"
-            echo "- Commit: `$GITHUB_SHA`"
-            echo "- Workflow: `$GITHUB_WORKFLOW`"
-            echo "- Ref: `$GITHUB_REF`"
+            printf '%s\n' "### Verification" "- Commit: $GITHUB_SHA" "- Workflow: $GITHUB_WORKFLOW" "- Ref: $GITHUB_REF"
           } >>"$GITHUB_STEP_SUMMARY"
