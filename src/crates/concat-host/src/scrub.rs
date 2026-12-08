@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use concat_core::time::{FrameRate, Rational};
 use concat_media::decode::{DecodeOptions, Decoder, FrameSource};
@@ -28,6 +29,17 @@ use concat_media::{ColorRange, FrameSink, ScrubWriter};
 /// only while it moves under a finger. A minute of it is about ten
 /// megabytes.
 const LONG_SIDE: u32 = 480;
+
+/// How long the copy's decoding rests between frames each time a playback
+/// is asking for frames: two MediaCodec instances on one phone share a
+/// decoder and its bandwidth, and playback measured forty percent slower
+/// beside a writing copy.
+const PLAYING_REST: Duration = Duration::from_millis(25);
+
+/// The most rest the copy's decoding gives playbacks before it grinds on
+/// regardless: a copy a playback can never outlast, so a paused or idle
+/// editor still finishes it.
+const PLAYING_REST_BUDGET: Duration = Duration::from_secs(3);
 /// The copy keeps at most this many frames a second: a drag lands between
 /// them, and the playhead at rest shows the file's own frame.
 const MOST_FPS: i64 = 15;
@@ -209,7 +221,17 @@ pub fn write(
         let slot = copy_rate.frame_duration();
         let half = slot / Rational::from_int(2);
         let mut decoded: i64 = 0;
+        let mut rested = Duration::ZERO;
         while let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? {
+            // Playback's decodes get the device to themselves: hold the
+            // next frame while a preview is playing, for a bounded rest in
+            // all, so a playback that never stops cannot hold the copy for
+            // ever.
+            while rested < PLAYING_REST_BUDGET && crate::preview::playing() {
+                let at_rest = Instant::now();
+                std::thread::sleep(PLAYING_REST);
+                rested += at_rest.elapsed();
+            }
             let at = decoder
                 .position()
                 .unwrap_or_else(|| rate.time_of_frame(decoded));

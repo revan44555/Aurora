@@ -279,18 +279,33 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val cap = min(1f, 1080f / min(shownW, shownH).coerceAtLeast(1f))
         val baseFrameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val baseFrameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
-        // Keep the last measured playback scale across pause/resume and
-        // across edits: a device that misses its frame deadline at one
-        // scale still misses it after a clip moved, and every edit should
-        // not repeat the same expensive full-resolution warm-up. The
-        // preview's own size is what the scale was measured against, so a
-        // resized preview starts over.
-        var playbackScale by rememberSaveable(baseFrameW, baseFrameH) { mutableStateOf(1f) }
+        // Keep the last measured playback scale across pause/resume,
+        // across edits, and across launches: a device that misses its
+        // frame deadline at one scale still misses it after a clip moved
+        // or the app was closed, and neither an edit nor a relaunch should
+        // repeat the same expensive full-resolution stumble. The measured
+        // value only lands here when playback itself proved the deadline
+        // missed, so a device that keeps up never leaves full resolution.
+        // The preview's own size is what the scale was measured against,
+        // so a resized preview starts over.
+        val appContext = LocalContext.current.applicationContext
+        var playbackScale by rememberSaveable(baseFrameW, baseFrameH) {
+            mutableStateOf(
+                appContext.getSharedPreferences(SCALE_FILE, android.content.Context.MODE_PRIVATE)
+                    .getFloat(SCALE_KEY, 1f)
+                    .coerceIn(0.5f, 1f),
+            )
+        }
         val effectiveScale = if (vm.playing) playbackScale else 1f
         val frameW = ((baseFrameW * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val appContext = LocalContext.current.applicationContext
-        val image = rememberFrames(vm, frameW, frameH, effectiveScale, appContext) { playbackScale = it }
+        val image = rememberFrames(vm, frameW, frameH, effectiveScale, appContext) { scale ->
+            playbackScale = scale
+            appContext.getSharedPreferences(SCALE_FILE, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putFloat(SCALE_KEY, scale)
+                .apply()
+        }
         // While the playhead rests, render what playback will first ask for, at the
         // size and in the motion it will ask in, so pressing play starts on cache
         // hits instead of cold decodes. The at-rest frame already warmed the full
@@ -361,6 +376,10 @@ private val PLAYBACK_RUNGS = listOf(1f, 0.7f, 0.5f)
 
 /** Good one-second windows a scale must hold before it climbs a rung, so a brief lull does not flap the size. */
 private const val PLAYBACK_GOOD_WINDOWS = 2
+
+/** Where the measured playback scale outlives the app: the next launch starts where the last playback landed. */
+private const val SCALE_FILE = "preview"
+private const val SCALE_KEY = "playback_scale"
 
 private fun rungDown(scale: Float): Float =
     PLAYBACK_RUNGS.lastOrNull { it < scale - 0.001f } ?: scale

@@ -18,8 +18,9 @@
 //! worker may do; see `texture_of`.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use concat_export::ExportClip;
 use concat_project::DocumentSettings;
@@ -33,6 +34,22 @@ const NEXT_CUT: f64 = 1.0;
 /// cannot sustain the frame budget must not be made slower by logging every
 /// late frame to disk.
 static LAST_SLOW_PREVIEW_LOG: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+/// Whether the newest preview frame asked for a moving picture - a playback
+/// running. The scrub copy writer rests its decoding while it is, so the
+/// device's decoder and its threads belong to playback; see
+/// `concat_host::scrub`.
+static PLAYING: AtomicBool = AtomicBool::new(false);
+
+/// Records whether the newest preview frame is a playback's.
+fn note_moving(moving: bool) {
+    PLAYING.store(moving, Ordering::Relaxed);
+}
+
+/// Whether a playback is running, as the scrub copy writer asks.
+pub(crate) fn playing() -> bool {
+    PLAYING.load(Ordering::Relaxed)
+}
 
 fn should_log_slow_preview() -> bool {
     let slot = LAST_SLOW_PREVIEW_LOG.get_or_init(|| Mutex::new(None));
@@ -245,6 +262,7 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<concat_export::PreviewSources, String> {
         let started = Instant::now();
+        note_moving(spec.moving);
         let cache_before = self.pool.stats();
         let plan = self.plan_for(clips, settings, spec);
         let result = concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading());
@@ -402,6 +420,7 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<Vec<u8>, String> {
         let started = Instant::now();
+        note_moving(spec.moving);
         let cache_before = self.pool.stats();
         let plan_started = Instant::now();
         let plan = self.plan_for(clips, settings, spec);
