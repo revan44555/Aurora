@@ -122,6 +122,11 @@ jobs:
         working-directory: src
         env:
           CHANGED_PACKAGES: ${{ needs.changes.outputs.packages }}
+          # ubuntu-26.04's Vulkan loader (1.4.341) frees device-less ICDs while
+          # another thread walks an instance's driver list, and a parallel test
+          # binary dies in the loader (KhronosGroup/Vulkan-Loader#1866). The
+          # loader sees one driver, lavapipe, and unloads nothing.
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
         run: |
           set -euo pipefail
           if [ "$CHANGED_PACKAGES" = "[]" ]; then
@@ -179,6 +184,8 @@ jobs:
           CONCAT_REQUIRE_GL: "1"
           CONCAT_REQUIRE_NV12: "1"
           CONCAT_TEST_NV12: "1"
+          # Same loader race as the changed-crate job; pinned the same way.
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
         run: |
           cargo test --locked -p concat-render --lib yuv::tests
           cargo test --locked -p concat-render --lib memory_budget_tests

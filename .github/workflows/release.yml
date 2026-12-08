@@ -71,6 +71,9 @@ jobs:
             export CONCAT_REQUIRE_GL="1"
             export CONCAT_REQUIRE_NV12="1"
             export CONCAT_TEST_NV12="1"
+            # Same Vulkan loader race as the Verify jobs (loader 1.4.341); the
+            # loader sees one driver, lavapipe, and unloads nothing.
+            export VK_DRIVER_FILES="/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
             cargo test --locked -p concat-render --lib yuv::tests
             cargo test --locked -p concat-render --lib memory_budget_tests
             cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
