@@ -117,6 +117,7 @@ jobs:
           workspaces: src
           key: verify-quick-${{ env.NDK_VERSION }}
           cache-on-failure: true
+          add-job-id-key: false
 
       - name: Test only changed Rust crates
         working-directory: src
@@ -222,7 +223,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
-          key: release-android-${{ env.NDK_VERSION }}
+          key: android-native-${{ env.NDK_VERSION }}
           cache-on-failure: true
 
       - name: FFmpeg for Android (cache)
