@@ -117,7 +117,6 @@ jobs:
           workspaces: src
           key: verify-quick-${{ env.NDK_VERSION }}
           cache-on-failure: true
-          add-job-id-key: false
 
       - name: Test only changed Rust crates
         working-directory: src
@@ -225,6 +224,7 @@ jobs:
           workspaces: src
           key: android-native-${{ env.NDK_VERSION }}
           cache-on-failure: true
+          add-job-id-key: false
 
       - name: FFmpeg for Android (cache)
         id: ffmpeg
