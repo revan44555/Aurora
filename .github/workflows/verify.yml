@@ -43,7 +43,6 @@ jobs:
         working-directory: src
         run: |
           rustup toolchain install
-          rustup target add aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -111,10 +110,6 @@ jobs:
           workspaces: src
           key: verify-android-${{ env.NDK_VERSION }}
           cache-on-failure: true
-
-      - name: Restore or build Android native dependencies
-        run: |
-          echo "Android native dependency cache keys are pinned to the NDK and source versions."
 
       - name: FFmpeg for Android (cache)
         id: ffmpeg
