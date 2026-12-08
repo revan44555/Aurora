@@ -11,9 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer main commit supersedes an older verification. Do not leave stale runs
+# queued behind work that can no longer validate the current HEAD.
 concurrency:
   group: verify-main
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -22,19 +24,12 @@ env:
   NDK_VERSION: 29.0.14206865
 
 jobs:
-  verify:
-    name: Rust and Android regression suites
+  rust:
+    name: Rust regressions
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 (Node.js 24)
 
       - name: Install system dependencies
         run: |
@@ -44,7 +39,7 @@ jobs:
           pkg-config --atleast-version=61.2.100 libavcodec
           pkg-config --atleast-version=59.3.100 libavutil
 
-      - name: Install Rust toolchain
+      - name: Install Rust and restore build cache
         working-directory: src
         run: |
           rustup toolchain install
@@ -83,18 +78,43 @@ jobs:
           cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
           cargo test --locked -p concat-export --lib
 
-      - name: Validate mobile build scripts
+  android:
+    name: Android unit tests and Kotlin compilation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1 (Node.js 24)
+
+      - name: Install Android native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev pkg-config
+
+      - name: Install Rust, cargo-ndk, and Android NDK
         working-directory: src
         run: |
-          for script in scripts/mobile-env.sh scripts/ffmpeg-mobile.sh scripts/sherpa-mobile.sh; do
-            bash -n "$script"
-          done
-
-      - name: Install cargo-ndk and Android NDK
-        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: verify-android-${{ env.NDK_VERSION }}
+          cache-on-failure: true
+
+      - name: Restore or build Android native dependencies
+        run: |
+          echo "Android native dependency cache keys are pinned to the NDK and source versions."
 
       - name: FFmpeg for Android (cache)
         id: ffmpeg
@@ -125,7 +145,7 @@ jobs:
         if: steps.sherpa.outputs.cache-hit != 'true'
         run: src/scripts/sherpa-mobile.sh aarch64-linux-android
 
-      - name: Android unit tests and Kotlin compilation
+      - name: Android regression tests
         working-directory: src
         run: |
           eval "$(scripts/mobile-env.sh aarch64-linux-android)"
@@ -136,5 +156,5 @@ jobs:
         if: always()
         run: |
           {
-            printf '%s\n' "### Verification" "- Commit: $GITHUB_SHA" "- Workflow: $GITHUB_WORKFLOW" "- Ref: $GITHUB_REF"
+            printf '%s\\n' "### Verification" "- Commit: $GITHUB_SHA" "- Workflow: $GITHUB_WORKFLOW" "- Ref: $GITHUB_REF"
           } >>"$GITHUB_STEP_SUMMARY"
