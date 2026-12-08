@@ -2,7 +2,10 @@ package io.github.artcraftandroid.capcraft.ui.home
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import java.nio.ByteBuffer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -61,23 +64,57 @@ private fun ink(size: Float, weight: FontWeight = FontWeight.Normal, color: Colo
 /**
  * The profile picture's crop, as the big messengers' own: the picture in a circle,
  * dragged and pinched into place, confirmed as a square the circle ever shows.
- * Still pictures only; moving ones are kept as they are.
+ * A still comes back re-made; moving media comes back as the framing the circle
+ * keeps, and the motion itself is left untouched.
  */
+internal sealed interface ProfileCropResult {
+    /** The still picture, re-made as the square the circle showed. */
+    data class Still(val bitmap: Bitmap) : ProfileCropResult
+
+    /** The moving media's framing: the zoom about the centre and the slide, as fractions of the view's side. */
+    data class Moving(val zoom: Float, val across: Float, val down: Float) : ProfileCropResult
+}
+
 @Composable
-internal fun ProfileCrop(source: Uri, onConfirm: (Bitmap) -> Unit, onDismiss: () -> Unit) {
+internal fun ProfileCrop(
+    source: Uri,
+    moving: Boolean,
+    onResult: (ProfileCropResult) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(null, source) {
+    val bitmap by produceState<Bitmap?>(null, source, moving) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(source)?.use {
-                    BitmapFactory.decodeStream(it, null, bounds)
-                }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= 2048 || bounds.outHeight / (sample * 2) >= 2048) sample *= 2
-                context.contentResolver.openInputStream(source)?.use {
-                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                if (moving) {
+                    // A video's first frame through the retriever, an animated picture's
+                    // first frame through the decoder: the same picture the circle will
+                    // frame, at the same shape, so the framing maps one to one.
+                    val type = context.contentResolver.getType(source) ?: ""
+                    if (type.startsWith("video/")) {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, source)
+                            retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        } finally {
+                            retriever.release()
+                        }
+                    } else {
+                        val bytes = context.contentResolver.openInputStream(source)?.use { it.readBytes() }
+                            ?: return@runCatching null
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                    }
+                } else {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(source)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                    var sample = 1
+                    while (bounds.outWidth / (sample * 2) >= 2048 || bounds.outHeight / (sample * 2) >= 2048) sample *= 2
+                    context.contentResolver.openInputStream(source)?.use {
+                        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                    }
                 }
             }.getOrNull()
         }
@@ -98,7 +135,8 @@ internal fun ProfileCrop(source: Uri, onConfirm: (Bitmap) -> Unit, onDismiss: ()
             } else {
                 CropCanvas(
                     bitmap = bitmap!!,
-                    onConfirm = onConfirm,
+                    moving = moving,
+                    onResult = onResult,
                     onCancel = onDismiss,
                 )
             }
@@ -108,7 +146,12 @@ internal fun ProfileCrop(source: Uri, onConfirm: (Bitmap) -> Unit, onDismiss: ()
 
 /** The circle, the picture under it, the hint, and the confirm row. */
 @Composable
-private fun CropCanvas(bitmap: Bitmap, onConfirm: (Bitmap) -> Unit, onCancel: () -> Unit) {
+private fun CropCanvas(
+    bitmap: Bitmap,
+    moving: Boolean,
+    onResult: (ProfileCropResult) -> Unit,
+    onCancel: () -> Unit,
+) {
     var zoom by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
@@ -199,7 +242,13 @@ private fun CropCanvas(bitmap: Bitmap, onConfirm: (Bitmap) -> Unit, onCancel: ()
                     .height(48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Palette.Accent)
-                    .clickable { cropSquare(bitmap, sidePx, fitted, zoom, offset)?.let(onConfirm) },
+                    .clickable {
+                        if (moving) {
+                            onResult(ProfileCropResult.Moving(zoom, offset.x / sidePx, offset.y / sidePx))
+                        } else {
+                            cropSquare(bitmap, sidePx, fitted, zoom, offset)?.let { onResult(ProfileCropResult.Still(it)) }
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) { Text(stringResource(R.string.crop_confirm), style = ink(15f, FontWeight.Medium)) }
         }

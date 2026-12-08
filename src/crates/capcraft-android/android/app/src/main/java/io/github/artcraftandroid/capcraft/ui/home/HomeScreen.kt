@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -1084,6 +1085,7 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
     var mediaVersion by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var cropping by remember { mutableStateOf<Uri?>(null) }
+    var croppingMoving by remember { mutableStateOf(false) }
     val hasMedia = remember(mediaVersion) { hasProfileMedia(context) }
 
     LaunchedEffect(joinedAt) {
@@ -1167,17 +1169,14 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                     ) { uris ->
                         val uri = uris.firstOrNull() ?: return@open
                         scope.launch {
-                            // Moving media (videos, animated GIFs and WebPs) is kept as it is;
-                            // still pictures go through the crop, as the big messengers' own.
+                            // Both kinds go through the crop, as the big messengers' own: a still comes
+                            // back re-made as the square; moving media comes back as the framing the
+                            // circle keeps, its motion untouched.
                             val type = withContext(Dispatchers.IO) { context.contentResolver.getType(uri) ?: "" }
                             val moving = type.startsWith("video/") ||
                                 (type in ANIMATED_MIMES && isAnimatedImage(context, uri))
-                            if (moving) {
-                                val problem = setProfile(context, uri)
-                                if (problem == null) mediaVersion++ else onMessage(problem)
-                            } else {
-                                cropping = uri
-                            }
+                            cropping = uri
+                            croppingMoving = moving
                         }
                     }
                 }
@@ -1189,6 +1188,7 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                                 runCatching {
                                     listOf("profile.mp4", "profile.img", "profile.jpg")
                                         .forEach { java.io.File(context.filesDir, it).delete() }
+                                    clearFraming(prefs)
                                 }
                             }
                             mediaVersion++
@@ -1202,22 +1202,40 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
     cropping?.let { uri ->
         ProfileCrop(
             source = uri,
-            onConfirm = { cropped ->
+            moving = croppingMoving,
+            onResult = { result ->
                 cropping = null
+                croppingMoving = false
                 scope.launch {
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            listOf("profile.mp4", "profile.img")
-                                .forEach { java.io.File(context.filesDir, it).delete() }
-                            java.io.File(context.filesDir, "profile.jpg").outputStream().use { out ->
-                                cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                            when (result) {
+                                is ProfileCropResult.Still -> {
+                                    clearFraming(prefs)
+                                    listOf("profile.mp4", "profile.img")
+                                        .forEach { java.io.File(context.filesDir, it).delete() }
+                                    java.io.File(context.filesDir, "profile.jpg").outputStream().use { out ->
+                                        result.bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                                    }
+                                }
+                                is ProfileCropResult.Moving -> {
+                                    clearFraming(prefs)
+                                    val problem = setProfile(context, uri)
+                                    if (problem == null) {
+                                        prefs.edit()
+                                            .putFloat("framing_zoom", result.zoom)
+                                            .putFloat("framing_x", result.across)
+                                            .putFloat("framing_y", result.down)
+                                            .apply()
+                                    } else onMessage(problem)
+                                }
                             }
                         }
                     }
                     mediaVersion++
                 }
             },
-            onDismiss = { cropping = null },
+            onDismiss = { cropping = null; croppingMoving = false },
         )
     }
 }
@@ -1575,18 +1593,29 @@ private fun ProfileMedia(version: Int, modifier: Modifier = Modifier) {
             .map { java.io.File(context.filesDir, it) }
             .firstOrNull { it.exists() }
     }
+    // The framing the crop chose, as fractions of the view's side; stills carry
+    // their crop in their own pixels, so the defaults leave them as they are.
+    val prefs = remember { context.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE) }
+    val zoom = remember(version) { prefs.getFloat("framing_zoom", 1f) }
+    val across = remember(version) { prefs.getFloat("framing_x", 0f) }
+    val down = remember(version) { prefs.getFloat("framing_y", 0f) }
     when {
-        file != null && file.extension == "mp4" -> ProfileVideo(file, modifier)
-        file != null -> ProfileDrawable(file, modifier)
+        file != null && file.extension == "mp4" -> ProfileVideo(file, zoom, across, down, modifier)
+        file != null -> ProfileDrawable(file, zoom, across, down, modifier)
         else -> Box(modifier, contentAlignment = Alignment.Center) {
             Glyph(LucideIcons.UserRound, Home.Muted, size = 40.dp, description = stringResource(R.string.me_profile_picture_cd))
         }
     }
 }
 
+/** The framing the crop chose is cleared with the media it framed. */
+private fun clearFraming(prefs: android.content.SharedPreferences) {
+    prefs.edit().remove("framing_zoom").remove("framing_x").remove("framing_y").apply()
+}
+
 /** A still or animated picture in the circle; the animation loops for as long as it is shown. */
 @Composable
-private fun ProfileDrawable(file: java.io.File, modifier: Modifier = Modifier) {
+private fun ProfileDrawable(file: java.io.File, zoom: Float, across: Float, down: Float, modifier: Modifier = Modifier) {
     val drawable by produceState<Drawable?>(null, file.path) {
         value = withContext(Dispatchers.IO) {
             runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) }.getOrNull()
@@ -1614,13 +1643,21 @@ private fun ProfileDrawable(file: java.io.File, modifier: Modifier = Modifier) {
             }
         },
         update = { it.setImageDrawable(shown) },
-        modifier = modifier,
+        // The crop's framing on top of the cover fit: the same zoom about the
+        // centre and slide the circle showed, so what was framed is what shows.
+        modifier = modifier.graphicsLayer {
+            scaleX = zoom
+            scaleY = zoom
+            translationX = across * size.width
+            translationY = down * size.height
+        },
     )
 }
 
 /** The profile's video, muted and looping, drawn by a [TextureView] over the circle. */
 @Composable
-private fun ProfileVideo(file: java.io.File, modifier: Modifier = Modifier) {
+private fun ProfileVideo(file: java.io.File, zoom: Float, across: Float, down: Float, modifier: Modifier = Modifier) {
+    var videoSize by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     AndroidView(
         factory = { context ->
             TextureView(context).apply {
@@ -1634,7 +1671,13 @@ private fun ProfileVideo(file: java.io.File, modifier: Modifier = Modifier) {
                             made.setDataSource(file.absolutePath)
                             made.setVolume(0f, 0f)
                             made.isLooping = true
-                            made.setOnPreparedListener { it.start() }
+                            made.setOnVideoSizeChangedListener { _, w, h ->
+                                if (w > 0 && h > 0) videoSize = w to h
+                            }
+                            made.setOnPreparedListener {
+                                if (it.videoWidth > 0 && it.videoHeight > 0) videoSize = it.videoWidth to it.videoHeight
+                                it.start()
+                            }
                             made.prepareAsync()
                         }.onFailure {
                             made.release()
@@ -1651,7 +1694,22 @@ private fun ProfileVideo(file: java.io.File, modifier: Modifier = Modifier) {
                 }
             }
         },
-        modifier = modifier,
+        // A texture view stretches the video to the view's shape; the layer
+        // undoes that into a cover fit, then lays the crop's framing on top,
+        // the same zoom about the centre and slide the circle showed.
+        modifier = modifier.graphicsLayer {
+            val video = videoSize
+            val smaller = video?.let { minOf(it.first, it.second).coerceAtLeast(1).toFloat() }
+            if (video != null && smaller != null) {
+                scaleX = video.first / smaller * zoom
+                scaleY = video.second / smaller * zoom
+            } else {
+                scaleX = zoom
+                scaleY = zoom
+            }
+            translationX = across * size.width
+            translationY = down * size.height
+        },
     )
 }
 
