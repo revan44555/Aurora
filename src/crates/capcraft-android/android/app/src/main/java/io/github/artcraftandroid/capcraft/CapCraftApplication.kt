@@ -8,6 +8,7 @@ import android.system.Os
 import android.util.Log
 import io.github.artcraftandroid.capcraft.core.init
 import io.github.artcraftandroid.capcraft.core.trimMemory
+import io.github.artcraftandroid.capcraft.engine.CrashLog
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -53,6 +54,7 @@ class CapCraftApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        installCrashLog()
         // Thermal observation only: do not throttle decoding/export until measurements
         // establish a device-safe policy. Android 10+ is guaranteed by minSdk 29.
         getSystemService(PowerManager::class.java)?.addThermalStatusListener(mainExecutor) { status ->
@@ -67,6 +69,24 @@ class CapCraftApplication : Application() {
                 else -> "unknown"
             }
             Log.i("AuroraThermal", "thermalStatus=$label level=$status")
+        }
+    }
+
+    /**
+     * A crash on the Kotlin side kills the process without a line anywhere the
+     * Logs screen reads, and the next launch opens a fresh run log over the
+     * evidence. Keep the stack - and the crashed run's engine log tail - in a
+     * crash file of its own, then hand the crash to the system as before.
+     */
+    private fun installCrashLog() {
+        val logs = File(filesDir, "engine/logs")
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            val version = runCatching {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+            }.getOrDefault("?")
+            CrashLog.write(logs, thread.name, throwable, version)
+            previous?.uncaughtException(thread, throwable)
         }
     }
 
