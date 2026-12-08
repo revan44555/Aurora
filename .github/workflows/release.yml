@@ -147,23 +147,17 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
 
-      # restored and saved as two steps, so the FFmpeg build is kept the moment it finishes,
-      # whatever happens to the Rust build after it
-      - name: FFmpeg for Android (cached)
+      # Persist native build outputs even if a later packaging step fails.
+      - name: FFmpeg for Android (cache)
         id: ffmpeg
-        uses: actions/cache/restore@v5
+        uses: actions/cache@v5
         with:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
-      - name: FFmpeg for Android
+          save-always: true
+      - name: Build FFmpeg for Android
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: src/scripts/ffmpeg-mobile.sh aarch64-linux-android
-      - name: FFmpeg for Android (save)
-        if: steps.ffmpeg.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: src/vendor/ffmpeg/aarch64-linux-android
-          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
 
       # sherpa version comes from Cargo.lock; NDK is part of the key because the
       # runtime directory also contains that NDK's libc++_shared.so.
@@ -174,23 +168,16 @@ jobs:
           test -n "$version"
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
-      - name: sherpa-onnx runtime (cache restore)
+      - name: sherpa-onnx runtime (cache)
         id: sherpa
-        uses: actions/cache/restore@v5
+        uses: actions/cache@v5
         with:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
-
-      - name: sherpa-onnx for Android
+          save-always: true
+      - name: Build sherpa-onnx for Android
         if: steps.sherpa.outputs.cache-hit != 'true'
         run: src/scripts/sherpa-mobile.sh aarch64-linux-android
-
-      - name: sherpa-onnx runtime (cache save)
-        if: steps.sherpa.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
-          key: ${{ steps.sherpa.outputs.cache-primary-key }}
 
       # Trusted main-branch builds and version-tag releases use the same long-lived
       # identity so APKs from main remain upgrade-compatible with production releases.
