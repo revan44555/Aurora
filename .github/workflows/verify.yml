@@ -187,7 +187,9 @@ jobs:
           cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
           cargo test --locked -p concat-export --lib encoder_worker_writes_nv12_jobs
           cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
-          cargo test --locked -p concat-export --lib
+          # Serial, as in release.yml: concurrent export tests race inside
+          # FFmpeg and the wgpu driver and SIGSEGV the binary.
+          cargo test --locked -p concat-export --lib -- --test-threads=1
 
   android:
     name: Android unit tests and Kotlin compilation

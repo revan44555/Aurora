@@ -84,7 +84,12 @@ jobs:
           cargo test --locked -p concat-host --lib
           cargo test --locked -p concat-effects --lib
           cargo test --locked -p concat-text --lib
-          cargo test --locked -p concat-export --lib
+          # Every export test drives a real FFmpeg encoder and, when the GPU
+          # path is reachable, a wgpu compositor; concurrent instances have
+          # raced inside the driver and SIGSEGV'd the binary out from under
+          # libtest (Release 48021247464). Serially the suite is still quick
+          # and a failure names its test.
+          cargo test --locked -p concat-export --lib -- --test-threads=1
 
   apk:
     name: APK

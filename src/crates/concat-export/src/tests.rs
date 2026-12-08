@@ -520,7 +520,8 @@
         use concat_core::frame::Frame;
         use concat_media::{EncodeOptions, Encoder, FrameSink};
 
-        let path = std::env::temp_dir().join("concat-preview-test.mp4");
+        let path =
+            std::env::temp_dir().join(format!("concat-preview-test-{}.mp4", std::process::id()));
         let Ok(mut encoder) =
             Encoder::create(&path, 64, 64, FrameRate::THIRTY, &EncodeOptions::default())
         else {
@@ -788,7 +789,8 @@
     fn a_still_keeps_its_shape_on_the_monitor() {
         use concat_core::frame::Frame;
 
-        let path = std::env::temp_dir().join("concat-preview-still-test.jpg");
+        let path = std::env::temp_dir()
+            .join(format!("concat-preview-still-test-{}.jpg", std::process::id()));
         let mut tall = Frame::black(32, 64);
         tall.fill([200, 30, 30, 255]);
         let Ok(bytes) = concat_media::jpeg(&tall, 90) else {
@@ -847,7 +849,8 @@
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_nanos())
         ));
-        let source = std::env::temp_dir().join("concat-export-folder-source.mp4");
+        let source = std::env::temp_dir()
+            .join(format!("concat-export-folder-source-{}.mp4", std::process::id()));
         let Ok(mut encoder) = Encoder::create(
             &source,
             64,
