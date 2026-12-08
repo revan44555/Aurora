@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer and Concat contributors
+// SPDX-FileCopyrightText: 2026 CapCraft contributors
+
+package io.github.artcraftandroid.capcraft.ui.editor
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The governor's scenarios come from a physical low-end device's log (Adreno 610, one 14 s clip,
+ * 60 Hz): half scale rendered a window in 15.8-19.4 ms, full scale needed 54-99 ms, and the
+ * governor of the day climbed into full scale every few seconds and dropped back out - six flaps
+ * in seventy seconds, each landing as a 6-15 fps window the person editing watched.
+ */
+class PlaybackScaleGovernorTest {
+    private val budgetMs = 33.333
+    private val governor = PlaybackScaleGovernor()
+
+    private fun window(
+        scale: Float,
+        averageRenderMs: Double,
+        nowMs: Long,
+        overBudgetRatio: Double = 0.0,
+        skipped: Long = 0,
+        frames: Long = 30,
+    ) = governor.nextScale(scale, averageRenderMs, overBudgetRatio, skipped, frames, budgetMs, nowMs)
+
+    @Test
+    fun aClimbWhoseProjectedCostExceedsTheBudgetIsRefused() {
+        // The device from the log: half scale holds its deadline comfortably, but full scale
+        // measured four times that. The old governor compared the half-scale time with the
+        // budget and climbed every second window; the projection refuses the climb before the
+        // frames pay for it.
+        val first = window(0.5f, 19.4, nowMs = 1_000)
+        assertEquals(0.5f, first.scale, 0.001f)
+        assertNull(first.blockedClimb)
+        val second = window(0.5f, 19.4, nowMs = 2_000)
+        assertEquals(0.5f, second.scale, 0.001f)
+        assertTrue(second.blockedClimb.orEmpty().startsWith("projected_render_ms"))
+        val third = window(0.5f, 19.4, nowMs = 3_000)
+        assertEquals(0.5f, third.scale, 0.001f)
+        assertNotNull(third.blockedClimb)
+    }
+
+    @Test
+    fun aClimbLandsOnTheNearestRungAfterTwoGoodWindows() {
+        // A device with real headroom: five milliseconds at half scale projects to under ten at
+        // three-quarters, so the second good window climbs there, and the next rung after that.
+        window(0.5f, 5.0, nowMs = 1_000)
+        val first = window(0.5f, 5.0, nowMs = 2_000)
+        assertEquals(0.7f, first.scale, 0.001f)
+        assertNull(first.blockedClimb)
+        window(0.7f, 9.0, nowMs = 3_000)
+        val second = window(0.7f, 9.0, nowMs = 4_000)
+        assertEquals(1.0f, second.scale, 0.001f)
+    }
+
+    @Test
+    fun pressureDropsToTheFloorAndArmsTheRungItLeft() {
+        // Full scale at fifty-seven milliseconds, the log's worst sustained window: the drop is
+        // one coarse step to the floor, and the rung it left goes on cooldown.
+        val dropped = window(1.0f, 57.0, nowMs = 10_000, overBudgetRatio = 0.75)
+        assertEquals(0.5f, dropped.scale, 0.001f)
+        assertNull(dropped.blockedClimb)
+    }
+
+    @Test
+    fun aDroppedRungRefusesReclimbsUntilItsCooldownExpires() {
+        window(1.0f, 57.0, nowMs = 10_000, overBudgetRatio = 0.75)
+        // On the log's device the projection alone holds the floor: nineteen milliseconds at
+        // half scale projects to thirty-eight at three-quarters, over the budget, so the climb
+        // is refused with the projection named.
+        window(0.5f, 19.4, nowMs = 11_000)
+        val refused = window(0.5f, 19.4, nowMs = 12_000)
+        assertEquals(0.5f, refused.scale, 0.001f)
+        assertTrue(refused.blockedClimb.orEmpty().startsWith("projected_render_ms"))
+
+        // A cheaper device climbs to three-quarters freely, and then the cooldown - not the
+        // projection - is what keeps full scale out until its thirty seconds are spent.
+        val cheap = PlaybackScaleGovernor()
+        cheap.nextScale(1.0f, 57.0, 0.75, 0, 30, budgetMs, 10_000)
+        cheap.nextScale(0.5f, 4.0, 0.0, 0, 30, budgetMs, 11_000)
+        val climbed = cheap.nextScale(0.5f, 4.0, 0.0, 0, 30, budgetMs, 12_000)
+        assertEquals(0.7f, climbed.scale, 0.001f)
+        cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 13_000)
+        val held = cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 14_000)
+        assertEquals(0.7f, held.scale, 0.001f)
+        assertTrue(held.blockedClimb.orEmpty().startsWith("cooldown"))
+        val released = cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 45_000)
+        assertEquals(1.0f, released.scale, 0.001f)
+    }
+
+    @Test
+    fun theStartScaleIsOneRungUnderWhereTheLastSessionLanded() {
+        assertEquals(0.7f, playbackStartScale(1.0f), 0.001f)
+        assertEquals(0.5f, playbackStartScale(0.7f), 0.001f)
+        assertEquals(0.5f, playbackStartScale(0.5f), 0.001f)
+        assertEquals(0.5f, playbackStartScale(1.4f), 0.001f)
+        assertEquals(0.5f, playbackStartScale(0.1f), 0.001f)
+    }
+
+    @Test
+    fun oneGoodWindowDoesNotClimbAndAMiddlingOrSkippedWindowHolds() {
+        assertEquals(0.5f, window(0.5f, 5.0, nowMs = 1_000).scale, 0.001f)
+        // Twenty-eight milliseconds is under the drop threshold and over the climb one: the
+        // scale holds instead of stepping every window.
+        assertEquals(1.0f, window(1.0f, 28.0, nowMs = 1_000, overBudgetRatio = 0.10).scale, 0.001f)
+        // Skipped frames veto a climb even when the render time is cheap.
+        assertEquals(0.5f, window(0.5f, 5.0, nowMs = 2_000, skipped = 8).scale, 0.001f)
+    }
+}

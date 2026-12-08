@@ -295,15 +295,17 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val appContext = LocalContext.current.applicationContext
         var playbackScale by rememberSaveable(baseFrameW, baseFrameH) {
             mutableStateOf(
-                appContext.getSharedPreferences(SCALE_FILE, android.content.Context.MODE_PRIVATE)
-                    .getFloat(SCALE_KEY, 1f)
-                    .coerceIn(0.5f, 1f),
+                playbackStartScale(
+                    appContext.getSharedPreferences(SCALE_FILE, android.content.Context.MODE_PRIVATE)
+                        .getFloat(SCALE_KEY, 1f),
+                ),
             )
         }
+        val scaleGovernor = remember { PlaybackScaleGovernor() }
         val effectiveScale = if (vm.playing || vm.adjusting) playbackScale else 1f
         val frameW = ((baseFrameW * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val image = rememberFrames(vm, frameW, frameH, effectiveScale, appContext) { scale ->
+        val image = rememberFrames(vm, frameW, frameH, effectiveScale, appContext, scaleGovernor) { scale ->
             playbackScale = scale
             appContext.getSharedPreferences(SCALE_FILE, android.content.Context.MODE_PRIVATE)
                 .edit()
@@ -377,22 +379,9 @@ private fun percentileMs(samples: List<Long>, percentile: Double): Double {
     return sorted[index] / 1_000_000.0
 }
 
-/** The preview scales playback steps between: full, and two lighter rungs for a phone that misses its deadline.
- * Coarse rungs, like a player's own half/quarter switch, converge in one window instead of many small steps. */
-private val PLAYBACK_RUNGS = listOf(1f, 0.7f, 0.5f)
-
-/** Good one-second windows a scale must hold before it climbs a rung, so a brief lull does not flap the size. */
-private const val PLAYBACK_GOOD_WINDOWS = 2
-
 /** Where the measured playback scale outlives the app: the next launch starts where the last playback landed. */
 private const val SCALE_FILE = "preview"
 private const val SCALE_KEY = "playback_scale"
-
-private fun rungDown(scale: Float): Float =
-    PLAYBACK_RUNGS.lastOrNull { it < scale - 0.001f } ?: scale
-
-private fun rungUp(scale: Float): Float =
-    PLAYBACK_RUNGS.firstOrNull { it > scale + 0.001f } ?: scale
 
 /** How long the playhead rests after a scrub before the monitor shows the exact frame, milliseconds. */
 private const val SCRUB_REST_MS = 150L
@@ -514,6 +503,7 @@ private fun rememberFrames(
     height: Int,
     playbackScale: Float,
     context: android.content.Context,
+    governor: PlaybackScaleGovernor,
     onPlaybackScaleChange: (Float) -> Unit,
 ): ImageBitmap? {
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -613,7 +603,6 @@ private fun rememberFrames(
             var frames = 0
             var skipped = 0L
             var since = System.nanoTime()
-            var goodWindows = 0
             // the frame made while the one before it is on screen: the presenter only shows and the preparer only
             // renders, so a render overlaps the display wait instead of serialising after it; one the engine was
             // too slow for is skipped, not caught up on, so the picture keeps time with the sound
@@ -707,23 +696,16 @@ private fun rememberFrames(
                         val totalAverageMs = averageEngineMs + averageBitmapMs
                         val budgetMs = frameBudgetNanos / 1e6
                         val overBudgetRatio = if (renderedFrames == 0) 0.0 else renderOverBudget.toDouble() / renderedFrames
-                        val nextScale = when {
-                            renderedFrames > 0 && (overBudgetRatio >= 0.25 || totalAverageMs > budgetMs * 0.90) -> {
-                                goodWindows = 0
-                                rungDown(playbackScale)
-                            }
-                            renderedFrames > 0 && renderOverBudget == 0L &&
-                                totalAverageMs < budgetMs * 0.60 && skipped <= frames / 8 -> {
-                                goodWindows++
-                                if (goodWindows >= PLAYBACK_GOOD_WINDOWS) {
-                                    goodWindows = 0
-                                    rungUp(playbackScale)
-                                } else {
-                                    playbackScale
-                                }
-                            }
-                            else -> playbackScale
-                        }
+                        val decision = scaleGovernor.nextScale(
+                            playbackScale,
+                            totalAverageMs,
+                            overBudgetRatio,
+                            skipped,
+                            frames.toLong(),
+                            budgetMs,
+                            SystemClock.uptimeMillis(),
+                        )
+                        val nextScale = decision.scale
                         if (nextScale != playbackScale) {
                             val reason = if (nextScale < playbackScale) "frame_deadline_pressure" else "sustained_headroom"
                             diagnosticEvent(
@@ -731,6 +713,11 @@ private fun rememberFrames(
                                 "reason=$reason current_scale=$playbackScale next_scale=$nextScale average_render_ms=$totalAverageMs frame_budget_ms=$budgetMs",
                             )
                             onPlaybackScaleChange(nextScale)
+                        } else if (decision.blockedClimb != null) {
+                            diagnosticEvent(
+                                "preview.adaptive_climb_blocked",
+                                "current_scale=$playbackScale average_render_ms=$totalAverageMs frame_budget_ms=$budgetMs ${decision.blockedClimb}",
+                            )
                         }
                         frames = 0
                         skipped = 0
