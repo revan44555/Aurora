@@ -36,6 +36,56 @@ env:
   NDK_VERSION: 29.0.14206865
 
 jobs:
+  rust-validation:
+    name: Rust regression suites
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libclang-dev pkg-config libasound2-dev libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
+          pkg-config --exists alsa
+          pkg-config --atleast-version=61.2.100 libavcodec
+          pkg-config --atleast-version=59.3.100 libavutil
+
+      - name: Install Rust toolchain
+        working-directory: src
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: release-rust-${{ env.NDK_VERSION }}
+          cache-on-failure: true
+
+      - name: Run Rust regression suites
+        working-directory: src
+        run: |
+          cargo test --locked -p concat-core --lib yuv::tests
+          cargo test --locked -p concat-export --lib --no-run
+          (
+            export CONCAT_REQUIRE_GPU="1"
+            export CONCAT_REQUIRE_GL="1"
+            export CONCAT_REQUIRE_NV12="1"
+            export CONCAT_TEST_NV12="1"
+            cargo test --locked -p concat-render --lib yuv::tests
+            cargo test --locked -p concat-render --lib memory_budget_tests
+            cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
+            cargo test --locked -p concat-render --lib asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference
+            cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
+            cargo test --locked -p concat-export --lib encoder_worker_writes_nv12_jobs
+            cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
+          )
+          cargo test --locked -p concat-project --lib
+          cargo test --locked -p concat-media --lib
+          cargo test --locked -p concat-host --lib
+          cargo test --locked -p concat-effects --lib
+          cargo test --locked -p concat-text --lib
+          cargo test --locked -p concat-export --lib
+
   apk:
     name: APK
     runs-on: ubuntu-26.04
@@ -71,16 +121,10 @@ jobs:
       # The GLES recovery test opens a GL context on Mesa's software rasteriser, so it needs
       # the EGL and GL libraries as well as Vulkan. Without them the adapter is missing and
       # CONCAT_REQUIRE_GL fails the job.
-      - name: System libraries
+      - name: Android native build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libclang-dev pkg-config libavutil-dev libavcodec-dev libavformat-dev libavfilter-dev libswscale-dev libswresample-dev libavdevice-dev mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri libgles2
-          # concat-media uses FFmpeg 7+ side-data APIs. Ubuntu 24.04 ships 6.1,
-          # which lacks av_frame_side_data_new and AVCodecContext decoded_side_data.
-          pkg-config --atleast-version=61.2.100 libavcodec
-          pkg-config --atleast-version=59.3.100 libavutil
-          pkg-config --modversion libavcodec
-          pkg-config --modversion libavutil
+          sudo apt-get install -y cmake libclang-dev pkg-config
 
       # the Rust release src/rust-toolchain.toml names, with the phone's standard library
       - name: Install Rust
@@ -96,31 +140,6 @@ jobs:
           workspaces: src
           key: release-android-${{ env.NDK_VERSION }}
           cache-on-failure: true
-
-      - name: Rust regression suites
-        working-directory: src
-        run: |
-          cargo test --locked -p concat-core --lib yuv::tests
-          cargo test --locked -p concat-export --lib --no-run
-          (
-            export CONCAT_REQUIRE_GPU="1"
-            export CONCAT_REQUIRE_GL="1"
-            export CONCAT_REQUIRE_NV12="1"
-            export CONCAT_TEST_NV12="1"
-            cargo test --locked -p concat-render --lib yuv::tests
-            cargo test --locked -p concat-render --lib memory_budget_tests
-            cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
-            cargo test --locked -p concat-render --lib asynchronous_nv12_readbacks_preserve_order_and_match_rgba_reference
-            cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
-            cargo test --locked -p concat-export --lib encoder_worker_writes_nv12_jobs
-            cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
-          )
-          cargo test --locked -p concat-project --lib
-          cargo test --locked -p concat-media --lib
-          cargo test --locked -p concat-host --lib
-          cargo test --locked -p concat-effects --lib
-          cargo test --locked -p concat-text --lib
-          cargo test --locked -p concat-export --lib
 
       - name: Install cargo-ndk and the Android NDK
         run: |
@@ -390,7 +409,7 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: apk
+    needs: [apk, rust-validation]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
