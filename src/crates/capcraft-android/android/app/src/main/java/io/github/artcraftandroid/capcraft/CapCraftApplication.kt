@@ -41,6 +41,10 @@ class CapCraftApplication : Application() {
                 if (memoryClassBytes != null) {
                     Os.setenv("AURORA_APP_MEMORY_LIMIT_BYTES", memoryClassBytes.toString(), true)
                 }
+                // Where the GPU's compiled pipelines are kept between launches; phone
+                // Vulkan drivers leave that caching to the application.
+                File(cacheDir, "pipelines").mkdirs()
+                Os.setenv("AURORA_PIPELINE_CACHE_DIR", File(cacheDir, "pipelines").absolutePath, true)
                 File(cacheDir, "exports").mkdirs()
                 init(filesDir.absolutePath, cacheDir.absolutePath)
                 NativeContext.start(this@CapCraftApplication)

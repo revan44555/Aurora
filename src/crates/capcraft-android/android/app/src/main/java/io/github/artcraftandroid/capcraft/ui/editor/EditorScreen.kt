@@ -291,6 +291,29 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val appContext = LocalContext.current.applicationContext
         val image = rememberFrames(vm, frameW, frameH, effectiveScale, appContext) { playbackScale = it }
+        // While the playhead rests, render what playback will first ask for, at the
+        // size and in the motion it will ask in, so pressing play starts on cache
+        // hits instead of cold decodes. The at-rest frame already warmed the full
+        // size, so a remembered full scale has nothing left to warm.
+        LaunchedEffect(vm.session, vm.timeline?.revision, vm.playhead, vm.playing) {
+            if (vm.playing) return@LaunchedEffect
+            val s = vm.session ?: return@LaunchedEffect
+            if (SystemClock.uptimeMillis() - vm.scrubbedAt < SCRUB_REST_MS) return@LaunchedEffect
+            delay(SCRUB_REST_MS)
+            val warmW = ((baseFrameW * playbackScale).roundToInt() / 2 * 2).coerceAtLeast(2)
+            val warmH = ((baseFrameH * playbackScale).roundToInt() / 2 * 2).coerceAtLeast(2)
+            if (warmW >= baseFrameW && warmH >= baseFrameH) return@LaunchedEffect
+            val started = System.nanoTime()
+            val warm = withContext(Threads.preview) {
+                runCatching { s.frame(vm.playhead, warmW.toUInt(), warmH.toUInt(), Motion.PLAYING) }
+            }
+            diagnosticEvent(
+                "preview.warmup",
+                "time_us=${vm.playhead} width=$warmW height=$warmH " +
+                    "elapsed_us=${(System.nanoTime() - started) / 1000} " +
+                    "outcome=${if (warm.isSuccess) "rendered" else "failed"}",
+            )
+        }
         Box(
             Modifier
                 .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })

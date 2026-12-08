@@ -22,6 +22,7 @@ pub mod compositor;
 pub mod gpu;
 pub mod metrics;
 pub mod plan;
+mod pipeline_cache;
 pub mod upscale;
 pub mod yuv;
 #[cfg(test)]

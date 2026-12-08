@@ -817,6 +817,9 @@ fn work_format(adapter: &wgpu::Adapter) -> wgpu::TextureFormat {
 pub struct WgpuCompositor {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// The persisted pipeline cache the pipelines were created from, kept
+    /// for the ones compiled later, from packages and transitions.
+    cache: Option<wgpu::PipelineCache>,
     /// One pipeline per blend mode, indexed as `Blend::ALL` is.
     pipelines: Vec<wgpu::RenderPipeline>,
     /// The blends that sample the ground, in [`Blend::GROUNDED`]'s order, drawn
@@ -1057,9 +1060,18 @@ impl WgpuCompositor {
                     }
                 };
             let info = adapter.get_info();
+            // The pipeline cache is the application's job on phone Vulkan
+            // drivers (see `pipeline_cache`); a backend without the feature
+            // would refuse every device that asked for it.
+            let required_features = if info.backend == wgpu::Backend::Vulkan {
+                wgpu::Features::PIPELINE_CACHE
+            } else {
+                wgpu::Features::empty()
+            };
             let (device, queue) =
                 match pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                     label: Some("concat compositor"),
+                    required_features,
                     required_limits: limits_for(&adapter.limits()),
                     ..Default::default()
                 })) {
@@ -1156,6 +1168,7 @@ impl WgpuCompositor {
     fn drawing_in(device: wgpu::Device, queue: wgpu::Queue, work: wgpu::TextureFormat) -> Self {
         // Read before the device moves into the compositor below.
         let budget = pool_budget_for(device.adapter_info().device_type);
+        let cache = crate::pipeline_cache::load(&device, "compositor");
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("concat compositor"),
             source: wgpu::ShaderSource::Wgsl(format!("{MASK_WGSL}{SHADER}").into()),
@@ -1354,7 +1367,7 @@ impl WgpuCompositor {
                     depth_stencil: None,
                     multisample: wgpu::MultisampleState::default(),
                     multiview_mask: None,
-                    cache: None,
+                    cache: cache.as_ref(),
                 })
             })
             .collect();
@@ -1410,7 +1423,7 @@ impl WgpuCompositor {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
-                cache: None,
+                cache: cache.as_ref(),
             })
         });
 
@@ -1448,7 +1461,7 @@ impl WgpuCompositor {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
-                cache: None,
+                cache: cache.as_ref(),
             })
         };
         let upload_pipeline = copy_into(work, "fs_upload");
@@ -1513,7 +1526,7 @@ impl WgpuCompositor {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
-                cache: None,
+                cache: cache.as_ref(),
             })
         });
 
@@ -1552,9 +1565,14 @@ impl WgpuCompositor {
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
 
+        if let Some(cache) = &cache {
+            crate::pipeline_cache::store(cache, "compositor");
+        }
+
         Self {
             device,
             queue,
+            cache,
             pipelines,
             ground_pipelines,
             upload_pipeline,
@@ -2934,7 +2952,7 @@ impl WgpuCompositor {
                     depth_stencil: None,
                     multisample: wgpu::MultisampleState::default(),
                     multiview_mask: None,
-                    cache: None,
+                    cache: self.cache.as_ref(),
                 })
         };
         let pipeline = pipeline_of("fs_main");
@@ -2990,6 +3008,9 @@ impl WgpuCompositor {
                 stages,
             },
         );
+        if let Some(cache) = &self.cache {
+            crate::pipeline_cache::store(cache, "compositor");
+        }
     }
 
     /// Group 0 of a package whose passes draw `pictures` pictures: the
@@ -3064,7 +3085,7 @@ impl WgpuCompositor {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
-                cache: None,
+                cache: self.cache.as_ref(),
             });
         if let Some(error) = pollster::block_on(scope.pop()) {
             log::error!(
@@ -3110,6 +3131,9 @@ impl WgpuCompositor {
                 stages: Vec::new(),
             },
         );
+        if let Some(cache) = &self.cache {
+            crate::pipeline_cache::store(cache, "compositor");
+        }
     }
 
     /// The render pass that combines two pictures through `pass`, the
