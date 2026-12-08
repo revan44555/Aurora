@@ -2,8 +2,16 @@ package io.github.artcraftandroid.capcraft.ui.home
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.media.ImageDecoder
+import android.media.MediaPlayer
 import android.net.Uri
 import android.content.Intent
+import android.view.Surface
+import android.view.SurfaceTexture
+import android.view.TextureView
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -75,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import io.github.artcraftandroid.capcraft.core.ProjectSummary
 import io.github.artcraftandroid.capcraft.core.createProject
 import io.github.artcraftandroid.capcraft.core.deleteProject
@@ -94,6 +104,7 @@ import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.LastSession
 import io.github.artcraftandroid.capcraft.ui.common.Toast
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1057,11 +1068,20 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
 private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val profile = remember { java.io.File(context.filesDir, "profile.jpg") }
-    var picture by remember { mutableStateOf<Bitmap?>(null) }
-    var pictureVersion by remember { mutableIntStateOf(0) }
+    val prefs = remember { context.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE) }
+    var name by remember { mutableStateOf(prefs.getString("name", "") ?: "") }
+    var joinedAt by remember { mutableLongStateOf(prefs.getLong("joined", -1L)) }
+    var naming by remember { mutableStateOf(false) }
+    var mediaVersion by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
-    LaunchedEffect(pictureVersion) { picture = loadProfile(profile) }
+    val hasMedia = remember(mediaVersion) { hasProfileMedia(context) }
+
+    LaunchedEffect(joinedAt) {
+        if (joinedAt < 0L) {
+            joinedAt = System.currentTimeMillis()
+            prefs.edit().putLong("joined", joinedAt).apply()
+        }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1071,33 +1091,50 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                 Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = "Settings")
             }
         }
-        // The profile picture: a circle below the title, and its three-dot over the edge,
-        // as the projects' own are, always there to be pressed.
-        Box(Modifier.padding(start = 16.dp, top = 8.dp)) {
-            Box(
-                Modifier.size(76.dp).clip(CircleShape).background(Home.Tile).clickable { menu = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                val shown = picture
-                if (shown != null) {
-                    Image(
-                        shown.asImageBitmap(),
-                        contentDescription = "Profile picture",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Glyph(LucideIcons.UserRound, Home.Muted, size = 34.dp)
+        // The picture sits beside the name, as the big profiles' own do: the circle,
+        // the editable name over it, and the joined date under that.
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                Box(
+                    Modifier.size(96.dp).clip(CircleShape).background(Home.Tile).clickable { menu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProfileMedia(mediaVersion, Modifier.fillMaxSize())
+                }
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(28.dp).clip(CircleShape)
+                        .background(Home.Sheet).border(1.dp, Home.Hairline, CircleShape)
+                        .clickable { menu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph(LucideIcons.Ellipsis, Home.Ink, size = 16.dp, description = "Profile picture options")
                 }
             }
-            Box(
-                Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape)
-                    .background(Home.Sheet).border(1.dp, Home.Hairline, CircleShape)
-                    .clickable { menu = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Glyph(LucideIcons.Ellipsis, Home.Ink, size = 15.dp, description = "Profile picture options")
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(Modifier.clickable { naming = true }, verticalAlignment = Alignment.CenterVertically) {
+                    val shown = name.trim()
+                    if (shown.isEmpty()) {
+                        Text("Add name", style = ink(20f, color = Home.Muted))
+                        Spacer(Modifier.width(6.dp))
+                        Glyph(LucideIcons.Pencil, Home.Muted, size = 16.dp, description = "Edit name")
+                    } else {
+                        Text(shown, style = ink(20f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Text(
+                    "Joined " + SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(joinedAt)),
+                    style = ink(13f, color = Home.Muted),
+                )
             }
+        }
+    }
+
+    if (naming) {
+        RenameSheet(name, title = "Your name", onDismiss = { naming = false }) { typed ->
+            naming = false
+            name = typed.trim()
+            prefs.edit().putString("name", name).apply()
         }
     }
 
@@ -1108,26 +1145,31 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                     .navigationBarsPadding().padding(bottom = 12.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
-                SheetRow(LucideIcons.ImagePlus, if (picture == null) "Add profile photo" else "Change photo") {
+                SheetRow(LucideIcons.ImagePlus, if (hasMedia) "Change profile picture" else "Add profile picture") {
                     menu = false
                     io.github.artcraftandroid.capcraft.ui.common.MediaPick.open(
-                        io.github.artcraftandroid.capcraft.ui.common.MediaKinds.IMAGE,
+                        io.github.artcraftandroid.capcraft.ui.common.MediaKinds.BOTH,
                         multiple = false,
                         onCancel = {},
                     ) { uris ->
                         val uri = uris.firstOrNull() ?: return@open
                         scope.launch {
-                            val saved = withContext(Dispatchers.IO) { saveProfile(context, uri, profile) }
-                            if (saved) pictureVersion++ else onMessage("The photo could not be saved.")
+                            val problem = setProfile(context, uri)
+                            if (problem == null) mediaVersion++ else onMessage(problem)
                         }
                     }
                 }
-                if (picture != null) {
-                    SheetRow(LucideIcons.Trash2, "Remove photo") {
+                if (hasMedia) {
+                    SheetRow(LucideIcons.Trash2, "Remove profile picture") {
                         menu = false
                         scope.launch {
-                            withContext(Dispatchers.IO) { runCatching { profile.delete() } }
-                            pictureVersion++
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    listOf("profile.mp4", "profile.img", "profile.jpg")
+                                        .forEach { java.io.File(context.filesDir, it).delete() }
+                                }
+                            }
+                            mediaVersion++
                         }
                     }
                 }
@@ -1401,41 +1443,152 @@ private fun redactLog(raw: String): String {
 private fun appVersion(context: android.content.Context): String =
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
 
-/** The profile picture, decoded no larger than the circle shows. */
-private suspend fun loadProfile(file: java.io.File): Bitmap? = withContext(Dispatchers.IO) {
-    runCatching {
-        if (!file.exists()) return@runCatching null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        java.io.FileInputStream(file).use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= 256 && bounds.outHeight / (sample * 2) >= 256) sample *= 2
-        java.io.FileInputStream(file).use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        }
-    }.getOrNull()
-}
+/** Whether any profile picture, still, animated or video, is on file. */
+private fun hasProfileMedia(context: android.content.Context): Boolean =
+    listOf("profile.mp4", "profile.img", "profile.jpg").any { java.io.File(context.filesDir, it).exists() }
 
-/** The picked photo, shrunk to what a profile circle ever shows, written as the profile's JPEG. */
-private suspend fun saveProfile(context: android.content.Context, uri: Uri, into: java.io.File): Boolean =
+/**
+ * The picked picture, saved as the profile's media: a short video as the raw mp4,
+ * an animated GIF or WebP raw so its motion survives, anything else shrunk to a JPEG.
+ * Returns the reason it could not be saved, or null when it was.
+ */
+private suspend fun setProfile(context: android.content.Context, uri: Uri): String? =
     withContext(Dispatchers.IO) {
         runCatching {
-            val picked = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return@runCatching false
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(picked, 0, picked.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching false
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 512 && bounds.outHeight / (sample * 2) >= 512) sample *= 2
-            val decoded = BitmapFactory.decodeByteArray(
-                picked,
-                0,
-                picked.size,
-                BitmapFactory.Options().apply { inSampleSize = sample },
-            ) ?: return@runCatching false
-            into.outputStream().use { out -> decoded.compress(Bitmap.CompressFormat.JPEG, 90, out) }
-            true
-        }.getOrDefault(false)
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return@runCatching "The picture could not be read."
+            val dir = context.filesDir
+            val video = java.io.File(dir, "profile.mp4")
+            val animated = java.io.File(dir, "profile.img")
+            val still = java.io.File(dir, "profile.jpg")
+            video.delete(); animated.delete(); still.delete()
+            val type = context.contentResolver.getType(uri) ?: ""
+            when {
+                type.startsWith("video/") -> {
+                    if (bytes.size > 30 * 1024 * 1024) return@runCatching "Choose a video under 30 MB."
+                    video.outputStream().use { it.write(bytes) }
+                }
+                bytes.size <= 20 * 1024 * 1024 -> {
+                    val decoded = runCatching {
+                        ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                    }.getOrNull()
+                    if (decoded is AnimatedImageDrawable) {
+                        animated.outputStream().use { it.write(bytes) }
+                    } else if (!saveStill(bytes, still)) {
+                        return@runCatching "The picture could not be saved."
+                    }
+                }
+                else -> if (!saveStill(bytes, still)) return@runCatching "The picture could not be saved."
+            }
+            null
+        }.getOrElse { "The picture could not be saved." }
     }
+
+/** The picked photo, shrunk to what a profile circle ever shows, written as a JPEG. */
+private fun saveStill(bytes: ByteArray, into: java.io.File): Boolean = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= 512 && bounds.outHeight / (sample * 2) >= 512) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sample },
+    ) ?: return false
+    into.outputStream().use { out -> decoded.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+    true
+}.getOrDefault(false)
+
+/** The profile media of the moment: the video, the animated image, the still, or the placeholder. */
+@Composable
+private fun ProfileMedia(version: Int, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val file = remember(version) {
+        listOf("profile.mp4", "profile.img", "profile.jpg")
+            .map { java.io.File(context.filesDir, it) }
+            .firstOrNull { it.exists() }
+    }
+    when {
+        file != null && file.extension == "mp4" -> ProfileVideo(file, modifier)
+        file != null -> ProfileDrawable(file, modifier)
+        else -> Box(modifier, contentAlignment = Alignment.Center) {
+            Glyph(LucideIcons.UserRound, Home.Muted, size = 40.dp)
+        }
+    }
+}
+
+/** A still or animated picture in the circle; the animation loops for as long as it is shown. */
+@Composable
+private fun ProfileDrawable(file: java.io.File, modifier: Modifier = Modifier) {
+    val drawable by produceState<Drawable?>(null, file.path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) }.getOrNull()
+        }
+    }
+    val shown = drawable
+    if (shown == null) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Glyph(LucideIcons.UserRound, Home.Muted, size = 40.dp)
+        }
+        return
+    }
+    if (shown is AnimatedImageDrawable) {
+        LaunchedEffect(shown) {
+            shown.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+            shown.start()
+        }
+        DisposableEffect(shown) { onDispose { shown.stop() } }
+    }
+    AndroidView(
+        factory = { context ->
+            ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageDrawable(shown)
+            }
+        },
+        update = { it.setImageDrawable(shown) },
+        modifier = modifier,
+    )
+}
+
+/** The profile's video, muted and looping, drawn by a [TextureView] over the circle. */
+@Composable
+private fun ProfileVideo(file: java.io.File, modifier: Modifier = Modifier) {
+    AndroidView(
+        factory = { context ->
+            TextureView(context).apply {
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    private var player: MediaPlayer? = null
+                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                        val made = MediaPlayer()
+                        player = made
+                        runCatching {
+                            made.setSurface(Surface(st))
+                            made.setDataSource(file.absolutePath)
+                            made.setVolume(0f, 0f)
+                            made.isLooping = true
+                            made.setOnPreparedListener { it.start() }
+                            made.prepareAsync()
+                        }.onFailure {
+                            made.release()
+                            player = null
+                        }
+                    }
+                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
+                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                        player?.release()
+                        player = null
+                        return true
+                    }
+                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                }
+            }
+        },
+        modifier = modifier,
+    )
+}
 
 /** One settings row: the label, then a value or (when it opens something) a chevron. */
 @Composable
@@ -1665,7 +1818,7 @@ private fun SheetRow(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Renaming, in a sheet over the keyboard: the name to change and a Confirm button. */
 @Composable
-private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+private fun RenameSheet(current: String, title: String = "Rename", onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(current, androidx.compose.ui.text.TextRange(current.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -1675,7 +1828,7 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
                 .navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
-                Text("Rename", style = ink(16f, FontWeight.Bold))
+                Text(title, style = ink(16f, FontWeight.Bold))
                 Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
                     Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
                 }

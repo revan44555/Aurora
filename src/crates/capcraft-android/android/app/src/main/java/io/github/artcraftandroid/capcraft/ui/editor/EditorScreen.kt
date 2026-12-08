@@ -741,6 +741,7 @@ private fun rememberFrames(
                 }
                 if (motion == Motion.SCRUBBING) meter.add(started, engineElapsed, bitmapElapsed)
                 vm.lastFrame = b
+                vm.lastFrameAt = SystemClock.uptimeMillis()
                 image = b.asImageBitmap()
             }
             var rest: Job? = null

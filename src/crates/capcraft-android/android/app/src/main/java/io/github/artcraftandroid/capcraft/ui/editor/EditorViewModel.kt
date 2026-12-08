@@ -174,6 +174,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     var pickColor: ((Int) -> Unit)? by mutableStateOf(null)
     /** The last frame the preview showed, for picking colours from. */
     @Volatile var lastFrame: android.graphics.Bitmap? = null
+    /** When the preview last drew a picture ([android.os.SystemClock.uptimeMillis]); a busy sign waits for the next one. */
+    @Volatile var lastFrameAt = 0L
 
     private var saveJob: Job? = null
 
@@ -209,6 +211,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     private fun startCollage(uris: List<Uri>) {
         val s = session ?: return
         viewModelScope.launch {
+            val shownAt = android.os.SystemClock.uptimeMillis()
+            val drawnBefore = lastFrameAt
             busy = "Importing"
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
@@ -227,7 +231,6 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     s.layCollage(view, ids, 0)
                 }
             }
-            busy = null
             result.onSuccess { v ->
                 timeline = v
                 scheduleSave()
@@ -237,7 +240,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     exportGif = false
                 }
                 panel = Panel.Collage
-            }.onFailure { fail(it) }
+                holdBusy(shownAt, drawnBefore)
+                busy = null
+            }.onFailure { busy = null; fail(it) }
         }
     }
 
@@ -484,6 +489,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun addToMain(uris: List<Uri>, atEnd: Boolean = false, after: () -> Unit = {}) {
         val s = session ?: return
         viewModelScope.launch {
+            val shownAt = android.os.SystemClock.uptimeMillis()
+            val drawnBefore = lastFrameAt
             busy = "Importing"
             val result = runCatchingCancellable {
                 val files = withContext(Threads.mediaIo) {
@@ -495,8 +502,13 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     s.addToMain(ids, at)
                 }
             }
-            busy = null
-            result.onSuccess { timeline = it; scheduleSave(); after() }.onFailure { fail(it) }
+            result.onSuccess {
+                timeline = it
+                scheduleSave()
+                after()
+                holdBusy(shownAt, drawnBefore)
+                busy = null
+            }.onFailure { busy = null; fail(it) }
         }
     }
 
@@ -538,6 +550,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun addFile(uri: Uri, asAudio: Boolean) {
         val s = session ?: return
         viewModelScope.launch {
+            val shownAt = android.os.SystemClock.uptimeMillis()
+            val drawnBefore = lastFrameAt
             busy = "Importing"
             val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
@@ -546,12 +560,13 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     else s.addOverlay(registerImportedMedia(file) { s.import(file.absolutePath) }.id, playhead)
                 }
             }
-            busy = null
             result.onSuccess { v ->
                 timeline = v
                 selected = v.createdId.ifEmpty { null }
                 scheduleSave()
-            }.onFailure { fail(it) }
+                holdBusy(shownAt, drawnBefore)
+                busy = null
+            }.onFailure { busy = null; fail(it) }
         }
     }
 
@@ -821,13 +836,19 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun replace(clip: ClipView, uri: Uri) {
         val s = session ?: return
         viewModelScope.launch {
+            val shownAt = android.os.SystemClock.uptimeMillis()
+            val drawnBefore = lastFrameAt
             busy = "Importing"
             val result = runCatchingCancellable {
                 val file = withContext(Threads.mediaIo) { Media.importUri(getApplication(), path, uri) }
                 withContext(Threads.commands) { s.replaceMedia(clip.id, file.absolutePath) }
             }
-            busy = null
-            result.onSuccess { timeline = it; scheduleSave() }.onFailure { fail(it) }
+            result.onSuccess {
+                timeline = it
+                scheduleSave()
+                holdBusy(shownAt, drawnBefore)
+                busy = null
+            }.onFailure { busy = null; fail(it) }
         }
     }
 
@@ -1056,6 +1077,17 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         diagnosticEvent("editor.operation_failed", "error=${error.javaClass.simpleName}")
         android.util.Log.w("CapCraft", "event=editor.operation_failed error=${error.javaClass.simpleName}")
         message = error.userMessage
+    }
+
+    /**
+     * The Importing sign does not flash by: it stays a moment at least, and until the preview has
+     * drawn once more (bounded), so the editor's first picture of what changed - the cold decoder
+     * open and the first frame - lands behind it rather than as a visible stumble.
+     */
+    private suspend fun holdBusy(shownAt: Long, drawnBefore: Long, minimumMs: Long = 1_200, timeoutMs: Long = 3_000) {
+        while (android.os.SystemClock.uptimeMillis() - shownAt < minimumMs) delay(40)
+        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (lastFrameAt <= drawnBefore && android.os.SystemClock.uptimeMillis() < deadline) delay(40)
     }
 
     private fun scheduleSave() {
