@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.capcraft.ui.home
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.content.Intent
@@ -35,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -95,6 +97,7 @@ import io.github.artcraftandroid.capcraft.ui.common.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -419,7 +422,7 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> MeTab(onSettings = { settingsOpen = true })
+                    else -> MeTab(onSettings = { settingsOpen = true }, onMessage = { message = it })
                 }
             }
             val picked = managing
@@ -1049,14 +1052,87 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
 
 // ── Me and Settings ──
 
-/** Me stays independent; its settings destination is deliberately separate. */
+/** Me stays independent; its settings destination is the gear at the top right. */
 @Composable
-private fun MeTab(onSettings: () -> Unit) {
+private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val profile = remember { java.io.File(context.filesDir, "profile.jpg") }
+    var picture by remember { mutableStateOf<Bitmap?>(null) }
+    var pictureVersion by remember { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(pictureVersion) { picture = loadProfile(profile) }
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Me", style = ink(22f, FontWeight.Bold))
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
+                Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = "Settings")
+            }
         }
-        SettingRow("Settings", null, onSettings)
+        // The profile picture: a circle below the title, and its three-dot over the edge,
+        // as the projects' own are, always there to be pressed.
+        Box(Modifier.padding(start = 16.dp, top = 8.dp)) {
+            Box(
+                Modifier.size(76.dp).clip(CircleShape).background(Home.Tile).clickable { menu = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                val shown = picture
+                if (shown != null) {
+                    Image(
+                        shown.asImageBitmap(),
+                        contentDescription = "Profile picture",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Glyph(LucideIcons.UserRound, Home.Muted, size = 34.dp)
+                }
+            }
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape)
+                    .background(Home.Sheet).border(1.dp, Home.Hairline, CircleShape)
+                    .clickable { menu = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Glyph(LucideIcons.Ellipsis, Home.Ink, size = 15.dp, description = "Profile picture options")
+            }
+        }
+    }
+
+    if (menu) {
+        Scrim(onDismiss = { menu = false }, Alignment.BottomCenter) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
+                    .navigationBarsPadding().padding(bottom = 12.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
+                SheetRow(LucideIcons.ImagePlus, if (picture == null) "Add profile photo" else "Change photo") {
+                    menu = false
+                    io.github.artcraftandroid.capcraft.ui.common.MediaPick.open(
+                        io.github.artcraftandroid.capcraft.ui.common.MediaKinds.IMAGE,
+                        multiple = false,
+                        onCancel = {},
+                    ) { uris ->
+                        val uri = uris.firstOrNull() ?: return@open
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) { saveProfile(context, uri, profile) }
+                            if (saved) pictureVersion++ else onMessage("The photo could not be saved.")
+                        }
+                    }
+                }
+                if (picture != null) {
+                    SheetRow(LucideIcons.Trash2, "Remove photo") {
+                        menu = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { runCatching { profile.delete() } }
+                            pictureVersion++
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1074,7 +1150,11 @@ private fun SettingsScreen(
     var cache by remember { mutableStateOf<Long?>(null) }
     var clearing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
-    Page("Settings", onBack) {
+    Page("Settings", onBack, trailing = {
+        Box(Modifier.size(44.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+            Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = "Back to Me")
+        }
+    }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SettingRow("Clear cache", cache?.let(::size) ?: "Calculating…") { clearing = true }
             SettingRow("Logs", "Diagnostics and cleanup", onLogs)
@@ -1321,6 +1401,42 @@ private fun redactLog(raw: String): String {
 private fun appVersion(context: android.content.Context): String =
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
 
+/** The profile picture, decoded no larger than the circle shows. */
+private suspend fun loadProfile(file: java.io.File): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        if (!file.exists()) return@runCatching null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        java.io.FileInputStream(file).use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 256 && bounds.outHeight / (sample * 2) >= 256) sample *= 2
+        java.io.FileInputStream(file).use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+    }.getOrNull()
+}
+
+/** The picked photo, shrunk to what a profile circle ever shows, written as the profile's JPEG. */
+private suspend fun saveProfile(context: android.content.Context, uri: Uri, into: java.io.File): Boolean =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val picked = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return@runCatching false
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(picked, 0, picked.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching false
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 512 && bounds.outHeight / (sample * 2) >= 512) sample *= 2
+            val decoded = BitmapFactory.decodeByteArray(
+                picked,
+                0,
+                picked.size,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            ) ?: return@runCatching false
+            into.outputStream().use { out -> decoded.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+            true
+        }.getOrDefault(false)
+    }
+
 /** One settings row: the label, then a value or (when it opens something) a chevron. */
 @Composable
 private fun SettingRow(label: String, value: String?, onClick: (() -> Unit)?) {
@@ -1334,15 +1450,18 @@ private fun SettingRow(label: String, value: String?, onClick: (() -> Unit)?) {
     }
 }
 
-/** A page over the tabs, with a back chevron and a title. */
+/** A page over the tabs, with a back chevron, a title, and an optional icon at the top right. */
 @Composable
-private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun Page(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(Home.Background).statusBarsPadding().navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
             Text(title, style = ink(17f, FontWeight.SemiBold))
             Box(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(44.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                 Glyph(LucideIcons.ChevronLeft, Home.Ink, size = 24.dp, description = "Back")
+            }
+            trailing?.let { icon ->
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { icon() }
             }
         }
         content()
