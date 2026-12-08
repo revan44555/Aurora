@@ -18,6 +18,9 @@ object Threads {
     /** The preview: one picture at a time, the newest wins. */
     val preview: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
+    /** The playing preview: its own lane, so scrub and warmup work never queues a playback frame behind itself. */
+    val playback: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
+
     /** Timeline filmstrips, waveforms and covers. */
     val thumbnails: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
 }

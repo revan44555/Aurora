@@ -74,6 +74,7 @@ import io.github.artcraftandroid.capcraft.ui.common.Toast
 import io.github.artcraftandroid.capcraft.ui.editor.panels.PanelHost
 import io.github.artcraftandroid.capcraft.ui.export.ExportScreen
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.isActive
@@ -457,15 +458,52 @@ private class ScrubMeter {
 
 /**
  * Three bitmaps the engine draws into in turn: the one on screen, the one made ahead of it while playing, and one
- * more, so the one on screen is never written mid-frame.
+ * more, so the one on screen is never written mid-frame. Each bitmap keeps the [ImageBitmap] wrapper it was first
+ * shown with, so presenting a reused bitmap allocates nothing.
  */
 private class FrameBuffers {
     private val bitmaps = arrayOfNulls<Bitmap>(3)
+    private val images = arrayOfNulls<ImageBitmap>(3)
     private var next = 0
+    @Synchronized
     fun take(): Bitmap? = bitmaps[next]
+    @Synchronized
     fun put(b: Bitmap) {
+        val previous = bitmaps[next]
         bitmaps[next] = b
+        if (previous !== b || images[next] == null) images[next] = b.asImageBitmap()
         next = (next + 1) % bitmaps.size
+    }
+
+    /** The wrapper of a bitmap this pool handed out, reused when the bitmap is one of the pool's own. */
+    @Synchronized
+    fun imageOf(b: Bitmap): ImageBitmap {
+        val index = bitmaps.indexOf(b)
+        val cached = if (index >= 0) images[index] else null
+        if (index >= 0 && bitmaps[index] === b && cached != null) return cached
+        return b.asImageBitmap()
+    }
+}
+
+/** The frame rendered ahead of the one on screen: the preparer publishes into it, the presenter takes from it. */
+private class Ahead {
+    private var frame = -1L
+    private var picture: Bitmap? = null
+
+    @Synchronized
+    fun publish(target: Long, bitmap: Bitmap) {
+        frame = target
+        picture = bitmap
+    }
+
+    /** The prepared bitmap when it is the frame wanted; it leaves the slot either way. */
+    @Synchronized
+    fun take(wanted: Long): Bitmap? {
+        if (frame != wanted) return null
+        val bitmap = picture
+        frame = -1L
+        picture = null
+        return bitmap
     }
 }
 
@@ -528,7 +566,7 @@ private fun rememberFrames(
 
             suspend fun make(frame: Long): Bitmap? {
                 val engineStarted = System.nanoTime()
-                val rendered = withContext(Threads.preview) {
+                val rendered = withContext(Threads.playback) {
                     val result = runCatching {
                         s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING)
                     }
@@ -572,17 +610,24 @@ private fun rememberFrames(
                 return b
             }
             var shown = -1L
-            var ready: Bitmap? = null
-            var readyFrame = -1L
             var frames = 0
             var skipped = 0L
             var since = System.nanoTime()
             var goodWindows = 0
+            // the frame made while the one before it is on screen: the presenter only shows and the preparer only
+            // renders, so a render overlaps the display wait instead of serialising after it; one the engine was
+            // too slow for is skipped, not caught up on, so the picture keeps time with the sound
+            val ahead = Ahead()
+            val aheadRequests = Channel<Long>(capacity = 1)
+            val preparer = launch(Threads.playback) {
+                while (isActive && vm.playing) {
+                    val target = aheadRequests.receive()
+                    val bitmap = make(target) ?: break
+                    ahead.publish(target, bitmap)
+                }
+            }
             withContext(AndroidUiDispatcher.Main) {
                 while (isActive && vm.playing) {
-                    // each frame of the timeline is made once, while the one before it is on screen, and shown on the
-                    // display frame the playhead reaches it; one the engine was too slow for is skipped, not caught up
-                    // on, so the picture keeps time with the sound
                     val frameClockAt = androidx.compose.runtime.withFrameNanos { it }
                     if (lastFrameClockAt != 0L) {
                         val frameClockDelta = frameClockAt - lastFrameClockAt
@@ -593,7 +638,7 @@ private fun rememberFrames(
                     val frame = frameAt(vm.playhead)
                     if (frame == shown) continue
                     if (shown >= 0 && frame > shown + 1) skipped += frame - shown - 1
-                    val prepared = if (frame == readyFrame) ready else null
+                    val prepared = ahead.take(frame)
                     val b = if (prepared != null) {
                         preparedFrameHits++
                         prepared
@@ -601,7 +646,7 @@ private fun rememberFrames(
                         onDemandFrames++
                         make(frame) ?: break
                     }
-                    image = b.asImageBitmap()
+                    image = buffers.imageOf(b)
                     val now = System.nanoTime()
                     if (lastPresentedAt != 0L) {
                         val displayDelta = now - lastPresentedAt
@@ -668,7 +713,7 @@ private fun rememberFrames(
                                 rungDown(playbackScale)
                             }
                             renderedFrames > 0 && renderOverBudget == 0L &&
-                                totalAverageMs < budgetMs * 0.60 && displayOverBudget <= frames / 4 -> {
+                                totalAverageMs < budgetMs * 0.60 && skipped <= frames / 8 -> {
                                 goodWindows++
                                 if (goodWindows >= PLAYBACK_GOOD_WINDOWS) {
                                     goodWindows = 0
@@ -706,8 +751,7 @@ private fun rememberFrames(
                         onDemandFrames = 0L
                         since = now
                     }
-                    readyFrame = frame + 1
-                    ready = make(readyFrame) ?: break
+                    aheadRequests.trySend(frame + 1)
                 }
             }
         } else {
