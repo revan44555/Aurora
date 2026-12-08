@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Türkçe çeviriler. Her anahtar res/values/strings.xml'de de olmalıdır; eksik anahtarlar
+  İngilizceye düşer ve CI'daki i18n-check bunu hata olarak raporlar. Biçim argümanları
+  (%1$s gibi) sıra numaralı olmalıdır ki Türkçe söz dizimine göre yer değiştirebilsin.
+-->
+<resources>
+    <string name="app_name">Aurora</string>
+    <string name="share_label">Aurora ile düzenle</string>
+
+    <!-- Alttaki sekmeler -->
+    <string name="tab_edit">Düzenle</string>
+    <string name="tab_projects">Projeler</string>
+    <string name="tab_me">Ben</string>
+
+    <!-- Ben -->
+    <string name="me_title">Ben</string>
+    <string name="me_add_name">İsim ekle</string>
+    <string name="me_joined">%1$s tarihinde katıldı</string>
+    <string name="me_name_cd">İsmi düzenle</string>
+    <string name="me_profile_picture_cd">Profil fotoğrafı</string>
+    <string name="me_profile_options_cd">Profil fotoğrafı seçenekleri</string>
+    <string name="me_add_picture">Profil fotoğrafı ekle</string>
+    <string name="me_change_picture">Profil fotoğrafını değiştir</string>
+    <string name="me_remove_picture">Profil fotoğrafını kaldır</string>
+    <string name="me_error_read">Fotoğraf okunamadı.</string>
+    <string name="me_error_video_too_large">30 MB\'dan küçük bir video seçin.</string>
+    <string name="me_error_save">Fotoğraf kaydedilemedi.</string>
+
+    <!-- Ayarlar -->
+    <string name="settings_title">Ayarlar</string>
+    <string name="settings_back_cd">Ben\'e dön</string>
+    <string name="settings_clear_cache">Önbelleği temizle</string>
+    <string name="settings_calculating">Hesaplanıyor…</string>
+    <string name="settings_logs">Günlükler</string>
+    <string name="settings_logs_desc">Tanılama ve temizlik</string>
+    <string name="settings_licences">Lisanslar</string>
+    <string name="settings_about">Aurora hakkında</string>
+    <string name="settings_version">Sürüm</string>
+    <string name="settings_clear_confirm">Üretilen önbellek dosyaları silinsin mi? Projeler ve özgün medya korunur.</string>
+    <string name="settings_cleared">%1$s temizlendi</string>
+
+    <!-- Günlükler -->
+    <string name="logs_title">Günlükler</string>
+    <string name="log_details_title">Günlük ayrıntıları</string>
+
+    <!-- Hakkında -->
+    <string name="about_title">Aurora hakkında</string>
+    <string name="about_version">Sürüm %1$s</string>
+    <string name="about_blurb">Çalışmanızı telefonunuzda tutan ücretsiz bir video düzenleyici. Concat motoru üzerine kuruludur; GNU Affero Genel Kamu Lisansı, sürüm 3 veya üstü kapsamında özgür yazılımdır.</string>
+    <string name="about_disclaimer">ByteDance veya CapCut ile bağlantılı değildir ve onlarca desteklenmez.</string>
+    <string name="about_source_code">Kaynak kodu</string>
+
+    <!-- Lisanslar (lisans ve ürün adları olduğu gibi kalır) -->
+    <string name="licences_title">Lisanslar</string>
+    <string name="licences_capcraft">CapCraft</string>
+    <string name="licences_agpl">GNU Affero Genel Kamu Lisansı</string>
+    <string name="licences_engine_notices">Motorun üçüncü taraf bildirimleri</string>
+    <string name="licences_lucide">Lucide icons</string>
+    <string name="licences_material">Material Symbols</string>
+
+    <!-- Giriş ekranlarında paylaşılan sayfalar -->
+    <string name="rename_title">Yeniden adlandır</string>
+    <string name="rename_confirm">Onayla</string>
+    <string name="common_cancel">İptal</string>
+    <string name="common_close_cd">Kapat</string>
+    <string name="common_back_cd">Geri</string>
+</resources>

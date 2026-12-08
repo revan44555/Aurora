@@ -79,12 +79,14 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.ProjectSummary
 import io.github.artcraftandroid.capcraft.core.createProject
 import io.github.artcraftandroid.capcraft.core.deleteProject
@@ -1032,9 +1034,9 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Home.Hairline))
         Row(Modifier.fillMaxWidth().height(58.dp)) {
             listOf(
-                Triple("Edit", LucideIcons.Scissors, 0),
-                Triple("Projects", LucideIcons.Folder, 1),
-                Triple("Me", LucideIcons.UserRound, 2),
+                Triple(stringResource(R.string.tab_edit), LucideIcons.Scissors, 0),
+                Triple(stringResource(R.string.tab_projects), LucideIcons.Folder, 1),
+                Triple(stringResource(R.string.tab_me), LucideIcons.UserRound, 2),
             ).forEach { (label, icon, i) ->
                 val on = tab == i
                 Column(
@@ -1085,10 +1087,10 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Me", style = ink(22f, FontWeight.Bold))
+            Text(stringResource(R.string.me_title), style = ink(22f, FontWeight.Bold))
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(44.dp).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = "Settings")
+                Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = stringResource(R.string.settings_title))
             }
         }
         // The picture sits beside the name, as the big profiles' own do: the circle,
@@ -1107,7 +1109,7 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                         .clickable { menu = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Glyph(LucideIcons.Ellipsis, Home.Ink, size = 16.dp, description = "Profile picture options")
+                    Glyph(LucideIcons.Ellipsis, Home.Ink, size = 16.dp, description = stringResource(R.string.me_profile_options_cd))
                 }
             }
             Spacer(Modifier.width(14.dp))
@@ -1115,15 +1117,15 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                 Row(Modifier.clickable { naming = true }, verticalAlignment = Alignment.CenterVertically) {
                     val shown = name.trim()
                     if (shown.isEmpty()) {
-                        Text("Add name", style = ink(20f, color = Home.Muted))
+                        Text(stringResource(R.string.me_add_name), style = ink(20f, color = Home.Muted))
                         Spacer(Modifier.width(6.dp))
-                        Glyph(LucideIcons.Pencil, Home.Muted, size = 16.dp, description = "Edit name")
+                        Glyph(LucideIcons.Pencil, Home.Muted, size = 16.dp, description = stringResource(R.string.me_name_cd))
                     } else {
                         Text(shown, style = ink(20f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Text(
-                    "Joined " + SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(joinedAt)),
+                    stringResource(R.string.me_joined, SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(joinedAt))),
                     style = ink(13f, color = Home.Muted),
                 )
             }
@@ -1145,7 +1147,10 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                     .navigationBarsPadding().padding(bottom = 12.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
-                SheetRow(LucideIcons.ImagePlus, if (hasMedia) "Change profile picture" else "Add profile picture") {
+                SheetRow(
+                    LucideIcons.ImagePlus,
+                    if (hasMedia) stringResource(R.string.me_change_picture) else stringResource(R.string.me_add_picture),
+                ) {
                     menu = false
                     io.github.artcraftandroid.capcraft.ui.common.MediaPick.open(
                         io.github.artcraftandroid.capcraft.ui.common.MediaKinds.BOTH,
@@ -1160,7 +1165,7 @@ private fun MeTab(onSettings: () -> Unit, onMessage: (String) -> Unit) {
                     }
                 }
                 if (hasMedia) {
-                    SheetRow(LucideIcons.Trash2, "Remove profile picture") {
+                    SheetRow(LucideIcons.Trash2, stringResource(R.string.me_remove_picture)) {
                         menu = false
                         scope.launch {
                             withContext(Dispatchers.IO) {
@@ -1192,30 +1197,30 @@ private fun SettingsScreen(
     var cache by remember { mutableStateOf<Long?>(null) }
     var clearing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
-    Page("Settings", onBack, trailing = {
+    Page(stringResource(R.string.settings_title), onBack, trailing = {
         Box(Modifier.size(44.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = "Back to Me")
+            Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = stringResource(R.string.settings_back_cd))
         }
     }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            SettingRow("Clear cache", cache?.let(::size) ?: "Calculating…") { clearing = true }
-            SettingRow("Logs", "Diagnostics and cleanup", onLogs)
-            SettingRow("Licences", null, onLicences)
-            SettingRow("About Aurora", null, onAbout)
-            SettingRow("Version", version, null)
+            SettingRow(stringResource(R.string.settings_clear_cache), cache?.let(::size) ?: stringResource(R.string.settings_calculating)) { clearing = true }
+            SettingRow(stringResource(R.string.settings_logs), stringResource(R.string.settings_logs_desc), onLogs)
+            SettingRow(stringResource(R.string.settings_licences), null, onLicences)
+            SettingRow(stringResource(R.string.settings_about), null, onAbout)
+            SettingRow(stringResource(R.string.settings_version), version, null)
         }
     }
     if (clearing) {
         HomeConfirm(
-            text = "Clear generated cache files? Projects and original media are kept.",
-            confirm = "Clear cache",
+            text = stringResource(R.string.settings_clear_confirm),
+            confirm = stringResource(R.string.settings_clear_cache),
             onDismiss = { clearing = false },
         ) {
             clearing = false
             scope.launch {
                 val freed = withContext(Threads.commands) { clearCaches(context) }
                 cache = withContext(Threads.commands) { cacheSize(context) }
-                onCleared("Cleared ${size(freed)}")
+                onCleared(context.getString(R.string.settings_cleared, size(freed)))
             }
         }
     }
@@ -1315,7 +1320,7 @@ private fun LogsScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
-    Page(if (selected == null) "Logs" else "Log details", onBack = {
+    Page(if (selected == null) stringResource(R.string.logs_title) else stringResource(R.string.log_details_title), onBack = {
         if (selected != null) { selected = null; content = null } else onBack()
     }) {
         Column(Modifier.fillMaxSize()) {
@@ -1456,7 +1461,7 @@ private suspend fun setProfile(context: android.content.Context, uri: Uri): Stri
     withContext(Dispatchers.IO) {
         runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return@runCatching "The picture could not be read."
+                ?: return@runCatching context.getString(R.string.me_error_read)
             val dir = context.filesDir
             val video = java.io.File(dir, "profile.mp4")
             val animated = java.io.File(dir, "profile.img")
@@ -1465,7 +1470,7 @@ private suspend fun setProfile(context: android.content.Context, uri: Uri): Stri
             val type = context.contentResolver.getType(uri) ?: ""
             when {
                 type.startsWith("video/") -> {
-                    if (bytes.size > 30 * 1024 * 1024) return@runCatching "Choose a video under 30 MB."
+                    if (bytes.size > 30 * 1024 * 1024) return@runCatching context.getString(R.string.me_error_video_too_large)
                     video.outputStream().use { it.write(bytes) }
                 }
                 bytes.size <= 20 * 1024 * 1024 -> {
@@ -1475,13 +1480,13 @@ private suspend fun setProfile(context: android.content.Context, uri: Uri): Stri
                     if (decoded is AnimatedImageDrawable) {
                         animated.outputStream().use { it.write(bytes) }
                     } else if (!saveStill(bytes, still)) {
-                        return@runCatching "The picture could not be saved."
+                        return@runCatching context.getString(R.string.me_error_save)
                     }
                 }
-                else -> if (!saveStill(bytes, still)) return@runCatching "The picture could not be saved."
+                else -> if (!saveStill(bytes, still)) return@runCatching context.getString(R.string.me_error_save)
             }
             null
-        }.getOrElse { "The picture could not be saved." }
+        }.getOrElse { context.getString(R.string.me_error_save) }
     }
 
 /** The picked photo, shrunk to what a profile circle ever shows, written as a JPEG. */
@@ -1514,7 +1519,7 @@ private fun ProfileMedia(version: Int, modifier: Modifier = Modifier) {
         file != null && file.extension == "mp4" -> ProfileVideo(file, modifier)
         file != null -> ProfileDrawable(file, modifier)
         else -> Box(modifier, contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.UserRound, Home.Muted, size = 40.dp)
+            Glyph(LucideIcons.UserRound, Home.Muted, size = 40.dp, description = stringResource(R.string.me_profile_picture_cd))
         }
     }
 }
@@ -1530,7 +1535,7 @@ private fun ProfileDrawable(file: java.io.File, modifier: Modifier = Modifier) {
     val shown = drawable
     if (shown == null) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.UserRound, Home.Muted, size = 40.dp)
+            Glyph(LucideIcons.UserRound, Home.Muted, size = 40.dp, description = stringResource(R.string.me_profile_picture_cd))
         }
         return
     }
@@ -1611,7 +1616,7 @@ private fun Page(title: String, onBack: () -> Unit, trailing: (@Composable () ->
         Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
             Text(title, style = ink(17f, FontWeight.SemiBold))
             Box(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(44.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.ChevronLeft, Home.Ink, size = 24.dp, description = "Back")
+                Glyph(LucideIcons.ChevronLeft, Home.Ink, size = 24.dp, description = stringResource(R.string.common_back_cd))
             }
             trailing?.let { icon ->
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { icon() }
@@ -1629,26 +1634,25 @@ private const val SOURCE_URL = "https://github.com/artcraft-android/capcraft-and
 private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val version = remember { appVersion(context) }
-    Page("About Aurora", onBack) {
+    Page(stringResource(R.string.about_title), onBack) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(24.dp))
             Text("Aurora", style = ink(26f, FontWeight.Bold))
             Spacer(Modifier.height(6.dp))
-            Text("Version $version", style = ink(13f, color = Home.Muted))
+            Text(stringResource(R.string.about_version, version), style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(28.dp))
             Text(
-                "A free video editor that keeps your work on your phone. Built on Concat's engine; free " +
-                    "software under the GNU Affero General Public License, version 3 or later.",
+                stringResource(R.string.about_blurb),
                 style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
             Spacer(Modifier.height(16.dp))
             Text(
-                "Not affiliated with or endorsed by ByteDance or CapCut.",
+                stringResource(R.string.about_disclaimer),
                 style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
             Spacer(Modifier.height(28.dp))
             // the source, as the licence asks of every copy handed on
-            Text("Source code", style = ink(13f, color = Home.Muted))
+            Text(stringResource(R.string.about_source_code), style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(4.dp))
             Text(
                 SOURCE_URL.removePrefix("https://"),
@@ -1690,18 +1694,21 @@ private fun clearCaches(context: android.content.Context): Long {
 private fun LicencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val files = listOf(
-        "NOTICE.md" to "CapCraft",
-        "LICENSE.txt" to "GNU Affero General Public License",
-        "THIRD_PARTY_NOTICES.md" to "Engine third-party notices",
-        "LICENSE-lucide.txt" to "Lucide icons",
-        "LICENSE-material-symbols.txt" to "Material Symbols",
+        "NOTICE.md" to R.string.licences_capcraft,
+        "LICENSE.txt" to R.string.licences_agpl,
+        "THIRD_PARTY_NOTICES.md" to R.string.licences_engine_notices,
+        "LICENSE-lucide.txt" to R.string.licences_lucide,
+        "LICENSE-material-symbols.txt" to R.string.licences_material,
     )
     var open by remember { mutableStateOf<String?>(null) }
-    Page(files.firstOrNull { it.first == open }?.second ?: "Licences", onBack = { if (open != null) open = null else onBack() }) {
+    Page(
+        files.firstOrNull { it.first == open }?.second?.let { stringResource(it) } ?: stringResource(R.string.licences_title),
+        onBack = { if (open != null) open = null else onBack() },
+    ) {
         val file = open
         if (file == null) {
             files.forEach { (name, title) ->
-                SettingRow(title, null) { open = name }
+                SettingRow(stringResource(title), null) { open = name }
             }
         } else {
             val text = remember(file) {
@@ -1818,7 +1825,7 @@ private fun SheetRow(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Renaming, in a sheet over the keyboard: the name to change and a Confirm button. */
 @Composable
-private fun RenameSheet(current: String, title: String = "Rename", onDismiss: () -> Unit, onDone: (String) -> Unit) {
+private fun RenameSheet(current: String, title: String = stringResource(R.string.rename_title), onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(current, androidx.compose.ui.text.TextRange(current.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -1830,7 +1837,7 @@ private fun RenameSheet(current: String, title: String = "Rename", onDismiss: ()
             Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
                 Text(title, style = ink(16f, FontWeight.Bold))
                 Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
-                    Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
+                    Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = stringResource(R.string.common_close_cd))
                 }
             }
             Row(
@@ -1860,7 +1867,7 @@ private fun RenameSheet(current: String, title: String = "Rename", onDismiss: ()
                     .background(if (ok) Palette.Accent else Palette.Accent.copy(alpha = 0.4f))
                     .clickable(enabled = ok) { onDone(text.text.trim()) },
                 contentAlignment = Alignment.Center,
-            ) { Text("Confirm", style = ink(15f, FontWeight.Medium, Color.White)) }
+            ) { Text(stringResource(R.string.rename_confirm), style = ink(15f, FontWeight.Medium, Color.White)) }
         }
     }
 }
@@ -1879,7 +1886,7 @@ private fun HomeConfirm(text: String, confirm: String, onDismiss: () -> Unit, on
                 Box(
                     Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
-                ) { Text("Cancel", style = ink(15f, FontWeight.Medium)) }
+                ) { Text(stringResource(R.string.common_cancel), style = ink(15f, FontWeight.Medium)) }
                 Box(
                     Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent).clickable(onClick = onConfirm),
                     contentAlignment = Alignment.Center,

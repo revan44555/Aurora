@@ -207,6 +207,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Fail fast on translation gaps before the long native build (docs/i18n.md).
+      - name: Check string resource parity
+        run: python3 src/scripts/i18n-check.py
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

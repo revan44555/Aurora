@@ -1,5 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  The default (English) string catalog. Every key a locale carries must appear here;
+  `src/scripts/i18n-check.py` (run in CI) enforces that, and that format arguments match.
+
+  Adding a string: add it here first, then use it from composables with
+  `stringResource(R.string.key)` (or `context.getString(R.string.key)` outside composition),
+  then translate it in every res/values-<language>/strings.xml. See docs/i18n.md.
+-->
 <resources>
     <string name="app_name">Aurora</string>
-    <string name="share_label">Aurora ile düzenle</string>
+    <string name="share_label">Edit with Aurora</string>
+
+    <!-- The tabs along the bottom -->
+    <string name="tab_edit">Edit</string>
+    <string name="tab_projects">Projects</string>
+    <string name="tab_me">Me</string>
+
+    <!-- Me -->
+    <string name="me_title">Me</string>
+    <string name="me_add_name">Add name</string>
+    <string name="me_joined">Joined %1$s</string>
+    <string name="me_name_cd">Edit name</string>
+    <string name="me_profile_picture_cd">Profile picture</string>
+    <string name="me_profile_options_cd">Profile picture options</string>
+    <string name="me_add_picture">Add profile picture</string>
+    <string name="me_change_picture">Change profile picture</string>
+    <string name="me_remove_picture">Remove profile picture</string>
+    <string name="me_error_read">The picture could not be read.</string>
+    <string name="me_error_video_too_large">Choose a video under 30 MB.</string>
+    <string name="me_error_save">The picture could not be saved.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_back_cd">Back to Me</string>
+    <string name="settings_clear_cache">Clear cache</string>
+    <string name="settings_calculating">Calculating…</string>
+    <string name="settings_logs">Logs</string>
+    <string name="settings_logs_desc">Diagnostics and cleanup</string>
+    <string name="settings_licences">Licences</string>
+    <string name="settings_about">About Aurora</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_clear_confirm">Clear generated cache files? Projects and original media are kept.</string>
+    <string name="settings_cleared">Cleared %1$s</string>
+
+    <!-- Logs -->
+    <string name="logs_title">Logs</string>
+    <string name="log_details_title">Log details</string>
+
+    <!-- About -->
+    <string name="about_title">About Aurora</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_blurb">A free video editor that keeps your work on your phone. Built on Concat\'s engine; free software under the GNU Affero General Public License, version 3 or later.</string>
+    <string name="about_disclaimer">Not affiliated with or endorsed by ByteDance or CapCut.</string>
+    <string name="about_source_code">Source code</string>
+
+    <!-- Licences (the licence and product names themselves stay as they are) -->
+    <string name="licences_title">Licences</string>
+    <string name="licences_capcraft">CapCraft</string>
+    <string name="licences_agpl">GNU Affero General Public License</string>
+    <string name="licences_engine_notices">Engine third-party notices</string>
+    <string name="licences_lucide">Lucide icons</string>
+    <string name="licences_material">Material Symbols</string>
+
+    <!-- Sheets shared across the home screens -->
+    <string name="rename_title">Rename</string>
+    <string name="rename_confirm">Confirm</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close_cd">Close</string>
+    <string name="common_back_cd">Back</string>
 </resources>
