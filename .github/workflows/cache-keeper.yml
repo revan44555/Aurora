@@ -1,0 +1,57 @@
+name: Cache Keeper
+
+# GitHub evicts Actions caches that are not accessed for 7 days. The FFmpeg and
+# sherpa-onnx Android artifacts cost minutes of source compilation and the android
+# job only runs when related paths change, so the caches can sit untouched past
+# that window and the next build pays a full rebuild. Restoring them here weekly
+# resets the eviction clock; a miss is reported instead of rebuilt because the
+# next real Verify/Release run recreates the entry with its build toolchain.
+on:
+  schedule:
+    # Off the top of the hour to reduce scheduler contention (see ci-watch.yml).
+    - cron: '43 3 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  NDK_VERSION: 29.0.14206865
+
+jobs:
+  refresh:
+    name: Touch native artifact caches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: sherpa-version
+        name: Resolve sherpa-onnx version
+        run: |
+          version="$(sed -n '/name = "sherpa-onnx-sys"/,/^$/s/^version = "\(.*\)"/\1/p' src/Cargo.lock)"
+          test -n "$version"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - id: ffmpeg
+        uses: actions/cache/restore@v5
+        with:
+          path: src/vendor/ffmpeg/aarch64-linux-android
+          key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
+
+      - id: sherpa
+        uses: actions/cache/restore@v5
+        with:
+          path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
+          key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
+
+      - name: Report
+        run: |
+          {
+            echo "## Cache Keeper"
+            echo
+            echo "- FFmpeg (aarch64-linux-android): ${{ steps.ffmpeg.outputs.cache-hit == 'true' && 'refreshed' || 'MISS (next Verify/Release run rebuilds and saves it)' }}"
+            echo "- sherpa-onnx (arm64-v8a): ${{ steps.sherpa.outputs.cache-hit == 'true' && 'refreshed' || 'MISS (next Verify/Release run rebuilds and saves it)' }}"
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.ffmpeg.outputs.cache-hit }}" != "true" ] || [ "${{ steps.sherpa.outputs.cache-hit }}" != "true" ]; then
+            echo "::warning::A native artifact cache was missing; the next android job rebuilds it."
+          fi
