@@ -10,6 +10,9 @@ on:
   workflow_run:
     workflows: [Verify, Release]
     types: [completed]
+  # Poll outside the top of the hour to reduce GitHub schedule contention.
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 
 permissions:
   actions: read
@@ -35,6 +38,61 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           work="$RUNNER_TEMP/ci-watch"
           mkdir -p "$work"
+
+          # Scheduled sweeps detect runs stuck before workflow_run can fire.
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            gh api "repos/$repo/actions/runs?per_page=100" > "$work/runs.json"
+            now="$(date -u +%s)"
+            : > "$work/stale-runs.txt"
+            while IFS= read -r active_run; do
+              [ -n "$active_run" ] || continue
+              run_id="$(jq -r '.id' <<< "$active_run")"
+              run_name="$(jq -r '.name' <<< "$active_run")"
+              run_status="$(jq -r '.status' <<< "$active_run")"
+              run_branch="$(jq -r '.head_branch' <<< "$active_run")"
+              if [ "$run_status" = "queued" ]; then
+                reference_time="$(jq -r '.created_at' <<< "$active_run")"
+                threshold=900
+                threshold_label="15 minutes"
+              else
+                reference_time="$(jq -r '.run_started_at // .created_at' <<< "$active_run")"
+                threshold=2700
+                threshold_label="45 minutes"
+              fi
+              started="$(date -u -d "$reference_time" +%s)"
+              age="$((now - started))"
+              if [ "$age" -ge "$threshold" ]; then
+                printf '%s | run=%s | workflow=%s | branch=%s | status=%s | age=%sm | threshold=%s\n' \
+                  "$(jq -r '.html_url' <<< "$active_run")" "$run_id" "$run_name" "$run_branch" "$run_status" "$((age / 60))" "$threshold_label" \
+                  >> "$work/stale-runs.txt"
+              fi
+            done < <(jq -c '.workflow_runs[] |
+              select((.name == "Verify" or .name == "Release") and
+                (.head_branch == "main" or (.head_branch | startswith("v"))) and
+                (.status == "queued" or .status == "in_progress"))' "$work/runs.json")
+
+            stale_count="$(wc -l < "$work/stale-runs.txt" | tr -d ' ')"
+            {
+              echo "## CI Watch — active run sweep"
+              echo
+              echo "- Checked: $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+              echo "- Scope: Verify and Release on main/version tags"
+              echo "- Queued threshold: 15 minutes"
+              echo "- In-progress threshold: 45 minutes"
+              echo
+              if [ "$stale_count" -gt 0 ]; then
+                echo "### Stale active runs ($stale_count)"
+                cat "$work/stale-runs.txt"
+              else
+                echo "No active Verify/Release run exceeded its threshold."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            if [ "$stale_count" -gt 0 ]; then
+              while IFS= read -r line; do echo "::warning::CI Watch stale run: $line"; done < "$work/stale-runs.txt"
+            fi
+            exit 0
+          fi
 
           # On a workflow-file push, backfill the latest completed main Verify run.
           if [ -z "$UPSTREAM_RUN_ID" ]; then
