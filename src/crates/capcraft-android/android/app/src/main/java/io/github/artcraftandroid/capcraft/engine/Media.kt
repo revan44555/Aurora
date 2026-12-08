@@ -39,6 +39,11 @@ object Media {
     private const val STALE_RESERVATION_MS = 60_000L
     private val indexLock = Any()
 
+    /** Best-effort engine diagnostics; JVM unit tests run without the engine, so never let them fail. */
+    private fun reportEvent(event: String, details: String) {
+        runCatching { diagnosticEvent(event, details) }
+    }
+
     /** The file in a project's folder listing the phone's media brought into it, a URI a line. */
     const val IMPORTED = "imported.txt"
 
@@ -68,7 +73,7 @@ object Media {
         val inputRef = AtomicReference<InputStream?>(null)
         var cancellationHandle: kotlinx.coroutines.DisposableHandle? = null
         val cancellationSignal = CancellationSignal()
-        diagnosticEvent("media_import.start", "source=content_resolver")
+        reportEvent("media_import.start", "source=content_resolver")
         Log.i(TAG, "event=media_import.start source=content_resolver")
         try {
             heartbeat = CoroutineScope(Dispatchers.IO).launch {
@@ -82,7 +87,7 @@ object Media {
                         (previousStallEvent == 0L || now - previousStallEvent >= 30_000_000_000L)
                     ) {
                         lastStallEventNanos.set(now)
-                        diagnosticEvent(
+                        reportEvent(
                             "media_import.stall",
                             "phase=${phaseRef.get()} idle_ms=$idleMs bytes=${bytesCopiedForHeartbeat.get()}",
                         )
@@ -110,7 +115,7 @@ object Media {
             coroutineContext.ensureActive()
             val mimeElapsedMs = (SystemClock.elapsedRealtimeNanos() - mimeStarted) / 1_000_000L
             val extension = destination.extension.ifBlank { "unknown" }
-            diagnosticEvent(
+            reportEvent(
                 "media_import.metadata",
                 "mime=$mime extension=$extension display_name_ms=$nameElapsedMs mime_lookup_ms=$mimeElapsedMs",
             )
@@ -130,7 +135,7 @@ object Media {
             inputRef.set(openedInput.first)
             coroutineContext.ensureActive()
             val openElapsedMs = (SystemClock.elapsedRealtimeNanos() - openStarted) / 1_000_000L
-            diagnosticEvent(
+            reportEvent(
                 "media_import.input_opened",
                 "elapsed_ms=$openElapsedMs descriptor_cancellation=${openedInput.second}",
             )
@@ -183,7 +188,7 @@ object Media {
                         val elapsedMs = (now - copyStarted) / 1_000_000L
                         val throughputMbps = if (elapsedMs > 0) copiedBytes * 8.0 / (elapsedMs * 1000.0) else 0.0
                         val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
-                        diagnosticEvent(
+                        reportEvent(
                             "media_import.progress",
                             "bytes=$copiedBytes elapsed_ms=$elapsedMs throughput_mbps=$throughput " +
                                 "read_ms=${readNanos / 1_000_000L} write_ms=${writeNanos / 1_000_000L} " +
@@ -222,7 +227,7 @@ object Media {
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
             val throughputMbps = if (copyElapsedMs > 0) copiedBytes * 8.0 / (copyElapsedMs * 1000.0) else 0.0
             val throughput = "%.2f".format(java.util.Locale.US, throughputMbps)
-            diagnosticEvent(
+            reportEvent(
                 "media_import.completed",
                 "bytes=$copiedBytes total_ms=$elapsedMs name_ms=$nameElapsedMs mime_ms=$mimeElapsedMs " +
                     "open_ms=$openElapsedMs copy_ms=$copyElapsedMs index_ms=$indexElapsedMs " +
@@ -239,7 +244,7 @@ object Media {
             return requireNotNull(destination)
         } catch (error: Exception) {
             val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L
-            diagnosticEvent(
+            reportEvent(
                 "media_import.failed",
                 "phase=$phase elapsed_ms=$elapsedMs error=${error.javaClass.simpleName}",
             )
@@ -273,7 +278,7 @@ object Media {
                 imported += uri to importUri(context, projectPath, uri, recordInProject = true)
             }
             currentCoroutineContext().ensureActive()
-            diagnosticEvent(
+            reportEvent(
                 "media_import.batch_completed",
                 "items=${imported.size} bytes=${imported.sumOf { it.second.length() }}",
             )
@@ -283,12 +288,12 @@ object Media {
             runCatching { removeImportedUris(projectPath, imported.map { it.first.toString() }) }
                 .onFailure { rollbackError ->
                     error.addSuppressed(rollbackError)
-                    diagnosticEvent(
+                    reportEvent(
                         "media_import.index_rollback_failed",
                         "error=${rollbackError.javaClass.simpleName}",
                     )
                 }
-            diagnosticEvent(
+            reportEvent(
                 "media_import.batch_rolled_back",
                 "items=${imported.size} error=${error.javaClass.simpleName}",
             )
@@ -480,13 +485,14 @@ object Media {
                             }
                         }
                         if (repaired.isFailure) {
-                            diagnosticEvent(
+                            reportEvent(
                                 "media_import.recovery_index_failed",
                                 "error=${repaired.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"}",
                             )
                             return@forEach
                         }
-                        diagnosticEvent("media_import.recovered_commit", "index_repaired=true")
+                        marker.delete()
+                        reportEvent("media_import.recovered_commit", "index_repaired=true")
                     }
                 }
                 marker.delete()
@@ -516,7 +522,7 @@ object Media {
                 atomic.finishWrite(stream)
             } catch (error: Exception) {
                 atomic.failWrite(stream)
-                diagnosticEvent("media_import.index_rollback_failed", "error=${error.javaClass.simpleName}")
+                reportEvent("media_import.index_rollback_failed", "error=${error.javaClass.simpleName}")
                 throw error
             }
         }
@@ -544,7 +550,7 @@ object Media {
                 atomic.finishWrite(stream)
             } catch (error: Exception) {
                 atomic.failWrite(stream)
-                diagnosticEvent("media_import.index_failed", "error=${error.javaClass.simpleName}")
+                reportEvent("media_import.index_failed", "error=${error.javaClass.simpleName}")
                 throw error
             }
         }

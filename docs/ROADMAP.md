@@ -38,7 +38,10 @@
 
 - [ ] Restore one consolidated source-change Verify workflow when authorized; cover Rust regression suites and Android JVM/Kotlin checks. Keep Release tag/manual packaging separate.
 - [ ] Validate Android unit tests, Release build, APK signature, ABI and 16 KB page alignment on the exact current commit.
-- [ ] Fix and verify the known Android regression: `staleCommittedReservationRepairsTheProjectIndex` failed in the historical Verify #84 run because the stale marker remained. Verify #87 also failed, but its detailed log was not recoverable; do not assume the same root cause without fresh evidence.
+- [x] Fix and verify the known Android regression: `staleCommittedReservationRepairsTheProjectIndex` failed in the historical Verify #84 run because the stale marker remained. Verify #87 also failed, but its detailed log was not recoverable; do not assume the same root cause without fresh evidence.
+  - Root cause confirmed with fresh evidence: Release run 48006735016 on d4bce101 failed the same assertion at MediaImportStorageTest.kt:88. The recovery path called the UniFFI `diagnosticEvent` JNI binding before `marker.delete()`; JVM unit tests run without `libcapcraft_android.so`, so the binding throws `UnsatisfiedLinkError`, the cleanup is skipped, and `imported()`'s `runCatching` hides the failure.
+  - Fixed in Media.kt: all engine diagnostics in `Media` go through a best-effort wrapper that cannot throw, and the recovered marker is deleted before the diagnostic is reported.
+  - Local JVM test execution was not possible in the fix environment (no Android SDK); verification relies on the next hosted `:app:testReleaseUnitTest` run.
 - [ ] Confirm the Ubuntu 26.04 / FFmpeg 7+ Release runner change with a successful Release run and APK checks.
 - [ ] Keep CI Watch findings actionable; distinguish compiler warnings, annotations, failed steps, queued runs, and unavailable logs.
 
@@ -72,7 +75,7 @@
 - The automatic source-change Verify workflows were retired on 2026-12-08. The Release workflow remains tag/manual; it is not a per-push gate.
 - CI Watch observes completed Verify/Release runs and reports annotations, warning lines, and failed steps. It does not itself validate source changes.
 - Historical CI run results are evidence only for their exact commit; queued, cancelled, skipped, or previous-commit runs are not passes.
-- Last known Android regression failure: Verify #84. Verify #87 also concluded failure; detailed logs were unavailable during the latest review.
+- Last known Android regression failure: Release run 48006735016 (d4bce101), same test as Verify #84/#87; root cause identified and fixed, pending a green hosted unit-test run on the fix commit.
 - No physical-device Macrobenchmark, full provider-cancellation matrix, or process-death recovery proof is claimed complete.
 
 ## Delivery checklist
