@@ -60,6 +60,7 @@ jobs:
           workspaces: src
           key: release-rust-${{ env.NDK_VERSION }}
           cache-on-failure: true
+          add-job-id-key: false
 
       - name: Run Rust regression suites
         working-directory: src
@@ -136,7 +137,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
-          key: release-android-${{ env.NDK_VERSION }}
+          key: android-native-${{ env.NDK_VERSION }}
           cache-on-failure: true
 
       - name: Install cargo-ndk and the Android NDK
