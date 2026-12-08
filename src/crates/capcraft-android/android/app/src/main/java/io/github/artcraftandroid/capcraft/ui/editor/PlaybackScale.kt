@@ -48,8 +48,12 @@ private const val DROP_OVER_BUDGET_RATIO = 0.25
  */
 private const val CLIMB_COOLDOWN_MS = 30_000L
 
-/** The rung directly under [scale]: where playback drops when the deadline is missed. */
+/** The rung directly under [scale]: the gentle step a proven descent or a new session starts from. */
 internal fun rungDown(scale: Float): Float =
+    PLAYBACK_RUNGS.firstOrNull { it < scale - 0.001f } ?: scale
+
+/** The lowest rung under [scale]: where a pressure drop lands, one decisive step, not two stuttering ones. */
+internal fun rungFloor(scale: Float): Float =
     PLAYBACK_RUNGS.lastOrNull { it < scale - 0.001f } ?: scale
 
 /** The rung directly over [scale]: where a proven climb lands, never two rungs at once. */
@@ -99,7 +103,7 @@ internal class PlaybackScaleGovernor {
             averageRenderMs < budgetMs * CLIMB_BUDGET_SHARE && skippedFrames <= displayedFrames / 8
         return when {
             drops -> {
-                val target = rungDown(scale)
+                val target = rungFloor(scale)
                 if (target < scale) climbBlockedUntilMs[scale] = nowMs + CLIMB_COOLDOWN_MS
                 goodWindows = 0
                 ScaleDecision(target)
