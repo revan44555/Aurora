@@ -449,8 +449,14 @@ private fun rememberFrames(
             val frameClockSamples = ArrayList<Long>(128)
             var firstFrameLatencyMs = -1.0
             val frameBudgetNanos = (den.toDouble() * 1_000_000_000.0 / num.toDouble()).toLong().coerceAtLeast(1L)
+            // This context is the application context, and Android 15 throws from
+            // Context.getDisplay on it; the display manager is the way that always works.
             val displayRefreshRateHz = if (android.os.Build.VERSION.SDK_INT >= 30) {
-                context.display?.refreshRate?.toDouble()?.takeIf { it > 0.0 } ?: 60.0
+                runCatching {
+                    val display = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+                        ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                    display?.refreshRate?.toDouble()?.takeIf { it > 0.0 }
+                }.getOrNull() ?: 60.0
             } else {
                 60.0
             }
