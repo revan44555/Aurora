@@ -1062,8 +1062,12 @@ impl WgpuCompositor {
             let info = adapter.get_info();
             // The pipeline cache is the application's job on phone Vulkan
             // drivers (see `pipeline_cache`); a backend without the feature
-            // would refuse every device that asked for it.
-            let required_features = if info.backend == wgpu::Backend::Vulkan {
+            // would refuse every device that asked for it, and Mesa's
+            // software Vulkan driver - the CI's - dies on it (Verify
+            // 48041927639 died at its first device). Hardware only.
+            let required_features = if info.backend == wgpu::Backend::Vulkan
+                && info.device_type != wgpu::DeviceType::Cpu
+            {
                 wgpu::Features::PIPELINE_CACHE
             } else {
                 wgpu::Features::empty()
