@@ -98,4 +98,3 @@ pub(super) fn wav_data_range(bytes: &[u8]) -> Option<(usize, usize)> {
     }
     None
 }
-

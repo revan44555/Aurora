@@ -270,4 +270,3 @@ pub(super) fn track_of(keys: &[GainKey]) -> Track {
             .collect(),
     )
 }
-

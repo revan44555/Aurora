@@ -65,11 +65,11 @@
 mod pcm;
 mod spec;
 
-pub use spec::{BusMix, BusSpec, ClipSpec, GainKey, audible, with_sound_layers};
 use pcm::Pcm;
 #[cfg(test)]
 use pcm::wav_data_range;
 use spec::track_of;
+pub use spec::{BusMix, BusSpec, ClipSpec, GainKey, audible, with_sound_layers};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
