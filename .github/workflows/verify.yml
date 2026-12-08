@@ -226,17 +226,23 @@ jobs:
           cache-on-failure: true
           add-job-id-key: false
 
-      - name: FFmpeg for Android (cache)
+      - name: FFmpeg for Android (restore)
         id: ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
-          save-always: true
 
       - name: Build FFmpeg for Android
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: src/scripts/ffmpeg-mobile.sh aarch64-linux-android
+
+      - name: FFmpeg for Android (save)
+        if: always() && steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: src/vendor/ffmpeg/aarch64-linux-android
+          key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
 
       - id: sherpa-version
         name: Resolve sherpa-onnx version
@@ -245,17 +251,23 @@ jobs:
           test -n "$version"
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
-      - name: sherpa-onnx runtime (cache)
+      - name: sherpa-onnx runtime (restore)
         id: sherpa
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
-          save-always: true
 
       - name: Build sherpa-onnx for Android
         if: steps.sherpa.outputs.cache-hit != 'true'
         run: src/scripts/sherpa-mobile.sh aarch64-linux-android
+
+      - name: sherpa-onnx runtime (save)
+        if: always() && steps.sherpa.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
+          key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
 
       - name: Android regression tests
         working-directory: src
