@@ -125,9 +125,10 @@ jobs:
         run: src/scripts/sherpa-mobile.sh aarch64-linux-android
 
       - name: Android unit tests and Kotlin compilation
-        working-directory: src/crates/capcraft-android/android
+        working-directory: src
         run: |
-          eval "$(../../scripts/mobile-env.sh aarch64-linux-android)"
+          eval "$(scripts/mobile-env.sh aarch64-linux-android)"
+          cd crates/capcraft-android/android
           ./gradlew :app:testReleaseUnitTest :macrobenchmark:compileReleaseKotlin --no-daemon
 
       - name: Record validation identity
