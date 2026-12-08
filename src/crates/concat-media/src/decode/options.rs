@@ -369,7 +369,7 @@ impl ColorSignal {
             _ => "auto",
         };
         let matrix = match self.matrix {
-            Space::BT2020NCL => "bt2020nc",
+            Space::BT2020NCL => "bt2020",
             Space::BT2020CL => "bt2020c",
             Space::BT709 => "bt709",
             _ => "auto",
@@ -408,7 +408,7 @@ impl ColorSignal {
         let matrix = match self.matrix {
             Space::BT2020CL => "bt2020c",
             Space::BT709 => "bt709",
-            _ => "bt2020nc",
+            _ => "bt2020",
         };
         let range = match self.range {
             Range::JPEG => "pc",

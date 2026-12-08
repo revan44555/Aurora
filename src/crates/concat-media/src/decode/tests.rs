@@ -199,7 +199,17 @@
         assert!(hdr.is_wide() && hdr.is_hdr());
         let spec = video_filter(0, &options, 640, 360, Some(&hdr));
         assert!(spec.starts_with("scale=640:360:flags=bilinear:in_primaries=bt2020:in_transfer=smpte2084:in_color_matrix=bt2020nc:in_range=tv:out_primaries=bt709"), "{spec}");
+        assert!(spec.contains(":in_color_matrix=bt2020:"), "{spec}");
+        assert!(!spec.contains("bt2020nc"), "{spec}");
         assert!(spec.contains("intent=perceptual,format=rgba"), "{spec}");
+
+        // The deep GPU path uses the same scale filter. FFmpeg 8.0's
+        // scale option table names BT.2020 non-constant-luminance "bt2020";
+        // "bt2020nc" was added as an alias later.
+        let deep = DecodeOptions::default().deep(true);
+        let deep_spec = video_filter(0, &deep, 640, 360, Some(&hdr));
+        assert!(deep_spec.contains(":in_color_matrix=bt2020:"), "{deep_spec}");
+        assert!(!deep_spec.contains("bt2020nc"), "{deep_spec}");
         // wide gamut with an SDR curve converts too, and the untagged
         // half of it is left to the frames
         let wide = ColorSignal {

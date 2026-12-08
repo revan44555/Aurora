@@ -585,3 +585,17 @@ These are source-level findings and researched designs, not implemented fixes. N
 ### Current CI policy (owner decision, 2026-12-08)
 
 One consolidated `Verify` workflow is explicitly authorized for source changes. Do not create a separate overlapping export workflow. Keep Release tag/manual packaging behavior unchanged; use one exact-SHA push-triggered verification run, inspect it to completion, and do not dispatch duplicates.
+
+
+## CI failure investigation — FFmpeg 8.0 BT.2020 matrix spelling (2026-12-08)
+
+The consolidated verification workflow exposed two HDR decode failures in `concat-media`: the normal HDR-to-BT.709 path and the deep HDR GPU-preserving path both failed while validating the filter graph with `Invalid argument`. The generated `scale` options used `in_color_matrix=bt2020nc` for BT.2020 non-constant-luminance input (and the deep path used the same spelling). The FFmpeg 8.0.3 `scale` filter documentation lists the accepted matrix value as `bt2020`; its tagged `n8.0.3` `vf_scale.c` option table likewise exposes `bt2020` and not `bt2020nc`. Later FFmpeg source adds `bt2020nc` as an alias. This is a version-compatibility defect in the generated filter string, not a missing package and not the `intent=perceptual` option (which is a libswscale option).
+
+**Fix:** emit `bt2020` for BT.2020 NCL in both `ColorSignal::bt709_args` and `ColorSignal::native_args`. Preserve `bt2020c` for constant-luminance metadata rather than silently mislabelling it as NCL; this value requires a separate capability/compatibility path and must not be represented as equivalent. Add direct assertions for both ordinary and deep filter strings and keep the two file-backed HDR tests as runtime regression coverage.
+
+References:
+- FFmpeg 8.0.3 scale filter accepted matrix values: https://ayosec.github.io/ffmpeg-filters-docs/8.0/Filters/Video/scale.html
+- FFmpeg 8.0.3 tagged scale filter source: https://github.com/FFmpeg/FFmpeg/blob/n8.0.3/libavfilter/vf_scale.c
+- Later FFmpeg scale option table includes the `bt2020nc` alias: https://ffmpeg.org/doxygen/8.1/vf__scale_8c_source.html
+
+This is a source-level diagnosis and patch proposal until the exact-SHA Actions run passes. Do not mark the HDR issue complete before the HDR runtime tests and the full consolidated verification workflow finish successfully.
