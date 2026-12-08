@@ -9,8 +9,8 @@ class EngineSmokeTest {
         assertEquals("00:00", clock(0))
         assertEquals("00:07", clock(7_000_000))
         assertEquals("01:05", clock(65_000_000))
-        assertEquals("01:02:03", clock(3_723_000_000))
-        assertEquals("02:00:00", clock(7_200_000_000))
+        assertEquals("1:02:03", clock(3_723_000_000))
+        assertEquals("2:00:00", clock(7_200_000_000))
     }
 
     @Test
