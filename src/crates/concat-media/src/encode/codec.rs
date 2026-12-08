@@ -344,6 +344,10 @@ pub struct EncodeOptions {
     /// For an export going again after the hardware encoder stopped taking
     /// frames part way through (see [`Error::Stalled`]); off otherwise.
     pub software_only: bool,
+    /// A software component not to open: the one that went quiet part way
+    /// through the last try, passed over so the next try opens another
+    /// (see [`Error::Stalled`]). A name alone; nothing else changes.
+    pub avoid_component: Option<String>,
 }
 
 impl Default for EncodeOptions {
@@ -359,6 +363,7 @@ impl Default for EncodeOptions {
             hardware: true,
             threads: 0,
             software_only: false,
+            avoid_component: None,
         }
     }
 }

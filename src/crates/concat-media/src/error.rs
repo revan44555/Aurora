@@ -124,4 +124,17 @@ impl Error {
     pub fn stalled_on_hardware(&self) -> bool {
         matches!(self, Error::Stalled { hardware: true, .. })
     }
+
+    /// Whether this is the CPU's encoder having stopped part way through
+    /// - on a phone, Android's own software component, which a second try
+    /// can pass over for another (see [`Error::Stalled`]).
+    pub fn stalled_on_software(&self) -> bool {
+        matches!(
+            self,
+            Error::Stalled {
+                hardware: false,
+                ..
+            }
+        )
+    }
 }

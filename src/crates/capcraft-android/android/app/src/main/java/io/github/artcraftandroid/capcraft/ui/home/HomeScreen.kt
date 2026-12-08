@@ -90,6 +90,7 @@ import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.MaterialIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
+import io.github.artcraftandroid.capcraft.ui.common.LastSession
 import io.github.artcraftandroid.capcraft.ui.common.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -326,6 +327,13 @@ fun HomeScreen(
     var photoTools by remember { mutableStateOf(false) }
     // Shoot and record: the phone's camera records into our cache, and what it records starts a project
     val homeContext = LocalContext.current
+    // a run that died with the editor in hand says so once; every edit had been saved as it was made
+    LaunchedEffect(Unit) {
+        LastSession.unfinished(homeContext)?.let { project ->
+            val name = java.io.File(project).nameWithoutExtension
+            message = "Last time the app closed unexpectedly while \"$name\" was open. Your edits were saved."
+        }
+    }
     var capture by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { recorded ->
         val uri = capture

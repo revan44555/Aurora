@@ -185,6 +185,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             val s = opened.getOrThrow()
             session = s
             timeline = withContext(Threads.commands) { s.view() }
+            io.github.artcraftandroid.capcraft.ui.common.LastSession.opened(getApplication(), path)
             // a photo project opened again exports a picture, as it did when it was made
             if (java.io.File(path, PHOTO_MARK).exists()) {
                 photoTab = true
@@ -634,6 +635,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** The size the preview's rest worked out for the first playing frame; play warms the codec with it before the clock starts. */
     var warmSize: Pair<Int, Int>? = null
+
+    /** A knob is being dragged: the paused preview follows it at playback's scale, so the picture keeps up with the finger. */
+    var adjusting by mutableStateOf(false)
 
     /** Moves the playhead (scrubbing): playback stops, the player follows. */
     fun scrub(to: Long) {
@@ -1097,6 +1101,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         return result.fold(
             onSuccess = {
                 session = null
+                io.github.artcraftandroid.capcraft.ui.common.LastSession.closed(getApplication())
                 true
             },
             onFailure = {
@@ -1138,6 +1143,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 cleanupStep("save") { s.save() }
                 cleanupStep("clear_playback") { clearPlayback() }
                 cleanupStep("destroy") { s.destroy() }
+                io.github.artcraftandroid.capcraft.ui.common.LastSession.closed(getApplication())
                 diagnosticEvent("editor.cleanup_finished", "session_present=true")
             }
         }

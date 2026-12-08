@@ -108,6 +108,7 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
                 scope.launch {
                     saveCover(vm)
                     vm.saveNow()
+                    io.github.artcraftandroid.capcraft.ui.common.LastSession.closed(app)
                 }
             }
         }
@@ -296,7 +297,7 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
                     .coerceIn(0.5f, 1f),
             )
         }
-        val effectiveScale = if (vm.playing) playbackScale else 1f
+        val effectiveScale = if (vm.playing || vm.adjusting) playbackScale else 1f
         val frameW = ((baseFrameW * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((baseFrameH * effectiveScale).roundToInt() / 2 * 2).coerceAtLeast(2)
         val image = rememberFrames(vm, frameW, frameH, effectiveScale, appContext) { scale ->

@@ -385,6 +385,7 @@
             hardware: false,
             threads: 0,
             software_only: false,
+            avoid_component: None,
         };
         let mut encoder = Encoder::create_tagged(
             &path,

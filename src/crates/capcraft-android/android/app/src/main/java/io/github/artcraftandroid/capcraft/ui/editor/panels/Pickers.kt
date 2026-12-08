@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -753,6 +754,15 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
         heldJob?.cancel()
         heldJob = null
         sendHeld()
+        vm.adjusting = false
+    }
+
+    // a sheet or the panel leaving composition mid-drag would leave the preview at the drag's scale for good
+    DisposableEffect(target?.id) {
+        onDispose {
+            heldJob?.cancel()
+            vm.adjusting = false
+        }
     }
 
     /** Sets knobs of [pkg] (null clears one) on the selected picture, or starts an adjustment layer when there is none. */
@@ -767,6 +777,7 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
             return
         }
         if (values.isEmpty()) return
+        vm.adjusting = true
         heldGesture.value = gesture ?: heldGesture.value
         heldKeys.value = heldKeys.value + values.mapValues { (key, v) -> pkg to v }
         if (heldJob?.isActive == true) return

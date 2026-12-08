@@ -449,10 +449,14 @@ fn allowed_attempts(
     options: &EncodeOptions,
 ) -> impl Iterator<Item = Attempt> {
     let software_only = options.software_only;
+    let avoid = options.avoid_component.as_deref();
     attempts(encoder_name)
         .iter()
         .copied()
-        .filter(move |attempt| !software_only || attempt.in_software(encoder_name))
+        .filter(move |attempt| {
+            !matches!(attempt, Attempt::Component(name) if Some(*name) == avoid)
+                && (!software_only || attempt.in_software(encoder_name))
+        })
 }
 
 /// The most a plain ask puts on a phone's chip, in kb/s: room for a clean
@@ -905,6 +909,10 @@ pub struct Encoder {
     /// as the name's family: `h264_mediacodec` asked for Android's own
     /// component by name encodes on the CPU.
     hardware: bool,
+    /// The Android component the work is on, when it is one: the name a
+    /// second try passes over should this one go quiet (see
+    /// [`Error::Stalled`]).
+    component: Option<&'static str>,
     /// The range every converted frame is stamped with, matching the
     /// stream's tag and the scaler's conversion.
     color_range: ffmpeg::color::Range,
@@ -1241,7 +1249,11 @@ impl Encoder {
                             log::warn!("{name} opened only when asked {attempt:?}");
                         }
                         let hardware = !attempt.in_software(name);
-                        opened = Some((name, codec, encoder, pixel_format, hardware));
+                        let component = match attempt {
+                            Attempt::Component(name) => Some(name),
+                            Attempt::AsAsked | Attempt::Plain => None,
+                        };
+                        opened = Some((name, codec, encoder, pixel_format, hardware, component));
                         break 'encoders;
                     }
                     Err(error) => {
@@ -1251,7 +1263,7 @@ impl Encoder {
                 }
             }
         }
-        let Some((encoder_name, codec, encoder, pixel_format, hardware)) = opened else {
+        let Some((encoder_name, codec, encoder, pixel_format, hardware, component)) = opened else {
             // Nothing was even tried when the CPU alone was asked for and
             // every linked encoder is hardware.
             return Err(failure.unwrap_or_else(|| Error::Missing {
@@ -1373,6 +1385,7 @@ impl Encoder {
             finished: false,
             encoder_name,
             hardware,
+            component,
             color_range: options.color_range.as_ffmpeg(),
             deep,
             light: pq.then(LightLevel::new),
@@ -1389,6 +1402,11 @@ impl Encoder {
     /// component, whatever the encoder's name.
     pub fn on_hardware(&self) -> bool {
         self.hardware
+    }
+
+    /// The Android component the work is on, when it is one.
+    pub fn component(&self) -> Option<&'static str> {
+        self.component
     }
 
     /// How many frames have been accepted so far.

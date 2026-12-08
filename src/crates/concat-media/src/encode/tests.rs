@@ -257,6 +257,7 @@
             hardware: false,
             threads: 0,
             software_only: false,
+            avoid_component: None,
         };
         let rate = FrameRate::new(concat_core::time::Rational::new(25, 1));
         const FRAMES: u32 = 150;
@@ -554,6 +555,39 @@
         );
         every.hardware = false;
         assert_eq!(asked("hevc_nvenc", &every), [Attempt::AsAsked]);
+        // A component the last try went quiet on is not asked again, the
+        // others still are.
+        let past = EncodeOptions {
+            software_only: true,
+            avoid_component: Some("c2.android.avc.encoder".to_owned()),
+            ..EncodeOptions::default()
+        };
+        assert_eq!(
+            asked("h264_mediacodec", &past),
+            [Attempt::Component("OMX.google.h264.encoder")]
+        );
+        let past_both = EncodeOptions {
+            software_only: true,
+            avoid_component: Some("OMX.google.h264.encoder".to_owned()),
+            ..EncodeOptions::default()
+        };
+        assert_eq!(
+            asked("h264_mediacodec", &past_both),
+            [Attempt::Component("c2.android.avc.encoder")]
+        );
+        // An avoided name nothing opens as leaves every software way.
+        let past_none = EncodeOptions {
+            software_only: true,
+            avoid_component: Some("c2.android.hevc.encoder".to_owned()),
+            ..EncodeOptions::default()
+        };
+        assert_eq!(
+            asked("h264_mediacodec", &past_none),
+            [
+                Attempt::Component("c2.android.avc.encoder"),
+                Attempt::Component("OMX.google.h264.encoder"),
+            ]
+        );
         // What each way comes to: the chip, or the CPU.
         assert!(!Attempt::AsAsked.in_software("h264_mediacodec"));
         assert!(!Attempt::Plain.in_software("h264_mediacodec"));
@@ -573,12 +607,15 @@
         };
         assert!(stall(true).stalled_on_hardware());
         assert!(!stall(false).stalled_on_hardware());
+        assert!(stall(false).stalled_on_software());
+        assert!(!stall(true).stalled_on_software());
         let other = Error::Ffi {
             operation: "encode",
             path: PathBuf::from("out.mp4"),
             detail: "Generic error in an external library".to_owned(),
         };
         assert!(!other.stalled_on_hardware());
+        assert!(!other.stalled_on_software());
         // Said as every other failure to encode is, so the words a person
         // reads are the same ones they reported.
         assert_eq!(
@@ -888,6 +925,7 @@
                     hardware: true,
                     threads: 0,
                     software_only: false,
+                    avoid_component: None,
                 };
                 let mut encoder = Encoder::create(&path, 64, 64, FrameRate::THIRTY, &options)
                     .unwrap_or_else(|error| panic!("{} {ten_bit}: {error}", codec.label()));
@@ -933,6 +971,7 @@
             hardware: true,
             threads: 0,
             software_only: false,
+            avoid_component: None,
         };
         let refused = std::env::temp_dir().join("concat-encode-hdr-h264.mp4");
         assert!(

@@ -1263,41 +1263,30 @@
     /// tried (#491).
     #[test]
     fn a_stalled_hardware_encoder_is_given_one_more_go_in_software() {
-        let stall = |hardware| concat_media::Error::Stalled {
-            operation: "encode",
-            path: "out.mp4".into(),
-            detail: "the encoder took no frame for 10 seconds".to_owned(),
-            hardware,
-        };
-        // Exercise the same error-to-retry classification used by the
-        // encoder worker: the message is preserved and only a hardware
-        // stall is eligible for one software-encoder retry.
-        let retry = |error: &concat_media::Error,
-                     options: &mut EncodeOptions,
-                     frame,
-                     total| {
-            let message = error.to_string();
-            again_in_software(
-                &message,
-                error.stalled_on_hardware(),
-                options,
-                frame,
-                total,
-            )
+        let failure = |stalled_on_hardware: bool,
+                       stalled_on_software: bool,
+                       opened_component: Option<String>| EncoderFailure {
+            frame: 120,
+            message: "encode failed for out.mp4: the encoder took no frame for 10 seconds"
+                .to_owned(),
+            stalled_on_hardware,
+            stalled_on_software,
+            opened_component,
         };
 
         let mut options = EncodeOptions::default();
-        retry(&stall(true), &mut options, 120, 480)
+        again_in_software(&failure(true, false, None), &mut options, 480)
             .expect("the first stall on hardware goes again");
         assert!(options.software_only, "and goes again on the CPU");
+        assert!(options.avoid_component.is_none());
 
         // Once: a stall on the CPU, or anything else, then fails.
-        let error = retry(&stall(false), &mut options, 30, 480)
+        let error = again_in_software(&failure(false, true, None), &mut options, 480)
             .expect_err("the CPU stalling too ends the export");
         assert!(error.contains("software encoder"), "{error}");
         assert!(error.contains("took no frame for 10 seconds"), "{error}");
         assert!(options.software_only);
-        let error = retry(&stall(true), &mut options, 30, 480)
+        let error = again_in_software(&failure(true, false, None), &mut options, 480)
             .expect_err("never a third pass, whatever the encoder says");
         assert!(error.contains("software encoder failed"), "{error}");
 
@@ -1305,17 +1294,53 @@
         // said as it always was.
         let mut cpu_first = EncodeOptions::default();
         assert_eq!(
-            retry(&stall(false), &mut cpu_first, 30, 480),
+            again_in_software(&failure(false, true, None), &mut cpu_first, 480),
             Err("encode failed for out.mp4: the encoder took no frame for 10 seconds".to_owned())
         );
-        let refused = concat_media::Error::Ffi {
-            operation: "write packet",
-            path: "out.mp4".into(),
-            detail: "No space left on device".to_owned(),
+        let refused = EncoderFailure {
+            frame: 30,
+            message: "write packet failed for out.mp4: No space left on device".to_owned(),
+            stalled_on_hardware: false,
+            stalled_on_software: false,
+            opened_component: None,
         };
         let mut options = EncodeOptions::default();
-        assert!(retry(&refused, &mut options, 30, 480).is_err());
+        assert!(again_in_software(&refused, &mut options, 480).is_err());
         assert!(!cpu_first.software_only && !options.software_only);
+    }
+
+    /// A phone whose chip would not open at all encodes on Android's own
+    /// software component; should that go quiet part way through, the
+    /// export goes once more past it, on another component, rather than
+    /// ending on an encoder it never wanted (#491).
+    #[test]
+    fn a_stalled_software_component_is_passed_over_for_its_fellow() {
+        let component_stall = EncoderFailure {
+            frame: 120,
+            message: "encode failed for out.mp4: the encoder took no frame for 10 seconds"
+                .to_owned(),
+            stalled_on_hardware: false,
+            stalled_on_software: true,
+            opened_component: Some("c2.android.avc.encoder".to_owned()),
+        };
+        let mut options = EncodeOptions::default();
+        again_in_software(&component_stall, &mut options, 480)
+            .expect("the component's stall goes again");
+        assert!(options.software_only, "and on the CPU alone");
+        assert_eq!(
+            options.avoid_component.as_deref(),
+            Some("c2.android.avc.encoder"),
+            "the quiet component is never asked again"
+        );
+
+        // And once only: the second component stalling ends the export.
+        let second = EncoderFailure {
+            opened_component: Some("OMX.google.h264.encoder".to_owned()),
+            ..component_stall
+        };
+        let error = again_in_software(&second, &mut options, 480)
+            .expect_err("never a third pass");
+        assert!(error.contains("software encoder failed"), "{error}");
     }
 
     /// Only Linux is told to install a software renderer: a phone has

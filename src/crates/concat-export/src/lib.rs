@@ -1183,6 +1183,8 @@ struct EncoderFailure {
     frame: i64,
     message: String,
     stalled_on_hardware: bool,
+    stalled_on_software: bool,
+    opened_component: Option<String>,
 }
 
 struct EncoderWriter {
@@ -1233,6 +1235,7 @@ impl EncoderWriter {
                 };
                 let name = encoder.encoder_name().to_owned();
                 let hardware = encoder.on_hardware();
+                let component = encoder.component().map(str::to_owned);
                 let accepts_nv12 = encoder.accepts_nv12();
                 if opened.send(Ok((name, hardware, accepts_nv12))).is_err() {
                     return;
@@ -1261,6 +1264,8 @@ impl EncoderWriter {
                                         frame: -1,
                                         message: error.to_string(),
                                         stalled_on_hardware: error.stalled_on_hardware(),
+                                        stalled_on_software: error.stalled_on_software(),
+                                        opened_component: component.clone(),
                                     });
                             }
                             return;
@@ -1278,6 +1283,8 @@ impl EncoderWriter {
                                 frame,
                                 message: error.to_string(),
                                 stalled_on_hardware: error.stalled_on_hardware(),
+                                stalled_on_software: error.stalled_on_software(),
+                                opened_component: component.clone(),
                             });
                         return;
                     }
@@ -1347,6 +1354,8 @@ impl EncoderWriter {
                 frame,
                 message: "the encoder worker stopped without reporting an error".into(),
                 stalled_on_hardware: false,
+                stalled_on_software: false,
+                opened_component: None,
             })
     }
 
@@ -1360,6 +1369,8 @@ impl EncoderWriter {
                 frame: total_frames,
                 message: "the encoder worker panicked".into(),
                 stalled_on_hardware: false,
+                stalled_on_software: false,
+                opened_component: None,
             });
         }
         let failure = self
@@ -2087,6 +2098,7 @@ fn render_picture(
         hardware: true,
         threads: 0,
         software_only: false,
+        avoid_component: None,
     };
     // An HDR file comes out of the compositor as its signal, sixteen bits a
     // channel; anything else, SDR - an HDR timeline's tone-mapped.
@@ -2404,13 +2416,7 @@ fn render_picture(
                         &transitions,
                     )?;
                 }
-                again_in_software(
-                    &error.message,
-                    error.stalled_on_hardware,
-                    &mut options,
-                    error.frame,
-                    total_frames,
-                )?;
+                again_in_software(&error, &mut options, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
             }
@@ -2500,13 +2506,7 @@ fn render_picture(
                     &transitions,
                 )?;
             }
-            again_in_software(
-                &error.message,
-                error.stalled_on_hardware,
-                &mut options,
-                error.frame,
-                total_frames,
-            )?;
+            again_in_software(&error, &mut options, total_frames)?;
             reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
             continue 'pass;
         }
@@ -2517,13 +2517,7 @@ fn render_picture(
                 return Ok(());
             }
             Err(error) => {
-                again_in_software(
-                    &error.message,
-                    error.stalled_on_hardware,
-                    &mut options,
-                    error.frame,
-                    total_frames,
-                )?;
+                again_in_software(&error, &mut options, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
             }
         }
@@ -2641,32 +2635,45 @@ fn collect_gpu_frames(
 /// through: from the first frame, once, the count back at nothing.
 pub const RENDERING_IN_SOFTWARE: &str = "rendering in software";
 
-/// Whether an export goes again after its encoder failed with `error`,
-/// `frame` frames of `total` in, having opened it with `options`: once,
-/// and only when it was the platform's hardware encoder that stopped
-/// taking frames (#491) - a phone's chip that took the export's settings
-/// and then went quiet. `options` is then set to the CPU's encoder alone,
+/// Whether an export goes again after its encoder failed, `failure` being
+/// what the worker reported and `frame` frames of `total` in, having
+/// opened it with `options`: once. A stall on the platform's hardware
+/// encoder - a phone's chip that took the export's settings and then went
+/// quiet (#491) - goes again on the CPU's encoder alone. A stall on one
+/// of Android's own software components - the chip having refused to
+/// open at all, which leaves the component doing the work - goes again
+/// past it, on another. Either way `options` is set for the second pass
 /// and the export starts again from its first frame. Anything else ends
 /// the export with its reason.
 fn again_in_software(
-    message: &str,
-    stalled_on_hardware: bool,
+    failure: &EncoderFailure,
     options: &mut EncodeOptions,
-    frame: i64,
     total: i64,
 ) -> Result<(), String> {
-    if options.software_only || !stalled_on_hardware {
-        return Err(if options.software_only {
-            format!("the software encoder failed: {message}")
-        } else {
-            message.to_owned()
-        });
+    if options.software_only {
+        return Err(format!("the software encoder failed: {}", failure.message));
     }
-    log::warn!(
-        "export: {message}, {frame} frames of {total} in; starting again on the software encoder"
-    );
-    options.software_only = true;
-    Ok(())
+    let frame = failure.frame;
+    if failure.stalled_on_hardware {
+        log::warn!(
+            "export: {}, {frame} frames of {total} in; starting again on the software encoder",
+            failure.message
+        );
+        options.software_only = true;
+        return Ok(());
+    }
+    if failure.stalled_on_software {
+        if let Some(component) = &failure.opened_component {
+            log::warn!(
+                "export: {}, {frame} frames of {total} in; starting again past the {component}",
+                failure.message
+            );
+            options.software_only = true;
+            options.avoid_component = Some(component.clone());
+            return Ok(());
+        }
+    }
+    Err(failure.message.clone())
 }
 
 /// How many frames apart an export says how far it has got, at most.
