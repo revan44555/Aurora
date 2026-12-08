@@ -128,7 +128,7 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
 
     fun export() {
         vm.stop()
-        if ((vm.timeline?.durationUs ?: 0L) <= 0L) vm.message = stringResource(R.string.edit_add_media_first) else exporting = true
+        if ((vm.timeline?.durationUs ?: 0L) <= 0L) vm.message = vm.text(R.string.edit_add_media_first) else exporting = true
     }
 
     BackHandler {

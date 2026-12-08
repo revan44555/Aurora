@@ -77,7 +77,7 @@ fun AudioEffectsPanel(vm: EditorViewModel) {
         vm.patch(clip.id, JSONObject().put("filters", next))
     }
 
-    PanelFrame("Audio effects", vm, tall = true, titleOnTop = true, header = {
+    PanelFrame(stringResource(R.string.dock_audio_effects), vm, tall = true, titleOnTop = true, header = {
         Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("Voice filters", "Voice characters").forEachIndexed { i, name ->
                 val on = i == tab && query.isBlank()

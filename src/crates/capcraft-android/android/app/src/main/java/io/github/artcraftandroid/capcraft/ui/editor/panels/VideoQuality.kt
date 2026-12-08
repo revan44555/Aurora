@@ -67,17 +67,17 @@ private const val QUALITY = "capcraftQuality"
 private const val ENHANCE_SHARPEN = 20.0
 private const val ENHANCE_CLEAN = 30.0
 
-private class QualityTool(val key: String, val label: String, val icon: ImageVector)
+private class QualityTool(val key: String, val label: Int, val icon: ImageVector)
 
 private val TOOLS = listOf(
-    QualityTool("enhance", "Auto enhance", LucideIcons.WandSparkles),
-    QualityTool("hd", "Enhance quality", MaterialIcons.Hd),
-    QualityTool("noise", "Reduce image noise", MaterialIcons.Grain),
-    QualityTool("auto", "Auto adjust", LucideIcons.Palette),
-    QualityTool("stabilize", "Stabilize", LucideIcons.Vibrate),
-    QualityTool("flow", "Optical flow", LucideIcons.Layers),
-    QualityTool("superres", "Super resolution", LucideIcons.ZoomIn),
-    QualityTool("flicker", "Remove flickers", LucideIcons.Sun),
+    QualityTool("enhance", R.string.vq_auto_enhance, LucideIcons.WandSparkles),
+    QualityTool("hd", R.string.vq_enhance_quality, MaterialIcons.Hd),
+    QualityTool("noise", R.string.vq_reduce_noise, MaterialIcons.Grain),
+    QualityTool("auto", R.string.vq_auto_adjust, LucideIcons.Palette),
+    QualityTool("stabilize", R.string.dock_stabilize, LucideIcons.Vibrate),
+    QualityTool("flow", R.string.vq_flow, LucideIcons.Layers),
+    QualityTool("superres", R.string.panel_superres, LucideIcons.ZoomIn),
+    QualityTool("flicker", R.string.vq_flicker, LucideIcons.Sun),
 )
 
 /**

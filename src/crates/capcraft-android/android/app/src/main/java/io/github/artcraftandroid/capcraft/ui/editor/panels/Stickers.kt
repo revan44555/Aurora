@@ -90,12 +90,12 @@ private fun badge(text: String, plate: Long, ink: Long, shape: BadgeShape, words
 private fun doodle(shape: Shape, words: String) = Sticker("$words doodle", shape = shape)
 
 /** A shelf of stickers under one icon of the tab row: an emoji, or (for the shapes) a glyph. */
-private class Shelf(val name: String, val emoji: String?, val stickers: List<Sticker>)
+private class Shelf(val name: Int, val emoji: String?, val stickers: List<Sticker>)
 
 private fun emoji(vararg pairs: Pair<String, String>) = pairs.map { (e, words) -> Sticker(words, emoji = e) }
 
 private val SHELVES = listOf(
-    Shelf("Shapes", null, listOf(
+    Shelf(R.string.shelf_shapes, null, listOf(
         Sticker("rectangle square box", figure = "square"),
         Sticker("circle ellipse oval round", figure = "circle"),
         Sticker("triangle", figure = "triangle"),
@@ -120,7 +120,7 @@ private val SHELVES = listOf(
         Sticker("speech bubble talk", shape = Shape.Bubble),
         Sticker("mosaic blur hide pixel", shape = Shape.Mosaic),
     )),
-    Shelf("Labels", "🏷️", listOf(
+    Shelf(R.string.shelf_labels, "🏷️", listOf(
         badge("NEW", 0xFFFF3B30, 0xFFFFFFFF, BadgeShape.Burst),
         badge("SALE", 0xFFFFD60A, 0xFF111111, BadgeShape.Tag, "discount"),
         badge("LIVE", 0xFFE53935, 0xFFFFFFFF, BadgeShape.Pill),
@@ -142,7 +142,7 @@ private val SHELVES = listOf(
         badge("DAY 1", 0xFF00B8D4, 0xFFFFFFFF, BadgeShape.Circle, "start"),
         badge("THE END", 0xFF111111, 0xFFFFFFFF, BadgeShape.Ribbon, "finish"),
     )),
-    Shelf("Doodles", "✏️", listOf(
+    Shelf(R.string.shelf_doodles, "✏️", listOf(
         doodle(Shape.Squiggle, "squiggle wave line"),
         doodle(Shape.Spiral, "spiral swirl"),
         doodle(Shape.Zigzag, "zigzag"),
@@ -160,7 +160,7 @@ private val SHELVES = listOf(
         doodle(Shape.Swoosh, "swoosh motion lines speed"),
         doodle(Shape.Sun, "sun sunny"),
     )),
-    Shelf("Smileys", "😀", emoji(
+    Shelf(R.string.shelf_smileys, "😀", emoji(
         "😀" to "grin smile happy", "😂" to "laugh tears funny", "🤣" to "rolling laugh", "🥹" to "touched tears",
         "😍" to "heart eyes love", "🥰" to "smile hearts love", "😎" to "cool sunglasses", "🤩" to "star struck wow",
         "🥳" to "party celebrate", "😅" to "sweat smile", "😇" to "halo angel", "🤔" to "thinking hmm",
@@ -168,43 +168,43 @@ private val SHELVES = listOf(
         "🤯" to "mind blown", "🙄" to "eye roll", "😬" to "grimace awkward", "🤗" to "hug",
         "😜" to "wink tongue silly", "🤪" to "zany crazy", "🙈" to "monkey no see", "👀" to "eyes look",
     )),
-    Shelf("Hands", "👍", emoji(
+    Shelf(R.string.shelf_hands, "👍", emoji(
         "👍" to "thumbs up like yes", "👎" to "thumbs down no", "👏" to "clap applause", "🙌" to "hands raised yay",
         "💪" to "muscle strong", "✌️" to "peace victory", "🤞" to "fingers crossed luck", "👋" to "wave hello bye",
         "🫶" to "heart hands love", "🙏" to "please thanks pray", "👌" to "ok perfect", "🤙" to "call me",
         "👉" to "point right", "👈" to "point left", "👆" to "point up", "👇" to "point down",
     )),
-    Shelf("Love", "❤️", emoji(
+    Shelf(R.string.shelf_love, "❤️", emoji(
         "❤️" to "red heart love", "🧡" to "orange heart", "💛" to "yellow heart", "💚" to "green heart",
         "💙" to "blue heart", "💜" to "purple heart", "🖤" to "black heart", "💖" to "sparkling heart",
         "💕" to "two hearts", "💔" to "broken heart", "💯" to "hundred perfect", "🔥" to "fire hot lit",
         "✨" to "sparkles magic", "⭐" to "star", "💫" to "dizzy stars", "💥" to "boom collision",
     )),
-    Shelf("Party", "🎉", emoji(
+    Shelf(R.string.shelf_party, "🎉", emoji(
         "🎉" to "party popper celebrate", "🎊" to "confetti", "🎂" to "birthday cake", "🎁" to "gift present",
         "🎈" to "balloon", "🎵" to "music note", "🎶" to "music notes song", "🎤" to "microphone sing",
         "🎧" to "headphones music", "📸" to "camera photo flash", "🎬" to "film clapper movie", "🎮" to "game controller",
         "🏆" to "trophy win", "🥇" to "gold medal first", "🎯" to "target goal", "🪩" to "disco ball dance",
     )),
-    Shelf("Nature", "🌸", emoji(
+    Shelf(R.string.shelf_nature, "🌸", emoji(
         "🌈" to "rainbow", "☀️" to "sun sunny", "🌙" to "moon night", "⚡" to "lightning", "❄️" to "snow cold",
         "🌊" to "wave sea", "🌸" to "blossom flower", "🌹" to "rose flower", "🌻" to "sunflower",
         "🌴" to "palm tree", "🍀" to "clover luck", "🍁" to "leaf autumn", "🐶" to "dog puppy",
         "🐱" to "cat kitty", "🦄" to "unicorn", "🦋" to "butterfly",
     )),
-    Shelf("Food", "🍕", emoji(
+    Shelf(R.string.shelf_food, "🍕", emoji(
         "🍕" to "pizza", "🍔" to "burger", "🍟" to "fries", "🌮" to "taco", "🍣" to "sushi",
         "🍩" to "donut", "🍪" to "cookie", "🍦" to "ice cream", "🍓" to "strawberry", "🍉" to "watermelon",
         "🥑" to "avocado", "☕" to "coffee", "🧋" to "bubble tea", "🍹" to "drink cocktail",
         "🥂" to "cheers toast", "🍿" to "popcorn",
     )),
-    Shelf("Travel", "✈️", emoji(
+    Shelf(R.string.shelf_travel, "✈️", emoji(
         "✈️" to "plane flight", "🚀" to "rocket launch", "🚗" to "car drive", "🚲" to "bike cycle",
         "🗺️" to "map", "📍" to "pin place location", "🏖️" to "beach", "⛰️" to "mountain",
         "🏕️" to "camping tent", "🌍" to "globe world", "🧳" to "luggage suitcase", "🎒" to "backpack",
         "⛵" to "sailboat", "🏝️" to "island", "🚆" to "train", "🌅" to "sunrise",
     )),
-    Shelf("Things", "💡", emoji(
+    Shelf(R.string.shelf_things, "💡", emoji(
         "💡" to "idea bulb", "💎" to "gem diamond", "💰" to "money bag", "📱" to "phone mobile",
         "💻" to "laptop computer", "⏰" to "alarm clock time", "📌" to "pushpin", "🔔" to "bell notify",
         "🔑" to "key", "✅" to "check done yes", "❌" to "cross no", "⚠️" to "warning",
@@ -263,7 +263,7 @@ fun StickersPanel(vm: EditorViewModel) {
                         .clickable { shelf = i; query = "" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (s.emoji != null) Text(s.emoji, fontSize = 22.sp) else Glyph(LucideIcons.Shapes, Palette.DockText, size = 22.dp, description = s.name)
+                    if (s.emoji != null) Text(s.emoji, fontSize = 22.sp) else Glyph(LucideIcons.Shapes, Palette.DockText, size = 22.dp, description = stringResource(s.name))
                 }
             }
         }

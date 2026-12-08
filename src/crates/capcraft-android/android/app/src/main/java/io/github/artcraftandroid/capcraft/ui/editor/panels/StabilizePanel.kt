@@ -45,7 +45,12 @@ import org.json.JSONObject
 /** Where the timeline keeps, for each steadied copy, the file it came from and how strongly. */
 private const val STABILIZED = "capcraftStabilized"
 
-private val LEVELS = listOf("None", "Minimal cropping", "Recommended", "Most stable")
+private val LEVEL_RES = listOf(
+    R.string.panel_none,
+    R.string.stab_minimal,
+    R.string.stab_recommended,
+    R.string.stab_most,
+)
 
 /**
  * Steadying shaky footage: a steadied copy of the clip's file is made on the phone (the stronger,
@@ -97,17 +102,17 @@ fun StabilizePanel(vm: EditorViewModel) {
 
     PanelFrame(stringResource(R.string.dock_stabilize), vm, height = if (progress != null) 200.dp else 162.dp) {
         Spacer(Modifier.height(22.dp))
-        StopSlider(level, LEVELS.size, enabled = progress == null, onChoose = ::choose)
+        StopSlider(level, LEVEL_RES.size, enabled = progress == null, onChoose = ::choose)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(20.dp)) {
-            LEVELS.forEachIndexed { i, label ->
+            LEVEL_RES.forEachIndexed { i, label ->
                 val align = when (i) {
                     0 -> Alignment.CenterStart
-                    LEVELS.size - 1 -> Alignment.CenterEnd
-                    else -> BiasAlignment(-1f + 2f * i / (LEVELS.size - 1), 0f)
+                    LEVEL_RES.size - 1 -> Alignment.CenterEnd
+                    else -> BiasAlignment(-1f + 2f * i / (LEVEL_RES.size - 1), 0f)
                 }
                 Text(
-                    label,
+                    stringResource(label),
                     style = Type.Small.copy(color = if (i == level) Palette.Text else Palette.TextSecondary, fontSize = 13.sp),
                     modifier = Modifier.align(align),
                 )

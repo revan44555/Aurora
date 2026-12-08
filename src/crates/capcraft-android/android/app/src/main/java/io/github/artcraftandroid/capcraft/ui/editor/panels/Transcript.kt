@@ -78,11 +78,11 @@ fun TranscriptPanel(vm: EditorViewModel) {
     DisposableEffect(Unit) { onDispose { if (job != null) runCatching { cancelSpeech() } } }
 
     fun stageName(stage: String) = when (stage) {
-        "download" -> "Downloading"
-        "unpack" -> "Unpacking"
-        "read" -> "Reading the sound"
-        "load" -> "Loading"
-        else -> "Listening"
+        "download" -> vm.text(R.string.panel_dl)
+        "unpack" -> vm.text(R.string.capt_unpack)
+        "read" -> vm.text(R.string.capt_read_sound)
+        "load" -> vm.text(R.string.capt_load)
+        else -> vm.text(R.string.transcribe_listening)
     }
 
     val listener = remember {
@@ -166,7 +166,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
         if (lines != null && job == null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Again",
+                    stringResource(R.string.transcribe_again),
                     style = Type.Small.copy(color = Palette.DockText),
                     modifier = Modifier.clickable { transcribe() }.padding(8.dp),
                 )
@@ -196,7 +196,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "Stop",
+                    stringResource(R.string.transcribe_stop),
                     style = Type.BodyStrong.copy(color = Palette.DockText),
                     modifier = Modifier.clickable { runCatching { cancelSpeech() }; job = null }.padding(8.dp),
                 )
@@ -206,7 +206,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
                 Glyph(LucideIcons.FileText, Palette.DockText, size = 34.dp)
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "Turn what is said into text, then cut the video by deleting its lines.",
+                    stringResource(R.string.transcribe_hint),
                     style = Type.Body.copy(color = Palette.Text, textAlign = TextAlign.Center),
                 )
                 Spacer(Modifier.height(22.dp))
@@ -217,7 +217,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (m != null && !m.downloaded) "Download and transcribe (%.0f MB)".format(m.sizeBytes.toLong() / 1_048_576.0) else "Transcribe",
+                        if (m != null && !m.downloaded) stringResource(R.string.transcribe_download, "%.0f".format(m.sizeBytes.toLong() / 1_048_576.0)) else stringResource(R.string.transcribe_go),
                         style = Type.BodyStrong.copy(fontSize = 16.sp, color = Palette.OnAccent),
                     )
                 }

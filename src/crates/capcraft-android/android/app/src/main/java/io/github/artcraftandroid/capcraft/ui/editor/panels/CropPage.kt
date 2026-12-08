@@ -184,7 +184,7 @@ fun CropPanel(vm: EditorViewModel) {
                 Glyph(LucideIcons.X, Color.White, size = 24.dp, description = stringResource(R.string.common_cancel))
             }
             Text(
-                "Resize",
+                stringResource(R.string.crop_resize),
                 style = Type.Body.copy(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium),
                 modifier = Modifier.weight(1f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

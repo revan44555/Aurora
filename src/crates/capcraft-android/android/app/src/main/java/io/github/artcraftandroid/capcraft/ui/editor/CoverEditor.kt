@@ -119,7 +119,7 @@ fun CoverEditor(vm: EditorViewModel, onClose: () -> Unit) {
                                 withContext(Threads.preview) { Media.saveCover(vm.path, chosen) }
                                 vm.coverAt = -1
                                 runCatching { java.io.File(vm.path, "cover-time.txt").writeText("-1") }
-                                vm.message = "Cover saved"
+                                vm.message = vm.text(R.string.cover_saved_msg)
                                 onClose()
                             }
                             return@clickable
@@ -134,7 +134,7 @@ fun CoverEditor(vm: EditorViewModel, onClose: () -> Unit) {
                             }
                             vm.coverAt = at
                             runCatching { java.io.File(vm.path, "cover-time.txt").writeText(at.toString()) }
-                            vm.message = "Cover saved"
+                            vm.message = vm.text(R.string.cover_saved_msg)
                             onClose()
                         }
                     }
@@ -153,7 +153,7 @@ fun CoverEditor(vm: EditorViewModel, onClose: () -> Unit) {
                 shown?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
             }
         }
-        Tabs(listOf("Video frame", "Add from album"), tab) { i ->
+        Tabs(listOf(stringResource(R.string.cover_tab_frame), stringResource(R.string.cover_tab_album)), tab) { i ->
             if (i == 1 && album == null) pickAlbum() else tab = i
         }
         if (tab == 0) {

@@ -41,6 +41,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.core.RowView
@@ -309,6 +311,9 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
     val dp = density.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val measurer = rememberTextMeasurer()
+    val coverLabel = stringResource(R.string.timeline_cover)
+    val allVideosLabel = stringResource(R.string.timeline_all_videos)
+    val mainVideoLabel = stringResource(R.string.timeline_main_video)
     val scope = rememberCoroutineScope()
     var zoom by remember { mutableFloatStateOf(1f) }
     var vScroll by remember { mutableFloatStateOf(0f) }
@@ -586,7 +591,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             drawRect(foldColour(row.kind), Offset(r.left, r.top), Size(r.width, layout.foldH))
                             return@forEach
                         }
-                        drawClip(vm, row.kind, clip, r, layout, measurer, textIcon, effectIcon, filterIcon, musicIcon)
+                        drawClip(vm, row.kind, clip, r, layout, measurer, textIcon, effectIcon, filterIcon, musicIcon, allVideosLabel, mainVideoLabel)
                     }
                 }
                 // the clip being dragged, over the others
@@ -595,7 +600,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                     val clip = row.clips.firstOrNull { it.id == d.clipId } ?: return@let
                     val r = layout.clipRect(d.row, clip).translate(d.shownDx, if (d.row == 0) 0f else d.dy)
                     drawRoundRect(Color(0x55000000), r.topLeft + Offset(0f, 4 * dp), r.size, CornerRadius(4 * dp))
-                    drawClip(vm, row.kind, clip, r, layout, measurer, textIcon, effectIcon, filterIcon, musicIcon)
+                    drawClip(vm, row.kind, clip, r, layout, measurer, textIcon, effectIcon, filterIcon, musicIcon, allVideosLabel, mainVideoLabel)
                     if (d.row == 0) {
                         // where it will land among the main track's clips
                         val x = mainDropX(layout, row, clip, r.center.x)
@@ -621,7 +626,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                         drawRect(Color(0xFF1C1C1C), Offset(r.center.x - 1 * dp, r.center.y - 4.5f * dp), Size(2 * dp, 9 * dp))
                     }
                 }
-                drawLeadingTiles(vm, layout, measurer, volumeOn, volumeOff, pencilIcon)
+                drawLeadingTiles(vm, layout, measurer, volumeOn, volumeOff, pencilIcon, coverLabel)
                 // the first row of each kind keeps its kind's tile at the left
                 layout.rows.forEachIndexed { i, row ->
                     val icon = when (row.kind) {
@@ -825,6 +830,7 @@ private fun DrawScope.drawLeadingTiles(
     on: androidx.compose.ui.graphics.vector.VectorPainter,
     off: androidx.compose.ui.graphics.vector.VectorPainter,
     pencil: androidx.compose.ui.graphics.vector.VectorPainter,
+    coverLabel: String,
 ) {
     val dp = layout.dp
     val main = layout.rows.firstOrNull() ?: return
@@ -858,7 +864,7 @@ private fun DrawScope.drawLeadingTiles(
             with(pencil) { draw(Size(p, p), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White)) }
         }
         val label = measurer.measure(
-            "Cover",
+            coverLabel,
             TextStyle(color = Color.White, fontSize = 11.sp, shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 4f)),
         )
         drawText(label, topLeft = Offset(cover.left + (cover.width - label.size.width) / 2, cover.top + 29 * dp))
@@ -916,6 +922,8 @@ private fun DrawScope.drawClip(
     effectIcon: androidx.compose.ui.graphics.vector.VectorPainter,
     filterIcon: androidx.compose.ui.graphics.vector.VectorPainter,
     musicIcon: androidx.compose.ui.graphics.vector.VectorPainter,
+    allVideosLabel: String,
+    mainVideoLabel: String,
 ) {
     val dp = layout.dp
     val selected = vm.selected == clip.id
@@ -970,7 +978,7 @@ private fun DrawScope.drawClip(
                 // what it treats shows once its kind is open, as the reference keeps the resting row to names
                 if (!filter && layout.open != null) {
                     val all = vm.rowOf(clip.id)?.allVideos == true
-                    x = drawChip(if (all) "All videos" else "Main video", x, inner, Color(0xD9FFFFFF), fill, measurer, dp)
+                    x = drawChip(if (all) allVideosLabel else mainVideoLabel, x, inner, Color(0xD9FFFFFF), fill, measurer, dp)
                 }
                 drawChip(clip.name, x, inner, Color(0x24000000), Color(0xE6FFFFFF), measurer, dp)
             }

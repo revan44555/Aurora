@@ -125,7 +125,7 @@ fun AutoReframePanel(vm: EditorViewModel) {
                         Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(running.second.coerceIn(0f, 1f)).height(40.dp).background(Palette.Accent.copy(alpha = 0.5f)))
                     }
                     Text(
-                        if (running == null) "Reframe" else "${(running.second * 100).roundToInt()}%",
+                        if (running == null) stringResource(R.string.reframe_go) else "${(running.second * 100).roundToInt()}%",
                         style = Type.BodyStrong.copy(fontSize = 15.sp, color = Color.White),
                     )
                 }

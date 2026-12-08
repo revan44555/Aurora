@@ -258,7 +258,7 @@ private fun rootTools(vm: EditorViewModel): List<Tool> = listOfNotNull(
         null
     },
     Tool("edit", stringResource(R.string.tab_edit), LucideIcons.Scissors) {
-        vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = stringResource(R.string.dock_add_clip_first) }
+        vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = vm.text(R.string.dock_add_clip_first) }
     },
     Tool("audio", stringResource(R.string.dock_audio), LucideIcons.Music2) { vm.dock = vm.dock + DockLevel.Group("audio") },
     Tool("text", stringResource(R.string.dock_text), LucideIcons.Type) { vm.dock = vm.dock + DockLevel.Group("text") },
@@ -366,7 +366,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
     val inside = vm.playhead > clip.startUs + 30_000 && vm.playhead < clip.startUs + clip.durationUs - 30_000
     // always offered, as the reference does; at a clip's very edge there is nothing to cut
     val split = Tool("split", stringResource(R.string.dock_split), LucideIcons.SquareSplitHorizontal) {
-        if (inside) vm.edit { split(listOf(clip.id), vm.playhead) } else vm.message = stringResource(R.string.dock_split_playhead)
+        if (inside) vm.edit { split(listOf(clip.id), vm.playhead) } else vm.message = vm.text(R.string.dock_split_playhead)
     }
     val delete = Tool("delete", stringResource(R.string.common_delete), LucideIcons.Trash) {
         vm.edit { delete(listOf(clip.id)) }
@@ -385,7 +385,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             },
             divider("d-stickers"),
             split,
-            Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
+            Tool("animation", stringResource(R.string.panel_animations), LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
             duplicate,
             delete,
             Tool("mirror", stringResource(R.string.dock_mirror), LucideIcons.FlipVertical2) { vm.mirror(clip) },
@@ -395,7 +395,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
                 vm.select(null)
                 vm.chosen = setOf(clip.id)
             },
-            Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
+            Tool("basic", stringResource(R.string.panel_basic), LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
             Tool("tracking", stringResource(R.string.dock_tracking), LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
             // the curve between keyframes, once there are two
@@ -412,7 +412,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             duplicate,
             delete,
             Tool("tts", stringResource(R.string.dock_tts), LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
-            Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
+            Tool("basic", stringResource(R.string.panel_basic), LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
         )
     }
@@ -436,12 +436,12 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             // how an overlay mixes with what is under it, under the reference's name for it
             if (!main) add(Tool("blend", stringResource(R.string.dock_splice), LucideIcons.Layers2) { vm.panel = Panel.Blend })
             if (main) {
-                add(Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
+                add(Tool("animation", stringResource(R.string.panel_animations), LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
                 add(Tool("effects", stringResource(R.string.dock_effects), LucideIcons.Star) { vm.clipLevel = "effects" })
                 if (ownSound || !video) add(delete)
             } else {
                 add(delete)
-                add(Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
+                add(Tool("animation", stringResource(R.string.panel_animations), LucideIcons.SquarePlay) { vm.panel = Panel.Animation })
                 add(Tool("effects", stringResource(R.string.dock_effects), LucideIcons.Star) { vm.clipLevel = "effects" })
             }
             if (video) add(Tool("speed", stringResource(R.string.dock_speed), LucideIcons.Gauge) { vm.clipLevel = "speed" })
@@ -534,7 +534,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             divider("d-addtext"),
             split,
             Tool("style", stringResource(R.string.dock_style), LucideIcons.ALargeSmall) { vm.panel = if (clip.kind == "shape") Panel.ShapeStyle else Panel.Text(clip.id) },
-            Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
+            Tool("animation", stringResource(R.string.panel_animations), LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
             delete,
             duplicate,
             divider("d-texttools"),
@@ -542,16 +542,16 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             // on screen from the first frame to the last
             Tool("lasting", stringResource(R.string.dock_lasting_text), LucideIcons.MoveHorizontal) {
                 vm.edit(select = { clip.id }) { lastingText(clip.id) }
-                vm.message = stringResource(R.string.dock_lasting_msg)
+                vm.message = vm.text(R.string.dock_lasting_msg)
             },
-            Tool("texteffects", "Effects", LucideIcons.WandSparkles, enabled = clip.kind == "text") { vm.panel = Panel.Text(clip.id, tab = 4) },
+            Tool("texteffects", stringResource(R.string.dock_effects), LucideIcons.WandSparkles, enabled = clip.kind == "text") { vm.panel = Panel.Text(clip.id, tab = 4) },
             Tool("tracking", stringResource(R.string.dock_tracking), LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
             // one clip per line or sentence, each for its share of the time
             Tool("autosplit", stringResource(R.string.dock_autosplit), LucideIcons.SquareSplitHorizontal, enabled = clip.kind == "text") {
                 vm.edit(select = { clip.id }) { autoSplitText(clip.id) }
             },
             layer,
-            Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
+            Tool("basic", stringResource(R.string.panel_basic), LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             // several titles and stickers at once, starting with this one
             Tool("multiselect", stringResource(R.string.dock_multiselect), LucideIcons.SquareCheckBig) {
                 vm.select(null)
@@ -635,10 +635,10 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                 if (words.isEmpty()) {
                     SearchHeading(stringResource(R.string.dock_recommended))
                     listOf<Pair<String, () -> Unit>>(
-                        stringResource(R.string.dock_flip_suggestion) to { target()?.let { vm.mirror(it) } ?: run { vm.message = stringResource(R.string.dock_add_clip_first) } },
+                        stringResource(R.string.dock_flip_suggestion) to { target()?.let { vm.mirror(it) } ?: run { vm.message = vm.text(R.string.dock_add_clip_first) } },
                         stringResource(R.string.dock_captions_suggestion) to { vm.panel = Panel.Captions },
                         stringResource(R.string.dock_denoise_suggestion) to {
-                            target()?.let { vm.toggleCleaner(it, "concat.denoise", R.string.cleaner_noise) } ?: run { vm.message = stringResource(R.string.dock_add_clip_first) }
+                            target()?.let { vm.toggleCleaner(it, "concat.denoise", R.string.cleaner_noise) } ?: run { vm.message = vm.text(R.string.dock_add_clip_first) }
                         },
                     ).forEach { (line, act) ->
                         Text(

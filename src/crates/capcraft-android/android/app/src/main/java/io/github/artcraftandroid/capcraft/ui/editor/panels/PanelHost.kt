@@ -543,7 +543,7 @@ private fun SpeedPanel(vm: EditorViewModel, curve: Boolean) {
             Text(stringResource(R.string.volume_pitch), style = Type.Small.copy(color = Palette.DockText, fontSize = 13.sp), maxLines = 1)
         }
     }
-    PanelFrame(if (curve) "Curve" else "Speed", vm, height = if (sound) 200.dp else 230.dp, left = if (curve || !clip.audible || sound) null else pitch) {
+    PanelFrame(if (curve) stringResource(R.string.speed_curve_title) else stringResource(R.string.dock_speed), vm, height = if (sound) 200.dp else 230.dp, left = if (curve || !clip.audible || sound) null else pitch) {
         if (tab == 0) {
             var speed by remember(clip.id) { mutableFloatStateOf(clip.speed.toFloat()) }
             val sourceUs = (clip.durationUs * clip.speed).toLong()
@@ -599,7 +599,7 @@ private fun SpeedPanel(vm: EditorViewModel, curve: Boolean) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)) {
                     CURVES.forEach { c ->
                         val selected = if (c.points == null) current == null else current != null && sameCurve(current, c.points)
-                        ChoiceTile(if (selected && c.points != null) "Edit" else c.name, selected, onClick = {
+                        ChoiceTile(if (selected && c.points != null) stringResource(R.string.tab_edit) else c.name, selected, onClick = {
                             // a second tap on the chosen curve opens it for editing
                             if (selected && c.points != null) {
                                 editing = true
@@ -616,7 +616,7 @@ private fun SpeedPanel(vm: EditorViewModel, curve: Boolean) {
                     }
                     // a curve edited away from every preset still shows, and opens
                     if (current != null && CURVES.none { it.points != null && sameCurve(current, it.points) }) {
-                        ChoiceTile("Edit", true, onClick = { editing = true }) { CurveGlyph(current) }
+                        ChoiceTile(stringResource(R.string.tab_edit), true, onClick = { editing = true }) { CurveGlyph(current) }
                     }
                 }
             }
@@ -653,9 +653,9 @@ private fun CurveGlyph(points: List<Pair<Double, Double>>?) {
  * Slide multiply), by the name the engine keeps; the engine's last three follow.
  */
 private val BLENDS = listOf(
-    "normal" to "Normal", "screen" to "Filter", "darken" to "Darken", "overlay" to "Overlay", "multiply" to "Slide",
-    "lighten" to "Lighten", "hardLight" to "Hard", "softLight" to "Soft", "linearBurn" to "Burn", "colorBurn" to "Color burn",
-    "colorDodge" to "Dodge", "add" to "Add", "difference" to "Difference", "exclusion" to "Exclusion",
+    "normal" to R.string.blend_normal, "screen" to R.string.blend_filter, "darken" to R.string.blend_darken, "overlay" to R.string.blend_overlay, "multiply" to R.string.blend_multiply,
+    "lighten" to R.string.blend_lighten, "hardLight" to R.string.blend_hard, "softLight" to R.string.blend_soft, "linearBurn" to R.string.blend_burn, "colorBurn" to R.string.blend_color_burn,
+    "colorDodge" to R.string.blend_dodge, "add" to R.string.blend_add, "difference" to R.string.blend_difference, "exclusion" to R.string.blend_exclusion,
 )
 
 /** The phone's own drawing of each mode, for its tile's sample (linear burn has none; multiply is nearest). */
@@ -719,7 +719,7 @@ private fun BlendPanel(vm: EditorViewModel) {
     PanelFrame(stringResource(R.string.dock_splice), vm, height = 190.dp) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 10.dp)) {
             BLENDS.forEach { (id, label) ->
-                ChoiceTile(label, current == id, onClick = {
+                ChoiceTile(stringResource(label), current == id, onClick = {
                     vm.patch(clip.id, JSONObject().put("blend", if (id == "normal") "" else id))
                 }, size = 52.dp) {
                     BlendSample(id)
@@ -790,12 +790,12 @@ private fun VolumePanel(vm: EditorViewModel) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 CLEANERS.forEachIndexed { i, (id, label, about) ->
                     if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Color(0xFF333333)))
-                    SwitchRow(label, about, id in chain) { toggle(id) }
+                    SwitchRow(stringResource(label), stringResource(about), id in chain) { toggle(id) }
                 }
                 if (!sound) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Color(0xFF333333)))
                     // every clip with sound brought to this one's loudness, or the adjustment off them all
-                    SwitchRow("Loudness adjustment", "Brings the other clips' sound to this clip's loudness.", LOUDNESS in chain) {
+                    SwitchRow(stringResource(R.string.volume_loudness), stringResource(R.string.volume_loudness_desc), LOUDNESS in chain) {
                         val want = LOUDNESS !in chain
                         vm.edit { matchLoudness(clip.id, want) }
                     }
@@ -834,7 +834,7 @@ fun SwitchRow(label: String, about: String, on: Boolean, onToggle: () -> Unit) {
 
 /** The sound cleaners the Volume panel offers, in the engine's packages. */
 private val CLEANERS = listOf(
-    Triple("concat.denoise", "Reduce noise", "Takes the hum and hiss out from behind the sound."),
+    Triple("concat.denoise", R.string.cleaner_reduce, R.string.cleaner_noise_desc),
 )
 
 /** The engine's loudness package, which Loudness adjustment sets on every clip with sound. */

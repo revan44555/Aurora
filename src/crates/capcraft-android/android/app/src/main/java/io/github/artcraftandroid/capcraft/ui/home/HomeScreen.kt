@@ -659,7 +659,7 @@ private fun EditTab(
  * button to close it, as the reference shows its own.
  */
 @Composable
-private fun ToolsSheet(title: String, tools: List<Triple<String, String, String>>, onClose: () -> Unit, onTool: (String) -> Unit) {
+private fun ToolsSheet(title: String, tools: List<Triple<String, Int, Int>>, onClose: () -> Unit, onTool: (String) -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     Box(
         Modifier.fillMaxSize()

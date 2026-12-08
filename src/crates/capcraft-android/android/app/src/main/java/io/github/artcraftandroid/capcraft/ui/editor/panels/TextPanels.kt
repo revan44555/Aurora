@@ -110,22 +110,6 @@ private val KIND_RES = mapOf(
     "Classic" to R.string.kind_classic,
 )
 
-private val KIND_RES = mapOf(
-    "All" to R.string.kind_all,
-    "Clean" to R.string.kind_clean,
-    "Bold" to R.string.kind_bold,
-    "Script" to R.string.kind_script,
-    "Serif" to R.string.kind_serif,
-    "Fun" to R.string.kind_fun,
-    "Trending" to R.string.dock_trending,
-    "Glow" to R.string.kind_glow,
-    "Outline" to R.string.kind_outline,
-    "Gradient" to R.string.kind_gradient,
-    "Comic" to R.string.kind_comic,
-    "Labels" to R.string.kind_labels,
-    "Classic" to R.string.kind_classic,
-)
-
 /** Which kind each bundled family is shown under, besides All. */
 private val FONT_KIND = mapOf(
     "Inter" to "Clean", "Montserrat" to "Clean", "Hanken Grotesk" to "Clean", "Space Grotesk" to "Clean", "Kosugi Maru" to "Clean",

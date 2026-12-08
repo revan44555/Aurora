@@ -92,7 +92,7 @@ fun BasicPanel(vm: EditorViewModel) {
         }
     }) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf("Position", "Zoom", "Rotate").forEachIndexed { i, t ->
+            listOf(stringResource(R.string.basic_position), stringResource(R.string.basic_zoom), stringResource(R.string.dock_rotate)).forEachIndexed { i, t ->
                 Text(
                     t,
                     style = Type.Body.copy(

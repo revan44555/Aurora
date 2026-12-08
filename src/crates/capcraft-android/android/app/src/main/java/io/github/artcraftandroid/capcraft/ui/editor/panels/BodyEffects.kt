@@ -119,7 +119,7 @@ fun BodyEffectsPanel(vm: EditorViewModel) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${p.first}… ${(p.second * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
                 Text(
-                    "Stop",
+                    stringResource(R.string.transcribe_stop),
                     style = Type.Small.copy(color = Palette.Text),
                     modifier = Modifier.clickable { vm.session?.cancelBackground(); progress = null }.padding(4.dp),
                 )

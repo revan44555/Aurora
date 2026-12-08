@@ -45,16 +45,16 @@ fun LayerPanel(vm: EditorViewModel) {
     PanelFrame(stringResource(R.string.dock_layer), vm) {
         Spacer(Modifier.height(20.dp))
         Text(
-            if (count == 1) "Nothing else of its kind to stack against" else "Layer ${place + 1} of $count, counted from the back",
+            if (count == 1) stringResource(R.string.layer_empty) else stringResource(R.string.layer_count, place + 1, count),
             style = Type.Small,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            LayerTile("To back", LucideIcons.SendToBack, enabled = place > 0) { move(-count) }
-            LayerTile("Backward", LucideIcons.ChevronDown, enabled = place > 0) { move(-1) }
-            LayerTile("Forward", LucideIcons.ChevronUp, enabled = place < count - 1) { move(1) }
-            LayerTile("To front", LucideIcons.BringToFront, enabled = place < count - 1) { move(count) }
+            LayerTile(stringResource(R.string.layer_to_back), LucideIcons.SendToBack, enabled = place > 0) { move(-count) }
+            LayerTile(stringResource(R.string.layer_backward), LucideIcons.ChevronDown, enabled = place > 0) { move(-1) }
+            LayerTile(stringResource(R.string.layer_forward), LucideIcons.ChevronUp, enabled = place < count - 1) { move(1) }
+            LayerTile(stringResource(R.string.layer_to_front), LucideIcons.BringToFront, enabled = place < count - 1) { move(count) }
         }
     }
 }
