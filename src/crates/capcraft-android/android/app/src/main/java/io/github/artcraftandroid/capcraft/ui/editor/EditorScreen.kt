@@ -696,7 +696,7 @@ private fun rememberFrames(
                         val totalAverageMs = averageEngineMs + averageBitmapMs
                         val budgetMs = frameBudgetNanos / 1e6
                         val overBudgetRatio = if (renderedFrames == 0) 0.0 else renderOverBudget.toDouble() / renderedFrames
-                        val decision = scaleGovernor.nextScale(
+                        val decision = governor.nextScale(
                             playbackScale,
                             totalAverageMs,
                             overBudgetRatio,
