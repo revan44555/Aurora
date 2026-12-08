@@ -146,17 +146,23 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
 
-      # Persist native build outputs even if a later packaging step fails.
+      # Persist native build outputs even if a later packaging step fails; the save
+      # step runs right after the build succeeds, independent of the job outcome.
       - name: FFmpeg for Android (cache)
         id: ffmpeg
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
-          save-always: true
       - name: Build FFmpeg for Android
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: src/scripts/ffmpeg-mobile.sh aarch64-linux-android
+      - name: Save FFmpeg for Android (cache)
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: src/vendor/ffmpeg/aarch64-linux-android
+          key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
 
       # sherpa version comes from Cargo.lock; NDK is part of the key because the
       # runtime directory also contains that NDK's libc++_shared.so.
@@ -169,14 +175,19 @@ jobs:
 
       - name: sherpa-onnx runtime (cache)
         id: sherpa
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
-          save-always: true
       - name: Build sherpa-onnx for Android
         if: steps.sherpa.outputs.cache-hit != 'true'
         run: src/scripts/sherpa-mobile.sh aarch64-linux-android
+      - name: Save sherpa-onnx runtime (cache)
+        if: steps.sherpa.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
+          key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}
 
       # Trusted main-branch builds and version-tag releases use the same long-lived
       # identity so APKs from main remain upgrade-compatible with production releases.
