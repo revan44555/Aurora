@@ -37,7 +37,10 @@
 //!   re-decode, and what a fade sounds like has exactly one definition: this
 //!   file's `gain_at`.
 //!
-//! - The playback clock is the audio device's own sample counter. The window
+//! - The playback clock is the audio device's own sample counter, set back
+//!   by how far the device says its speakers run behind the mix - a
+//!   buffer or two, and a quarter second over Bluetooth - so the picture,
+//!   and a caption's word, are drawn as their sound is heard. The window
 //!   reads [`Playback::position_now`], which carries it forward between the
 //!   device's buffers; there is no second clock to drift against.
 //!
@@ -63,7 +66,9 @@ mod pcm;
 mod spec;
 
 pub use spec::{BusMix, BusSpec, ClipSpec, GainKey, audible, with_sound_layers};
-use pcm::{Pcm, wav_data_range};
+use pcm::Pcm;
+#[cfg(test)]
+use pcm::wav_data_range;
 use spec::track_of;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -187,6 +192,10 @@ struct Shared {
 /// tenth of a second is a stalled device, and the clock waits for it.
 const COAST: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// The most the speakers are taken to run behind the mix: Bluetooth's
+/// quarter second and some. A device that says more is not believed.
+const MOST_AHEAD: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl Shared {
     fn new() -> Self {
         Self {
@@ -198,6 +207,19 @@ impl Shared {
             peak_left: AtomicU32::new(0),
             peak_right: AtomicU32::new(0),
         }
+    }
+
+    /// Lands the clock at `heard`, the part of the timeline the speakers
+    /// are saying now, held at `floor` - where Play or a seek put the
+    /// playhead - until the sound gets there, so the picture waits for the
+    /// sound rather than stepping back to meet it.
+    fn stamp_heard(&self, heard: f64, floor: f64) {
+        let position = (heard.max(floor).max(0.0) * 1_000_000.0) as u64;
+        self.position_micros.store(position, Ordering::Relaxed);
+        self.origin_micros.store(
+            self.now_micros() - (heard * 1_000_000.0) as i64,
+            Ordering::Relaxed,
+        );
     }
 
     /// Lands the clock at `seconds`, now.
@@ -1222,6 +1244,9 @@ where
     let mut clips: Vec<ActiveClip> = locked(last_active).clone();
     let mut playing = shared.playing.load(Ordering::Relaxed);
     let mut position = shared.position();
+    // Where the last Play or seek put the playhead: the clock holds there
+    // until the sound from it reaches the speakers.
+    let mut floor = position;
 
     let failed = Arc::new(AtomicBool::new(false));
     let rx = Arc::clone(rx);
@@ -1230,7 +1255,7 @@ where
     let stream = device
         .build_output_stream(
             config,
-            move |data: &mut [T], _| {
+            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                 let mut sought = false;
                 // try_lock, not lock: the audio callback must never block.
                 // Contention only exists while the supervisor swaps streams,
@@ -1241,11 +1266,13 @@ where
                             Msg::SetClips(next) => clips = next,
                             Msg::Play(at) => {
                                 position = at;
+                                floor = at;
                                 playing = true;
                             }
                             Msg::Pause => playing = false,
                             Msg::Seek(at) => {
                                 position = at;
+                                floor = at;
                                 sought = true;
                             }
                         }
@@ -1265,6 +1292,7 @@ where
                 }
 
                 let silent = shared.muted.load(Ordering::Relaxed);
+                let begun = position;
                 let (mut loudest_left, mut loudest_right) = (0.0f32, 0.0f32);
                 for frame in data.chunks_mut(channels) {
                     let mut left = 0.0f32;
@@ -1326,7 +1354,16 @@ where
                     }
                 }
 
-                shared.stamp(position);
+                // The clock is what the speakers are saying: this buffer's
+                // first sample reaches them when the device says, so what
+                // is heard now is that far before it.
+                let stamp = info.timestamp();
+                let ahead = stamp
+                    .playback
+                    .duration_since(&stamp.callback)
+                    .unwrap_or_default()
+                    .min(MOST_AHEAD);
+                shared.stamp_heard(begun - ahead.as_secs_f64(), floor);
             },
             {
                 let events = Arc::clone(events);

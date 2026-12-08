@@ -7,6 +7,27 @@
     use std::sync::atomic::Ordering;
 
     #[test]
+    /// The speakers say a buffer a fifth of a second after it is mixed:
+    /// Play at 5 s holds the clock at 5 s until its sound is heard, and
+    /// from then the clock is what is heard, not what was mixed.
+    #[test]
+    fn the_clock_is_what_the_speakers_say() {
+        let shared = Shared::new();
+        shared.playing.store(true, Ordering::Relaxed);
+        shared.stamp(5.0);
+        // The first buffer, mixed from 5 s, is heard in 0.2 s.
+        shared.stamp_heard(4.8, 5.0);
+        assert_eq!(shared.position(), 5.0, "held where Play put it");
+        assert_eq!(shared.position_now(), 5.0, "and not run on yet");
+        // A second on, the mix is at 6.2 s and the speakers at 6 s.
+        shared.stamp_heard(6.0, 5.0);
+        assert_eq!(shared.position(), 6.0);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let now = shared.position_now();
+        assert!(now > 6.015 && now < 6.0 + COAST.as_secs_f64(), "{now}");
+    }
+
+    #[test]
     fn the_clock_runs_on_between_buffers_but_not_past_a_stall() {
         let shared = Shared::new();
         shared.stamp(5.0);
