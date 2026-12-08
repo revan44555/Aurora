@@ -63,6 +63,8 @@ import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import io.github.artcraftandroid.capcraft.ui.editor.Panel
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -724,6 +726,35 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
     // an adjustment layer asked for and not yet selected: a drag's next moves come before it is there
     var layerAsked by remember(target?.id) { mutableStateOf(false) }
 
+    // a drag turns faster than the engine can picture it: the newest knob values ride
+    // together, sent every so often and once more when the drag ends, so the command
+    // queue and the preview stay ahead of the finger instead of a patch per tick
+    val heldKeys = remember(target?.id) { mutableStateOf<Map<String, Pair<String, Double?>>>(emptyMap()) }
+    val heldGesture = remember(target?.id) { mutableStateOf<String?>(null) }
+    var heldJob by remember(target?.id) { mutableStateOf<Job?>(null) }
+
+    fun sendHeld() {
+        val c = target ?: return
+        val batch = heldKeys.value
+        if (batch.isEmpty()) return
+        heldKeys.value = emptyMap()
+        val chain = vm.clipJson(c.id)?.optJSONArray("videoEffects") ?: JSONArray()
+        val a = linkParams(vm, c.id, ADJUST)
+        val b = linkParams(vm, c.id, PLUS)
+        batch.forEach { (key, entry) ->
+            val into = if (entry.first == PLUS) b else a
+            if (entry.second == null) into.remove(key) else into.put(key, entry.second)
+        }
+        vm.patch(c.id, JSONObject().put("videoEffects", withAdjust(chain, a, b, layer = c.kind == "layer")), heldGesture.value)
+    }
+
+    /** The drag's last word goes out at once, so ending the gesture does not strand it. */
+    fun flushHeld() {
+        heldJob?.cancel()
+        heldJob = null
+        sendHeld()
+    }
+
     /** Sets knobs of [pkg] (null clears one) on the selected picture, or starts an adjustment layer when there is none. */
     fun setKeys(pkg: String, values: Map<String, Double?>, gesture: String?) {
         val c = target
@@ -735,12 +766,14 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
             }
             return
         }
-        val chain = vm.clipJson(c.id)?.optJSONArray("videoEffects") ?: JSONArray()
-        val a = linkParams(vm, c.id, ADJUST)
-        val b = linkParams(vm, c.id, PLUS)
-        val into = if (pkg == PLUS) b else a
-        values.forEach { (key, v) -> if (v == null) into.remove(key) else into.put(key, v) }
-        vm.patch(c.id, JSONObject().put("videoEffects", withAdjust(chain, a, b, layer = c.kind == "layer")), gesture)
+        if (values.isEmpty()) return
+        heldGesture.value = gesture ?: heldGesture.value
+        heldKeys.value = heldKeys.value + values.mapValues { (key, v) -> pkg to v }
+        if (heldJob?.isActive == true) return
+        heldJob = scope.launch {
+            delay(100)
+            sendHeld()
+        }
     }
 
     fun reset() {
@@ -883,15 +916,15 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
         }
         when (sheet) {
             HSL -> {
-                HslSheet(plus, { values, gesture -> setKeys(PLUS, values, gesture) }, { vm.endGesture() }) { sheet = null }
+                HslSheet(plus, { values, gesture -> setKeys(PLUS, values, gesture) }, { flushHeld(); vm.endGesture() }) { sheet = null }
                 return@run
             }
             GRAPHS -> {
-                GraphsSheet(adjust, { values, gesture -> setKeys(ADJUST, values, gesture) }, { vm.endGesture() }) { sheet = null }
+                GraphsSheet(adjust, { values, gesture -> setKeys(ADJUST, values, gesture) }, { flushHeld(); vm.endGesture() }) { sheet = null }
                 return@run
             }
             WHEELS -> {
-                WheelsSheet(adjust, { values, gesture -> setKeys(ADJUST, values, gesture) }, { vm.endGesture() }) { sheet = null }
+                WheelsSheet(adjust, { values, gesture -> setKeys(ADJUST, values, gesture) }, { flushHeld(); vm.endGesture() }) { sheet = null }
                 return@run
             }
         }
@@ -910,7 +943,7 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
                         strength = v
                         putFound(base, v, "adjust-smart")
                     },
-                    onDone = { vm.endGesture() },
+                    onDone = { flushHeld(); vm.endGesture() },
                     modifier = narrow,
                     filled = true,
                 )
@@ -924,7 +957,7 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
                     value = if (abs(v - knob.default) < (knob.max - knob.min) * 0.02f) knob.default else v
                     setKeys(knob.pkg, mapOf(knob.key to value.toDouble()), "adjust-${knob.key}")
                 },
-                onDone = { vm.endGesture() },
+                onDone = { flushHeld(); vm.endGesture() },
                 modifier = narrow,
                 filled = true,
             )

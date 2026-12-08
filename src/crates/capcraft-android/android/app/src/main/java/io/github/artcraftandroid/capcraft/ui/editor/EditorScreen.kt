@@ -313,10 +313,13 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         LaunchedEffect(vm.session, vm.timeline?.revision, vm.playhead, vm.playing) {
             if (vm.playing) return@LaunchedEffect
             val s = vm.session ?: return@LaunchedEffect
-            if (SystemClock.uptimeMillis() - vm.scrubbedAt < SCRUB_REST_MS) return@LaunchedEffect
-            delay(SCRUB_REST_MS)
             val warmW = ((baseFrameW * playbackScale).roundToInt() / 2 * 2).coerceAtLeast(2)
             val warmH = ((baseFrameH * playbackScale).roundToInt() / 2 * 2).coerceAtLeast(2)
+            // what play will ask for first, wherever the drag settles: start() warms
+            // the codec with it before the player's clock runs
+            vm.warmSize = warmW to warmH
+            if (SystemClock.uptimeMillis() - vm.scrubbedAt < SCRUB_REST_MS) return@LaunchedEffect
+            delay(SCRUB_REST_MS)
             if (warmW >= baseFrameW && warmH >= baseFrameH) return@LaunchedEffect
             val started = System.nanoTime()
             val warm = withContext(Threads.preview) {
@@ -476,8 +479,7 @@ private fun rememberFrames(
     val buffers = remember { FrameBuffers() }
     val meter = remember { ScrubMeter() }
     val session = vm.session
-    val revision = vm.timeline?.revision
-    LaunchedEffect(session, revision, width, height, vm.playing) {
+    LaunchedEffect(session, width, height, vm.playing) {
         val s = session ?: return@LaunchedEffect
         if (vm.playing) {
             // which frame of the timeline an instant falls in, and the instant a frame is made for: a quarter of the way
@@ -743,7 +745,10 @@ private fun rememberFrames(
             var rest: Job? = null
             // every frame made is shown, and the next is made for wherever the playhead is by then:
             // a drag moves it faster than frames are made, and waiting for it to hold still showed few
-            snapshotFlow { vm.playhead }.conflate().collect { playhead ->
+            // the playhead and the revision together: an edit while paused or while
+            // playing re-pictures the newest state here instead of tearing the whole
+            // loop down and starting it over, which was a stutter on every drag step
+            snapshotFlow { vm.playhead to vm.timeline?.revision }.conflate().collect { (playhead, _) ->
                 rest?.cancel()
                 // the last frame, not the black just past it, at the very end
                 val end = vm.timeline?.durationUs ?: 0L

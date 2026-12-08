@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.MobileSession
+import io.github.artcraftandroid.capcraft.core.Motion
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.core.RowView
 import io.github.artcraftandroid.capcraft.core.TimelineView
@@ -587,7 +588,18 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val end = timeline?.durationUs ?: 0L
         if (end <= 0) return
         val from = if (playhead >= end - 30_000) 0L else playhead
+        val s = session ?: return
+        val warm = warmSize
         viewModelScope.launch {
+            // The frame play opens with decodes through a codec that opens cold,
+            // a tenth of a second or more on a file not played yet. Paid here,
+            // before the player's clock runs, it costs a beat of still picture;
+            // paid by the running clock, it is the frames the first window drops.
+            if (warm != null) {
+                withContext(Threads.preview) {
+                    runCatching { s.frame(from, warm.first.toUInt(), warm.second.toUInt(), Motion.PLAYING) }
+                }
+            }
             withContext(Threads.commands) { runCatching { play(from) } }
             playhead = from
             playing = true
@@ -619,6 +631,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** When the playhead was last scrubbed ([android.os.SystemClock.uptimeMillis]): the monitor reads the light scrub copies until it rests. */
     var scrubbedAt = 0L
         private set
+
+    /** The size the preview's rest worked out for the first playing frame; play warms the codec with it before the clock starts. */
+    var warmSize: Pair<Int, Int>? = null
 
     /** Moves the playhead (scrubbing): playback stops, the player follows. */
     fun scrub(to: Long) {
