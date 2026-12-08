@@ -95,11 +95,10 @@ object CrashLog {
             if (start == 0L) text else text.substringAfter('\n', "")
         }.getOrDefault("")
 
-    /** Cut at a UTF-8 boundary so a mid-character slice cannot come out. */
+    /** Cut the byte length down; a multi-byte character that loses its tail decodes harmlessly. */
     private fun String.bounded(maxBytes: Int): String {
-        if (toByteArray(Charsets.UTF_8).size <= maxBytes) return this
-        var end = maxBytes
-        while (!isCharBoundary(end)) end--
-        return substring(0, end) + "\n[truncated]"
+        val bytes = toByteArray(Charsets.UTF_8)
+        if (bytes.size <= maxBytes) return this
+        return String(bytes, 0, maxBytes, Charsets.UTF_8) + "\n[truncated]"
     }
 }
