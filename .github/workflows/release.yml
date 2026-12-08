@@ -97,22 +97,7 @@ jobs:
           key: release-android-${{ env.NDK_VERSION }}
           cache-on-failure: true
 
-      # Validate the shared NV12 plane-layout contract before compiling the
-      # Android media stack; malformed layouts must be rejected without panics.
-      - name: NV12 layout regression tests
-        working-directory: src
-        run: cargo test --locked -p concat-core --lib yuv::tests
-
-      # Compile the complete export test target before the longer GPU exercises.
-      # This catches stale test helpers/API signatures without spending runner
-      # time installing or exercising the software GPU stack first.
-      - name: Compile export regression suite
-        working-directory: src
-        run: cargo test --locked -p concat-export --lib --no-run
-
-      # Exercise the exact GPU readback ring and the explicit GLES recovery
-      # constructor on hosted Mesa drivers before building the Android APK.
-      - name: GPU readback and GLES regression tests
+      - name: Rust regression suites
         working-directory: src
         env:
           CONCAT_REQUIRE_GPU: "1"
@@ -120,6 +105,8 @@ jobs:
           CONCAT_REQUIRE_NV12: "1"
           CONCAT_TEST_NV12: "1"
         run: |
+          cargo test --locked -p concat-core --lib yuv::tests
+          cargo test --locked -p concat-export --lib --no-run
           cargo test --locked -p concat-render --lib yuv::tests
           cargo test --locked -p concat-render --lib memory_budget_tests
           cargo test --locked -p concat-render --lib asynchronous_readbacks_preserve_frame_order
@@ -127,13 +114,6 @@ jobs:
           cargo test --locked -p concat-render --lib the_gl_recovery_compositor_renders_on_gl_backend
           cargo test --locked -p concat-export --lib encoder_worker_writes_nv12_jobs
           cargo test --locked -p concat-export --lib export_path_sends_nv12_frames_to_the_encoder
-
-      # Compile and execute the extracted regression suites as whole crates.
-      # This keeps the module-only tests in the same validation path as the
-      # production code they protect.
-      - name: Modular Rust crate regression suites
-        working-directory: src
-        run: |
           cargo test --locked -p concat-project --lib
           cargo test --locked -p concat-media --lib
           cargo test --locked -p concat-host --lib
