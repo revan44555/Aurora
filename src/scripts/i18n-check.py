@@ -7,7 +7,11 @@ res/values/strings.xml:
 - key parity: no key missing, no key the default does not have (a stale key would
   silently fall back to English forever, so it is reported as an error too);
 - format arguments: the set of positional arguments (%1$s, %2$d, ...) matches the
-  default's, so a translation may reorder them but never drop or invent one.
+  default's, so a translation may reorder them but never drop or invent one;
+- plurals parity: every <plurals> name the default has must exist in each locale
+  (and none may invent one), with matching arguments per shared quantity;
+- no duplicates: a <string> or <plurals> name defined twice in one file would
+  silently shadow itself.
 
 Run it plain: `python3 src/scripts/i18n-check.py`. CI runs it in the Verify
 workflow's Android job, before Gradle, so a bad translation fails fast. See
@@ -25,56 +29,94 @@ DEFAULT = "values"
 ARG = re.compile(r"%\d+\$[sd]")
 
 
-def read_keys(path: Path) -> dict[str, set[str]]:
+def fail(message: str) -> None:
+    print(f"i18n-check: {message}")
+    sys.exit(1)
+
+
+def read_catalog(path: Path) -> tuple[dict[str, set[str]], dict[str, dict[str, set[str]]]]:
+    """A file's strings and plurals: {name: {args}} and {name: {quantity: {args}}}."""
     root = ET.parse(path).getroot()
-    keys: dict[str, set[str]] = {}
+    strings: dict[str, set[str]] = {}
+    plurals: dict[str, dict[str, set[str]]] = {}
     for element in root.findall("string"):
         name = element.get("name")
         if name is None:
             fail(f"{path}: a <string> without a name")
-        args = set(ARG.findall(element.text or ""))
-        keys[name] = args
-    return keys
-
-
-def fail(message: str) -> None:
-    print(f"i18n-check: {message}")
-    sys.exit(1)
+        if name in strings or name in plurals:
+            fail(f"{path}: {name} is defined more than once")
+        strings[name] = set(ARG.findall(element.text or ""))
+    for element in root.findall("plurals"):
+        name = element.get("name")
+        if name is None:
+            fail(f"{path}: a <plurals> without a name")
+        if name in strings or name in plurals:
+            fail(f"{path}: {name} is defined more than once")
+        items: dict[str, set[str]] = {}
+        for item in element.findall("item"):
+            quantity = item.get("quantity")
+            if quantity is None:
+                fail(f"{path}: plurals {name} has an item without a quantity")
+            items[quantity] = set(ARG.findall(item.text or ""))
+        if not items:
+            fail(f"{path}: plurals {name} has no items")
+        plurals[name] = items
+    return strings, plurals
 
 
 def main() -> None:
     default_path = APP_RES / DEFAULT / "strings.xml"
     if not default_path.is_file():
         fail(f"{default_path} is missing; the default catalog must exist")
-    default = read_keys(default_path)
-    if not default:
+    default_strings, default_plurals = read_catalog(default_path)
+    if not default_strings and not default_plurals:
         fail(f"{default_path} defines no strings")
 
     locales = sorted(path for path in APP_RES.glob(f"{DEFAULT}-*/strings.xml"))
     if not locales:
-        print(f"i18n-check: {default_path} has {len(default)} strings; no translations yet")
+        count = len(default_strings) + len(default_plurals)
+        print(f"i18n-check: {default_path} has {count} strings; no translations yet")
         return
 
     problems = 0
+
+    def problem(message: str) -> None:
+        nonlocal problems
+        print(f"i18n-check: {message}")
+        problems += 1
+
     for path in locales:
         language = path.parent.name.removeprefix(f"{DEFAULT}-")
-        translated = read_keys(path)
-        for key in sorted(default.keys() - translated.keys()):
-            print(f"i18n-check: {language}: missing {key}")
-            problems += 1
-        for key in sorted(translated.keys() - default.keys()):
-            print(f"i18n-check: {language}: {key} is not in the default catalog (stale?)")
-            problems += 1
-        for key in sorted(default.keys() & translated.keys()):
-            if default[key] != translated[key]:
-                print(
-                    f"i18n-check: {language}: {key} format arguments differ"
-                    f" (default {sorted(default[key])}, translation {sorted(translated[key])})"
+        strings, plurals = read_catalog(path)
+
+        for key in sorted(default_strings.keys() - strings.keys()):
+            problem(f"{language}: missing {key}")
+        for key in sorted(strings.keys() - default_strings.keys()):
+            problem(f"{language}: {key} is not in the default catalog (stale?)")
+        for key in sorted(default_strings.keys() & strings.keys()):
+            if default_strings[key] != strings[key]:
+                problem(
+                    f"{language}: {key} format arguments differ"
+                    f" (default {sorted(default_strings[key])}, translation {sorted(strings[key])})"
                 )
-                problems += 1
+
+        for name in sorted(default_plurals.keys() - plurals.keys()):
+            problem(f"{language}: missing plurals {name}")
+        for name in sorted(plurals.keys() - default_plurals.keys()):
+            problem(f"{language}: plurals {name} is not in the default catalog (stale?)")
+        for name in sorted(default_plurals.keys() & plurals.keys()):
+            ours, theirs = default_plurals[name], plurals[name]
+            for quantity in sorted(ours.keys() & theirs.keys()):
+                if ours[quantity] != theirs[quantity]:
+                    problem(
+                        f"{language}: plurals {name} ({quantity}) format arguments differ"
+                        f" (default {sorted(ours[quantity])}, translation {sorted(theirs[quantity])})"
+                    )
+
     if problems:
         fail(f"{problems} problem(s) across {len(locales)} locale(s)")
-    print(f"i18n-check: {len(default)} strings match across {len(locales)} locale(s)")
+    count = len(default_strings) + len(default_plurals)
+    print(f"i18n-check: {count} strings match across {len(locales)} locale(s)")
 
 
 if __name__ == "__main__":
