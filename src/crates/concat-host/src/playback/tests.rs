@@ -28,6 +28,41 @@
     }
 
     #[test]
+    /// A start hold is measured from Play to the first stamp the sound gets
+    /// past the floor, reporting the largest latency the device claimed while
+    /// it lasted; stamps still under the floor keep the watch alive, and one
+    /// measurement is all a play gets.
+    fn a_start_hold_is_measured_until_the_sound_passes_the_floor() {
+        let shared = Shared::new();
+        shared
+            .play_pending_since_micros
+            .store(shared.now_micros() - 480_000, Ordering::Relaxed);
+        shared.hold_max_ahead_micros.store(120_000, Ordering::Relaxed);
+
+        // The sound is still behind the floor: the hold continues, and the
+        // device's larger claim along the way is what is kept.
+        assert_eq!(
+            shared.note_start_stamp(0.0, 0.0, std::time::Duration::from_millis(200)),
+            None
+        );
+        assert_ne!(shared.play_pending_since_micros.load(Ordering::Relaxed), 0);
+
+        // A buffer heard past the floor ends the hold: half a second from
+        // Play, with the largest claimed latency along the way.
+        let (held, claimed) = shared
+            .note_start_stamp(0.1, 0.0, std::time::Duration::from_millis(150))
+            .expect("the hold ends when the sound gets past the floor");
+        assert!((0.48..=0.53).contains(&held), "held = {held}");
+        assert!((claimed - 0.2).abs() < 1e-9, "claimed = {claimed}");
+
+        // The watch is spent: a later stamp measures nothing.
+        assert_eq!(
+            shared.note_start_stamp(0.5, 0.0, std::time::Duration::from_millis(50)),
+            None
+        );
+    }
+
+    #[test]
     fn the_clock_runs_on_between_buffers_but_not_past_a_stall() {
         let shared = Shared::new();
         shared.stamp(5.0);

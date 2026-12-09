@@ -643,7 +643,15 @@ private fun rememberFrames(
                         if (displayDelta > frameBudgetNanos) displayOverBudget++
                     }
                     lastPresentedAt = now
-                    if (firstFrameLatencyMs < 0.0) firstFrameLatencyMs = (now - playbackStartedAt) / 1e6
+                    if (firstFrameLatencyMs < 0.0) {
+                        firstFrameLatencyMs = (now - playbackStartedAt) / 1e6
+                        // The play start's own line, kept out of the summary the
+                        // log truncates: where the first second's cost lands.
+                        diagnosticEvent(
+                            "preview.play_first_present",
+                            "play_to_present_ms=%.1f".format(java.util.Locale.US, firstFrameLatencyMs),
+                        )
+                    }
                     shown = frame
                     frames++
                     if (now - since >= 1_000_000_000L) {

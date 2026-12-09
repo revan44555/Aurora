@@ -185,6 +185,14 @@ struct Shared {
     /// show. Above 1.0 is a mix that clipped.
     peak_left: AtomicU32,
     peak_right: AtomicU32,
+    /// When Play was asked for, in epoch micros, while the clock still waits
+    /// at the floor it put down: one start-hold measurement per play, ended
+    /// by the first stamp the sound gets past the floor. Zero watches nothing.
+    play_pending_since_micros: AtomicI64,
+    /// The most latency the device has claimed while a start hold is watched,
+    /// so the measurement says whether the wait matches what the device says
+    /// it buffers - the difference between a device's word and its behavior.
+    hold_max_ahead_micros: AtomicU64,
 }
 
 /// The longest the clock runs on past the callback's last word. A callback
@@ -206,6 +214,8 @@ impl Shared {
             muted: AtomicBool::new(false),
             peak_left: AtomicU32::new(0),
             peak_right: AtomicU32::new(0),
+            play_pending_since_micros: AtomicI64::new(0),
+            hold_max_ahead_micros: AtomicU64::new(0),
         }
     }
 
@@ -228,6 +238,33 @@ impl Shared {
         self.position_micros.store(position, Ordering::Relaxed);
         self.origin_micros
             .store(self.now_micros() - position as i64, Ordering::Relaxed);
+    }
+
+    /// Accounts a callback's stamp against a watched start hold. Returns
+    /// `(held_seconds, ahead_seconds)` once the sound gets past the floor -
+    /// the moment the picture stops waiting - so the caller logs the one
+    /// measurement; while the hold lasts it keeps the watch and the largest
+    /// latency the device has claimed.
+    fn note_start_stamp(
+        &self,
+        heard: f64,
+        floor: f64,
+        ahead: std::time::Duration,
+    ) -> Option<(f64, f64)> {
+        let pending = self.play_pending_since_micros.swap(0, Ordering::Relaxed);
+        if pending == 0 {
+            return None;
+        }
+        self.hold_max_ahead_micros
+            .fetch_max(ahead.as_micros() as u64, Ordering::Relaxed);
+        if heard > floor + 1e-6 {
+            let held = (self.now_micros() - pending).max(0) as f64 / 1e6;
+            let claimed = self.hold_max_ahead_micros.swap(0, Ordering::Relaxed) as f64 / 1e6;
+            Some((held, claimed))
+        } else {
+            self.play_pending_since_micros.store(pending, Ordering::Relaxed);
+            None
+        }
     }
 
     fn now_micros(&self) -> i64 {
@@ -508,6 +545,10 @@ impl Playback {
         if !self.fine.swap(true, Ordering::Relaxed) {
             fine_timer(true);
         }
+        self.shared
+            .play_pending_since_micros
+            .store(self.shared.now_micros(), Ordering::Relaxed);
+        self.shared.hold_max_ahead_micros.store(0, Ordering::Relaxed);
         self.shared.stamp(position);
         self.shared.playing.store(true, Ordering::Relaxed);
         let _ = self.tx.send(Msg::Play(position.max(0.0)));
@@ -1363,7 +1404,16 @@ where
                     .duration_since(&stamp.callback)
                     .unwrap_or_default()
                     .min(MOST_AHEAD);
-                shared.stamp_heard(begun - ahead.as_secs_f64(), floor);
+                let heard = begun - ahead.as_secs_f64();
+                shared.stamp_heard(heard, floor);
+                if let Some((held, claimed)) = shared.note_start_stamp(heard, floor, ahead) {
+                    log::info!(
+                        "DIAGNOSTIC event=playback.start_hold hold_ms={:.1} reported_ahead_ms={:.1} floor_s={:.3}",
+                        held * 1e3,
+                        claimed * 1e3,
+                        floor
+                    );
+                }
             },
             {
                 let events = Arc::clone(events);
