@@ -265,7 +265,13 @@ impl Monitor {
         note_moving(spec.moving);
         let cache_before = self.pool.stats();
         let plan = self.plan_for(clips, settings, spec);
-        let result = concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading());
+        let result = concat_export::preview_sources_of(
+            &self.pool,
+            &plan,
+            spec.time,
+            spec.reading(),
+            spec.moving,
+        );
         let elapsed = started.elapsed();
         if elapsed >= Duration::from_millis(50) && should_log_slow_preview() {
             let cache = self.pool.stats().since(cache_before);
@@ -430,8 +436,13 @@ impl Monitor {
         let mut pixels_elapsed = Duration::ZERO;
         let result = (|| {
             let source_started = Instant::now();
-            let sources =
-                concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.reading())?;
+            let sources = concat_export::preview_sources_of(
+                &self.pool,
+                &plan,
+                spec.time,
+                spec.reading(),
+                spec.moving,
+            )?;
             sources_elapsed = source_started.elapsed();
 
             let pixels_started = Instant::now();
@@ -520,6 +531,7 @@ impl Monitor {
             spec.time,
             frames.min(concat_media::prefetch::AHEAD),
             spec.reading(),
+            spec.moving,
         );
         let fps = (settings.rate_num as f64 / settings.rate_den.max(1) as f64).max(1.0);
         // The file a cut leads into, read a second early: opening a reader
@@ -537,11 +549,16 @@ impl Monitor {
         if !spec.moving {
             early.clear();
         } else {
-            let far =
-                concat_export::preview_moments(&plan, spec.time + NEXT_CUT, 1, spec.reading())
-                    .pop()
-                    .map(|far| far.frames)
-                    .unwrap_or_default();
+            let far = concat_export::preview_moments(
+                &plan,
+                spec.time + NEXT_CUT,
+                1,
+                spec.reading(),
+                spec.moving,
+            )
+            .pop()
+            .map(|far| far.frames)
+            .unwrap_or_default();
             let near = |path: &PathBuf| {
                 moments
                     .iter()

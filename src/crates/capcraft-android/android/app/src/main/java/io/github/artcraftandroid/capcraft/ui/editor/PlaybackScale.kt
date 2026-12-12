@@ -90,6 +90,20 @@ internal class PlaybackScaleGovernor {
     private var goodWindows = 0
     private val climbBlockedUntilMs = HashMap<Float, Long>()
 
+    /**
+     * Set when a playback starts - a new clip, a resumed play, a rebuilt picture - and after every
+     * scale change: the window that follows pays for the decoder's warm-up and for the frames a new
+     * size must decode anew, so its reading says what the change cost, not what the scale costs.
+     * The window is skipped rather than judged; the one after it decides.
+     */
+    private var settling = false
+
+    /** A playback starts over: its good windows are its own, and its first window settles. */
+    fun startPlayback() {
+        settling = true
+        goodWindows = 0
+    }
+
     fun nextScale(
         scale: Float,
         averageRenderMs: Double,
@@ -99,6 +113,11 @@ internal class PlaybackScaleGovernor {
         budgetMs: Double,
         nowMs: Long,
     ): ScaleDecision {
+        if (settling) {
+            settling = false
+            goodWindows = 0
+            return ScaleDecision(scale)
+        }
         val active = displayedFrames > 0 || overBudgetRatio >= DROP_OVER_BUDGET_RATIO
         val drops = active &&
             (overBudgetRatio >= DROP_OVER_BUDGET_RATIO || averageRenderMs > budgetMs * DROP_BUDGET_SHARE)
@@ -107,7 +126,10 @@ internal class PlaybackScaleGovernor {
         return when {
             drops -> {
                 val target = rungFloor(scale)
-                if (target < scale) climbBlockedUntilMs[scale] = nowMs + CLIMB_COOLDOWN_MS
+                if (target < scale) {
+                    climbBlockedUntilMs[scale] = nowMs + CLIMB_COOLDOWN_MS
+                    settling = true
+                }
                 goodWindows = 0
                 ScaleDecision(target)
             }
@@ -130,6 +152,7 @@ internal class PlaybackScaleGovernor {
                 }
                 if (blocked == null) {
                     goodWindows = 0
+                    settling = true
                     ScaleDecision(target)
                 } else {
                     ScaleDecision(scale, blocked)

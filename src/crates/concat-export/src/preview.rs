@@ -153,22 +153,42 @@ pub fn preview_sources(
         &preview_timeline(request),
         request.time,
         concat_media::Reading::Original,
+        false,
     )
+}
+
+/// The size a source picture must cover to be decoded at a level. A
+/// paused picture covers exactly its output. A moving one may fall a tenth
+/// short: the level it then takes is the one a half-scale picture needs,
+/// instead of a full decode for every frame of playback, at the cost of a
+/// picture about a tenth larger than its decode, which the compositor
+/// draws at playback's size anyway.
+fn cover_of(output: (u32, u32), moving: bool) -> (u32, u32) {
+    if moving {
+        (output.0 * 9 / 10, output.1 * 9 / 10)
+    } else {
+        output
+    }
 }
 
 /// The pool's request for one planned layer: the source frame at the
 /// level that covers the output, so the cached picture is the file's and
 /// no knob invalidates it. `reading` says which copy of the file: a
 /// stand-in for a picture that is moving, never for the paused monitor.
+/// `moving` is the playing picture, which may decode a level coarser; see
+/// [`cover_of`].
 fn frame_request(
     plan: &PreviewPlan,
     layer: &concat_render::PlannedLayer,
     (width, height): (u32, u32),
     still: bool,
     reading: concat_media::Reading,
+    moving: bool,
 ) -> concat_media::FrameRequest {
+    let (cover_width, cover_height) =
+        cover_of((plan.width.max(width), plan.height.max(height)), moving);
     concat_media::FrameRequest::new(&layer.media, layer.source_time, width, height)
-        .covering(plan.width.max(width), plan.height.max(height))
+        .covering(cover_width, cover_height)
         .as_still(still)
         .reading(reading)
         .in_range(plan.built.ranges.get(&layer.clip).copied())
@@ -186,6 +206,7 @@ pub fn preview_sources_of(
     plan: &PreviewPlan,
     seconds: f64,
     reading: concat_media::Reading,
+    moving: bool,
 ) -> Result<PreviewSources, String> {
     let rate = plan.rate;
     let BuiltTimeline {
@@ -224,6 +245,7 @@ pub fn preview_sources_of(
             (decode_width, decode_height),
             stills.contains(&layer.clip),
             reading,
+            moving,
         )) {
             Ok(frame) => {
                 let highlighted = highlight == Some(layer.clip);
@@ -406,7 +428,13 @@ pub fn preview_prefetch_of(
     seconds: f64,
     frames: u32,
 ) {
-    for moment in preview_moments(plan, seconds, frames, concat_media::Reading::Original) {
+    for moment in preview_moments(
+        plan,
+        seconds,
+        frames,
+        concat_media::Reading::Original,
+        false,
+    ) {
         for request in &moment.frames {
             let _ = pool.frame(request);
         }
@@ -422,6 +450,7 @@ pub fn preview_moments(
     seconds: f64,
     frames: u32,
     reading: concat_media::Reading,
+    moving: bool,
 ) -> Vec<concat_media::Moment> {
     let rate = plan.rate;
     let BuiltTimeline {
@@ -445,10 +474,28 @@ pub fn preview_moments(
                             .get(&layer.clip)
                             .copied()
                             .unwrap_or((plan.width, plan.height));
-                        frame_request(plan, layer, size, stills.contains(&layer.clip), reading)
+                        frame_request(
+                            plan,
+                            layer,
+                            size,
+                            stills.contains(&layer.clip),
+                            reading,
+                            moving,
+                        )
                     })
                     .collect(),
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cover_of;
+
+    #[test]
+    fn a_paused_picture_covers_its_output_and_a_moving_one_a_tenth_less() {
+        assert_eq!(cover_of((396, 528), false), (396, 528));
+        assert_eq!(cover_of((396, 528), true), (356, 475));
+    }
 }

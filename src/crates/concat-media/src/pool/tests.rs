@@ -141,6 +141,17 @@
         assert_eq!(level_for((7, 5), (2, 2)), (2, 2), "even, and at least two");
     }
 
+    /// The playing half-scale cover of a 720x960 portrait clip drawn into
+    /// 396x528 is a tenth short of the output: the 360x480 half still covers
+    /// it, so playback decodes a quarter of the pixels. A paused cover is
+    /// exact, and the same clip there stays at full size. This is the step
+    /// that used to cost a keyframe catch-up decode on every scale change.
+    #[test]
+    fn a_moving_cover_a_tenth_short_takes_the_half_level() {
+        assert_eq!(level_for((720, 960), (356, 475)), (360, 480));
+        assert_eq!(level_for((720, 960), (396, 528)), (720, 960));
+    }
+
     #[test]
     fn the_cache_evicts_least_recently_used_within_budget() {
         // Frames are 16 bytes each (2x2); budget holds exactly two.

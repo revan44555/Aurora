@@ -253,3 +253,25 @@ The R6 finding needs one precision note:
 - The 100 ms export slow-event threshold is an offline-export diagnostic heuristic. Offline export is not required to finish each frame within a 30 FPS playback interval. Treating 100 ms as a missed playback deadline would be incorrect. Export should be evaluated using frames/second, media-seconds per wall-second, total duration, encoder/GPU queue wait, stability and thermal behavior.
 
 See [the remediation research](aurora-remediation-research-2026-12-07.md) for the recommended design and acceptance tests.
+
+## 10. Oynatma önizlemesi: decode seviyesi ve governor (2026-12-12)
+
+Kanıt (commit `8824269`, OPPO CPH2565, Adreno 610, 720×1280 HEVC klip, ikinci log):
+- 18:56:28'de `sustained_headroom` ile ölçek 0.5 → 0.7 çıktı.
+- 18:56:29'da tek kare 436 ms sürdü (`sources_us=423831`, `decode_calls=48`, `source_misses=1`, `moving=true`).
+- 18:56:30'da `frame_deadline_pressure` ile ölçek 0.7 → 0.5 indi (pencere ortalaması 59 ms, en büyük motor süresi 444 ms).
+
+Kök neden: ölçek değişimi `covering` boyutunu değiştirir, `level_for` decode seviyesini değiştirir (bu klipte 0.5'te yarım, 0.7'de tam çözünürlük), önbellek ıskalanır ve video en yakın keyframe'den yeniden decode edilir. Governor yalnızca render süresine baktığı için bu maliyeti görmez ve ardından gelen pencereyi yanlış okur.
+
+Bu batch'te yapılanlar:
+1. **Oynatılan karede %10 cover toleransı** (`cover_of`, `concat-export/src/preview.rs`). 720×960 bir klip 0.5'te 360×480 seviyesinde decode edilir; tam çözünürlüğün dörtte biri piksel. Duran monitör tam cover'ı korur. Test: `concat-media/src/pool/tests.rs` → `a_moving_cover_a_tenth_short_takes_the_half_level`, ve `concat-export/src/preview.rs` → `a_paused_picture_covers_its_output_and_a_moving_one_a_tenth_less`. Prefetch da aynı bayrağı kullanır, böylece oynatma ile önbellek seviyeleri eşleşir.
+2. **Governor yerleşme penceresi** (`PlaybackScale.kt`). Oynatma başlangıcından ve her ölçek değişiminden sonraki ilk pencere karar için kullanılmaz; sayaçlar sıfırlanır. `EditorScreen.kt`'de oynatma döngüsü her başladığında (klip değişimi, yeniden oynatma, ölçek değişimi) `governor.startPlayback()` çağrılır. Bu, eski klipten gelen ölçümün yeni klipte karar vermesini de engeller.
+
+Bilinen sınır: 0.5 ile 0.7 arasındaki geçiş, yarım ve tam seviye farklı olduğu için hâlâ bir catch-up decode üretir. Yerleşme penceresi bu maliyetin governor kararını bozmasını engeller, ama tırmanışın kendisini ücretsiz yapmaz. Sonraki adım: decode seviyesi değişecekse tırmanışı reddetmek ya da önbellekteki daha yüksek seviyeden küçültmeye izin vermek.
+
+Başlangıç ölçeği 0.5 yapılmadı: mevcut tasarım ("iyi cihaz tam çözünürlükte kalsın") bilinçli bir ürün kararı ve bu değişiklik ilk saniyelerde tüm cihazlarda kaliteyi düşürürdü.
+
+Doğrulama durumu:
+- Yerel Rust derlemesi yapılamadı: sistemdeki FFmpeg 6.1 yetersiz, proje 7.x API'si kullanıyor (`concat-media/src/encode.rs` hataları bu değişiklikten bağımsız). Değiştirilen hunk'ların `cargo fmt --check` çıktısı temiz.
+- Kotlin yerel derlenmedi (Android SDK yok). Testler CI'da çalışacak.
+- Cihaz ölçümü henüz yok. Bu değişiklik için hızlanma iddiası yapılmıyor.

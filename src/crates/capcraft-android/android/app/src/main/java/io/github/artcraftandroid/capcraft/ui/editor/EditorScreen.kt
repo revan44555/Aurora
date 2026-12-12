@@ -516,6 +516,9 @@ private fun rememberFrames(
             // which frame of the timeline an instant falls in, and the instant a frame is made for: a quarter of the way
             // in, as the engine takes the frame nearest the time it is asked for, and the middle was a tie that
             // rounding settled both ways, so one frame in three came back as the one before it
+            // This loop restarts on a new session, a new picture size (every scale change) and each
+            // play, so the governor starts its windows over with it: the first window settles.
+            governor.startPlayback()
             val num = (vm.timeline?.fpsNum ?: 30L).coerceAtLeast(1L)
             val den = (vm.timeline?.fpsDen ?: 1L).coerceAtLeast(1L)
             fun frameAt(us: Long) = us * num / (den * 1_000_000L)

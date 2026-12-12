@@ -54,9 +54,30 @@ class PlaybackScaleGovernorTest {
         val first = window(0.5f, 5.0, nowMs = 2_000)
         assertEquals(0.7f, first.scale, 0.001f)
         assertNull(first.blockedClimb)
-        window(0.7f, 9.0, nowMs = 3_000)
-        val second = window(0.7f, 9.0, nowMs = 4_000)
+        // The climb's own window settles, then two good windows are needed again.
+        assertEquals(0.7f, window(0.7f, 9.0, nowMs = 3_000).scale, 0.001f)
+        window(0.7f, 9.0, nowMs = 4_000)
+        val second = window(0.7f, 9.0, nowMs = 5_000)
         assertEquals(1.0f, second.scale, 0.001f)
+    }
+
+    @Test
+    fun theFirstWindowOfAPlaybackSettlesBeforeItCanDrop() {
+        // The first window carries the decoder's warm-up and the first catch-up decodes: a pressure
+        // reading there is the start's cost, not the scale's, so the second window is the one judged.
+        governor.startPlayback()
+        assertEquals(1.0f, window(1.0f, 57.0, nowMs = 1_000, overBudgetRatio = 0.75).scale, 0.001f)
+        assertEquals(0.5f, window(1.0f, 57.0, nowMs = 2_000, overBudgetRatio = 0.75).scale, 0.001f)
+    }
+
+    @Test
+    fun aNewPlaybackStartsItsGoodWindowsAgain() {
+        window(0.5f, 5.0, nowMs = 1_000)
+        governor.startPlayback()
+        // The earlier good window does not count: the settling window and two more are needed.
+        assertEquals(0.5f, window(0.5f, 5.0, nowMs = 2_000).scale, 0.001f)
+        assertEquals(0.5f, window(0.5f, 5.0, nowMs = 3_000).scale, 0.001f)
+        assertEquals(0.7f, window(0.5f, 5.0, nowMs = 4_000).scale, 0.001f)
     }
 
     @Test
@@ -74,8 +95,10 @@ class PlaybackScaleGovernorTest {
         // On the log's device the projection alone holds the floor: nineteen milliseconds at
         // half scale projects to thirty-eight at three-quarters, over the budget, so the climb
         // is refused with the projection named.
+        // The window after the drop settles, so the two good windows and the climb come after it.
         window(0.5f, 19.4, nowMs = 11_000)
-        val refused = window(0.5f, 19.4, nowMs = 12_000)
+        window(0.5f, 19.4, nowMs = 12_000)
+        val refused = window(0.5f, 19.4, nowMs = 13_000)
         assertEquals(0.5f, refused.scale, 0.001f)
         assertTrue(refused.blockedClimb.orEmpty().startsWith("projected_render_ms"))
 
@@ -84,10 +107,12 @@ class PlaybackScaleGovernorTest {
         val cheap = PlaybackScaleGovernor()
         cheap.nextScale(1.0f, 57.0, 0.75, 0, 30, budgetMs, 10_000)
         cheap.nextScale(0.5f, 4.0, 0.0, 0, 30, budgetMs, 11_000)
-        val climbed = cheap.nextScale(0.5f, 4.0, 0.0, 0, 30, budgetMs, 12_000)
+        cheap.nextScale(0.5f, 4.0, 0.0, 0, 30, budgetMs, 12_000)
+        val climbed = cheap.nextScale(0.5f, 4.0, 0.0, 0, 30, budgetMs, 13_000)
         assertEquals(0.7f, climbed.scale, 0.001f)
-        cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 13_000)
-        val held = cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 14_000)
+        cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 14_000)
+        cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 15_000)
+        val held = cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 16_000)
         assertEquals(0.7f, held.scale, 0.001f)
         assertTrue(held.blockedClimb.orEmpty().startsWith("cooldown"))
         val released = cheap.nextScale(0.7f, 8.0, 0.0, 0, 30, budgetMs, 45_000)
