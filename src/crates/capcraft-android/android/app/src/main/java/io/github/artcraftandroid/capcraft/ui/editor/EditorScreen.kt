@@ -611,7 +611,9 @@ private fun rememberFrames(
             val preparer = launch(Threads.playback) {
                 while (isActive && vm.playing) {
                     val target = aheadRequests.receive()
-                    val bitmap = make(target) ?: break
+                    // A failed frame is skipped, not fatal: the presenter then renders that
+                    // instant on demand, and the next frame still gets prepared ahead.
+                    val bitmap = make(target) ?: continue
                     ahead.publish(target, bitmap)
                 }
             }
@@ -633,7 +635,13 @@ private fun rememberFrames(
                         prepared
                     } else {
                         onDemandFrames++
-                        make(frame) ?: break
+                        make(frame)
+                    }
+                    // A frame that failed is passed over rather than ending the playback loop
+                    // while the playing flag stays set, which would freeze the picture.
+                    if (b == null) {
+                        shown = frame
+                        continue
                     }
                     image = buffers.imageOf(b)
                     val now = System.nanoTime()

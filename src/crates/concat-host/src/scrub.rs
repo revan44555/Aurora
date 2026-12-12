@@ -38,8 +38,10 @@ const PLAYING_REST: Duration = Duration::from_millis(25);
 
 /// The most rest the copy's decoding gives playbacks before it grinds on
 /// regardless: a copy a playback can never outlast, so a paused or idle
-/// editor still finishes it.
-const PLAYING_REST_BUDGET: Duration = Duration::from_secs(3);
+/// editor still finishes it. Sized to wait out an ordinary playback rather
+/// than compete with it for the decoder: a short budget ran out early in a
+/// playback, and the copy then decoded at full speed beside it.
+const PLAYING_REST_BUDGET: Duration = Duration::from_secs(60);
 /// The copy keeps at most this many frames a second: a drag lands between
 /// them, and the playhead at rest shows the file's own frame.
 const MOST_FPS: i64 = 15;
