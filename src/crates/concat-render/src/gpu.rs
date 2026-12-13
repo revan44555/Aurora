@@ -3991,26 +3991,23 @@ impl Compositor for WgpuCompositor {
                 }
             }
         } else if deep {
-            let row_bytes = width as usize * 8;
-            let mut pixels = Vec::with_capacity(row_bytes * height as usize);
-            for row in 0..height as usize {
-                let from = &data[row * padded_row..row * padded_row + row_bytes];
-                pixels.extend_from_slice(from);
-            }
+            let pixels = unpack_rows(
+                &data,
+                height as usize,
+                padded_row,
+                width as usize * 8,
+                false,
+            );
             Frame::from_rgba64(width, height, pixels, output)
                 .map(crate::compositor::Drawn::Rgba)
         } else {
-            let row_bytes = width as usize * 4;
-            let mut pixels = Vec::with_capacity(row_bytes * height as usize);
-            for row in 0..height as usize {
-                let from = &data[row * padded_row..row * padded_row + row_bytes];
-                pixels.extend_from_slice(from);
-            }
-            if !see_through {
-                for pixel in pixels.chunks_exact_mut(4) {
-                    pixel[3] = 255;
-                }
-            }
+            let pixels = unpack_rows(
+                &data,
+                height as usize,
+                padded_row,
+                width as usize * 4,
+                !see_through,
+            );
             Frame::from_rgba(width, height, pixels).map(crate::compositor::Drawn::Rgba)
         };
         drop(data);
@@ -4413,6 +4410,32 @@ impl WgpuCompositor {
         self.retire();
         self.read_back()
     }
+}
+
+/// The tightly packed rows of a padded readback: `height` rows of
+/// `row_bytes`, each starting `padded_row` bytes after the one before. With
+/// `opaque`, every RGBA8 pixel's alpha becomes 255 in the same pass as its
+/// row is copied, while that row is still in cache, instead of in a second
+/// pass over the whole frame.
+fn unpack_rows(
+    data: &[u8],
+    height: usize,
+    padded_row: usize,
+    row_bytes: usize,
+    opaque: bool,
+) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(row_bytes * height);
+    for row in 0..height {
+        let from = &data[row * padded_row..row * padded_row + row_bytes];
+        let start = pixels.len();
+        pixels.extend_from_slice(from);
+        if opaque {
+            for pixel in pixels[start..].chunks_exact_mut(4) {
+                pixel[3] = 255;
+            }
+        }
+    }
+    pixels
 }
 
 #[cfg(test)]

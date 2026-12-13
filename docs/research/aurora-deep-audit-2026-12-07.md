@@ -298,3 +298,56 @@ Testler (`PlaybackScaleGovernorTest`): projeksiyon sınırı (25.1 reddedilir, 2
 Bilinen sınırlar: Yarım seviye decode ve sabit ~14 ms taban (kompozit + readback) bu batch'te değişmedi. Kare başına ayırmalar ve vsync'e hizalı sunum sonraki batch'lerde.
 
 Doğrulama durumu: Kotlin yerelde derlenmedi (Android SDK yok); birim testleri CI'da çalışacak. Cihaz ölçümü henüz yok.
+
+## 12. Güncel HEAD doğrulaması ve optimizasyon batch'i (2026-12-13)
+
+- İncelenen HEAD: `015ba5c05855e31bb8338d637425465ce0604998` (`main`). Önceki denetim HEAD'i `cf3794ff` idi; aradaki değişiklikler bu bölümde kod satırlarıyla yeniden doğrulandı.
+- Bu batch'in yalnızca kanıtlanabilir ve davranışı koruyan değişiklikleri içerir. Cihaz performansı iddia edilmez.
+
+### 12.1 Önceki bulguların güncel durumu
+
+| Bulgu | Durum (015ba5c) | Güncel kanıt |
+|---|---|---|
+| R1 CI/release kanıtı | Açık | HEAD'de `Rust regression suites` ve `APK` check-run'ları hâlâ `in_progress` (Release, `workflow_dispatch`, 2026-12-13 05:08Z). Eski `Verify Export Engine` çalıştırmaları (47899995477, 47900580567; 2026-12-07) hâlâ `queued`. `main` için branch protection kapalı (`protected=false`). |
+| R2 import heartbeat / tek lane | Kısmen eskimiş | Heartbeat var: 5 sn'de rezervasyon tazeleniyor, 5 sn sessizlikte `media_import.stall` olayı yazılıyor (`Media.kt:79-96`). İptalde stream'ler kapatılıyor (`Media.kt:124-130`). `Threads.mediaIo` tek lane değil, `limitedParallelism(2)` (`Engine.kt:16`). Bloklanmış bir `read` çağrısı hâlâ kendiliğinden kesilemez; bu sınır geçerli. |
+| R3 kısmi final dosya | Giderildi | Yazma `AtomicFile.startWrite` / `finishWrite` ile geçici dosyaya yapılıyor (`Media.kt:148, 212`), hata yolunda `failWrite` (`Media.kt:256, 266`), yarım rezervasyonlar `recoverStaleReservations` ile temizleniyor (`Media.kt:308`). |
+| R4 16-bit → 8-bit önizleme | Geçerli | `Picture::of` yalnızca yüksek baytı alıyor (`capcraft-android/src/lib.rs:306`). Kalite/doğruluk konusu; bu batch'te değişmedi. |
+| R5 cache bütçeleri | Geçerli | Değişmedi. |
+| R6 slow-event eşikleri | Geçerli | Önizleme 50 ms (`concat-host/src/preview.rs:276, 354, 454`), export 100 ms (`concat-export/src/lib.rs:2425`). Değişmedi. |
+| R7 NV12 kare başı tahsis | Kısmen eskimiş | Params buffer zaten yeniden kullanılıyor (`yuv.rs:333`), params bayt dizisi yığında (Vec yok). Kalan kare başı işler: bind group oluşturma (`yuv.rs:341`) ve `collect` içinde `data.to_vec()` (`gpu.rs:3984`). |
+| R8, R9, R10 | Geçerli | Değişmedi. |
+
+Ek olumlu bulgu: shader ve transition geçişlerinin buffer, bind group ve pipeline'ları anahtarlarıyla önbelleğe alınmış (`gpu.rs:2904`, `gpu.rs:3046`); yalnızca ilk kullanımda oluşturuluyor. Önceki denetimde bu yoktu.
+
+### 12.2 Bu batch'te yapılan değişiklik
+
+- `unpack_rows` (`gpu.rs`, tests modülünden önce): RGBA8 readback'te satır kopyalama ve alpha=255 zorlaması tek geçişe indirildi. Alpha, satır kopyalandıktan hemen sonra, satır hâlâ önbellekte iken yazılıyor. Eski yol iki geçiş yapıyordu: önce tüm kopya, sonra tüm çerçevede alpha. HDR (`deep`) yolu aynı yardımcıyı alpha zorlaması olmadan kullanıyor; davranış değişmedi.
+- Testler (`gpu/tests.rs`, adaptör gerektirmez): satır dolgusunun atılması ve dolgu baytlarının sızmaması; eski iki geçişli referansla bit düzeyinde eşdeğerlik (1920×9 dolgulu 7680, 6×5, 7×3, 1×1; opaque ve see-through); alpha zorlamasında RGB'nin korunması; boş readback.
+
+### 12.3 Ölçüm sınırı
+
+Yalnızca sandbox CPU'sunda mikro ölçüm: 2 vCPU Intel Xeon 2.30 GHz, `rustc -O -C target-cpu=native`, 1920×1080 RGBA8, dolgu yok (ortak yol), 60 tekrar.
+
+| Yol | Medyan | p10 | p90 |
+|---|---:|---:|---:|
+| İki geçiş (eski) | 0.988 ms | 0.974 ms | 1.034 ms |
+| Tek geçiş (yeni) | 0.854 ms | 0.839 ms | 0.889 ms |
+
+Bu bir host-CPU kanıtıdır. GPU readback'in veya Android cihazın hızlandığını göstermez. Cihazda before/after ölçümü yapılmadığı için cihaz hızlanması iddia edilmiyor (AGENTS.md, "Validation and evidence").
+
+### 12.4 Doğrulama
+
+- `cargo test -p concat-render` (toolchain: stable 1.97, çünkü depo 1.93.1'i sabitliyor ama `static.rust-lang.org` bu ortamda erişilemez): 121 passed, 0 failed, 1 ignored. Adaptör yazılım adaptörü; ağır paritesi testleri varsayılan olarak atlanır.
+- `CONCAT_REQUIRE_GPU=1` ile ağır paritesi testleri: sonuç teslim raporunda.
+- `cargo clippy -p concat-render --all-targets`: bu batch'in satırlarında uyarı yok; crate'te 7 önceden var olan uyarı.
+- `rustfmt --check`: yeni satırlar temiz; `tests.rs` içindeki kalan farklar önceden vardı ve bu batch'te dokunulmadı.
+- Kotlin değişmedi. Bu ortamda Android SDK, Gradle ve `kotlinc` yok; derlenmemiş Kotlin değişikliği `main`'e konmadı.
+- FFmpeg bağımlı crate'ler (`concat-media` ve üstü) bu ortamda derlenemedi (sistem FFmpeg dev kütüphaneleri yok). Bu crate'lerde değişiklik yok.
+
+### 12.5 Açık kalanlar
+
+- R4: HDR önizleme 8-bit'e indiriliyor. AHardwareBuffer/Surface prototipi ayrı bir proje olarak ele alınmalı.
+- R6: 50/100 ms sabit eşikler yerine FPS tabanlı deadline ve p50/p90/p95/p99 telemetrisi.
+- R7: `collect` içindeki `data.to_vec()` ve kare başı NV12 bind group'u. Havuzlu bir Vec'in encoder thread'inden geri dönüşü tasarım gerektirir; cihazda profil olmadan yapılmaz.
+- R1: Denetim anında check-run'lar tamamlanmamıştı; branch protection kapalı; eski kuyruktaki `Verify Export Engine` çalıştırmaları temizlenmeli (karar depo sahibinde).
+- R9: Macrobenchmark yalnızca startup kapsıyor.

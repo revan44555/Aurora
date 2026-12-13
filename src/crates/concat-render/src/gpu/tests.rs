@@ -2622,3 +2622,92 @@ fn asynchronous_readbacks_preserve_frame_order() {
     assert!(gpu.collect().is_none(), "all submitted frames were collected");
 }
 
+/// The two-pass unpacking this replaced: copy every row, then force alpha
+/// over the whole frame. The fused [`unpack_rows`] must match it exactly.
+fn reference_unpack(
+    data: &[u8],
+    height: usize,
+    padded_row: usize,
+    row_bytes: usize,
+    opaque: bool,
+) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(row_bytes * height);
+    for row in 0..height {
+        let from = &data[row * padded_row..row * padded_row + row_bytes];
+        pixels.extend_from_slice(from);
+    }
+    if opaque {
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel[3] = 255;
+        }
+    }
+    pixels
+}
+
+/// A readback buffer with garbage in its row padding, so a unpacking that
+/// reads the padding instead of skipping it is caught.
+fn padded_readback(height: usize, padded_row: usize, row_bytes: usize) -> Vec<u8> {
+    let mut data = vec![0xEE_u8; padded_row * height];
+    let mut state = 0x2545_F491_u32;
+    for row in 0..height {
+        for byte in &mut data[row * padded_row..row * padded_row + row_bytes] {
+            // A small LCG: deterministic, and every alpha byte gets varied values.
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *byte = (state >> 24) as u8;
+        }
+    }
+    data
+}
+
+#[test]
+fn unpacking_drops_the_row_padding_and_keeps_every_byte() {
+    // Three rows of two pixels, each row padded to 16 bytes.
+    let data = padded_readback(3, 16, 8);
+    let packed = unpack_rows(&data, 3, 16, 8, false);
+    assert_eq!(packed.len(), 24);
+    assert_eq!(packed, reference_unpack(&data, 3, 16, 8, false));
+    assert_eq!(&packed[0..8], &data[0..8]);
+    assert_eq!(&packed[8..16], &data[16..24]);
+    assert_eq!(&packed[16..24], &data[32..40]);
+}
+
+#[test]
+fn fused_unpacking_matches_the_two_pass_reference_at_every_shape() {
+    // Unpadded rows (1920 pixels is 7680 bytes, already a 256-byte multiple),
+    // padded rows, and odd pixel counts, opaque and see-through.
+    for &(width, height, padded_row) in &[
+        (1920usize, 9usize, 7680usize),
+        (6, 5, 256),
+        (7, 3, 32),
+        (1, 1, 4),
+    ] {
+        let row_bytes = width * 4;
+        let data = padded_readback(height, padded_row, row_bytes);
+        for opaque in [false, true] {
+            assert_eq!(
+                unpack_rows(&data, height, padded_row, row_bytes, opaque),
+                reference_unpack(&data, height, padded_row, row_bytes, opaque),
+                "{width}x{height} padded to {padded_row}, opaque={opaque}"
+            );
+        }
+    }
+}
+
+#[test]
+fn opaque_unpacking_sets_alpha_and_leaves_colour_alone() {
+    let data = padded_readback(4, 32, 16);
+    let packed = unpack_rows(&data, 4, 32, 16, true);
+    for (index, pixel) in packed.chunks_exact(4).enumerate() {
+        let source = &data[(index / 4) * 32 + (index % 4) * 4..][..4];
+        assert_eq!(&pixel[..3], &source[..3], "colour of pixel {index} changed");
+        assert_eq!(
+            pixel[3], 255,
+            "alpha of pixel {index} was not forced opaque"
+        );
+    }
+}
+
+#[test]
+fn an_empty_readback_unpacks_to_nothing() {
+    assert!(unpack_rows(&[], 0, 256, 4, true).is_empty());
+}
