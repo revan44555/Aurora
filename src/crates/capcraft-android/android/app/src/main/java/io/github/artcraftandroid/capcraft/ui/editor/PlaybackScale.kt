@@ -42,11 +42,31 @@ private const val DROP_BUDGET_SHARE = 0.90
 private const val DROP_OVER_BUDGET_RATIO = 0.25
 
 /**
+ * The share of a window's frames that were skipped that alone counts as pressure. A skipped frame
+ * is a deadline the render time did not show: the presenter could not have the next picture ready
+ * in time, so the render average stayed under the budget while the picture still stuttered.
+ */
+private const val DROP_SKIP_RATIO = 0.10
+
+/**
+ * The share of the budget a projected climb must fit in. Wider than [DROP_BUDGET_SHARE] on purpose:
+ * the projection carries the render part only, and the rung a climb enters also pays its decode, its
+ * garbage collection and the bitmap copy. The logged full-scale windows ran 29-35 ms against a 28.6 ms
+ * projection; keeping the projection under this share leaves those costs their room.
+ */
+private const val CLIMB_PROJECTED_SHARE = 0.70
+
+/**
  * How long a rung a pressure drop came from refuses re-climbs: conditions that broke the deadline
  * once, thermal or content, rarely clear in the next two seconds, and each failed visit to the
- * rung is a second of stutter the person editing watches.
+ * rung is a second of stutter the person editing watches. A rung that keeps failing doubles this,
+ * up to [CLIMB_COOLDOWN_MAX_DOUBLINGS] times: the logs showed the same rung re-entered every thirty
+ * seconds and dropped again each time, which the person saw as quality coming and going.
  */
 private const val CLIMB_COOLDOWN_MS = 30_000L
+
+/** How many times a repeated failure may double [CLIMB_COOLDOWN_MS]: thirty, sixty, 120, then 240 seconds. */
+private const val CLIMB_COOLDOWN_MAX_DOUBLINGS = 3
 
 /** The rung directly under [scale]: the gentle step a proven descent or a new session starts from. */
 internal fun rungDown(scale: Float): Float =
@@ -90,6 +110,9 @@ internal class PlaybackScaleGovernor {
     private var goodWindows = 0
     private val climbBlockedUntilMs = HashMap<Float, Long>()
 
+    /** How many pressure drops each rung has taken: the failed visits that double its cooldown. */
+    private val dropCounts = HashMap<Float, Int>()
+
     /**
      * Set when a playback starts - a new clip, a resumed play, a rebuilt picture - and after every
      * scale change: the window that follows pays for the decoder's warm-up and for the frames a new
@@ -119,15 +142,23 @@ internal class PlaybackScaleGovernor {
             return ScaleDecision(scale)
         }
         val active = displayedFrames > 0 || overBudgetRatio >= DROP_OVER_BUDGET_RATIO
-        val drops = active &&
-            (overBudgetRatio >= DROP_OVER_BUDGET_RATIO || averageRenderMs > budgetMs * DROP_BUDGET_SHARE)
+        val framesSeen = displayedFrames + skippedFrames
+        val skipping = framesSeen > 0 && skippedFrames.toDouble() >= framesSeen * DROP_SKIP_RATIO
+        val drops = active && (
+            overBudgetRatio >= DROP_OVER_BUDGET_RATIO ||
+                averageRenderMs > budgetMs * DROP_BUDGET_SHARE ||
+                skipping
+        )
         val mayClimb = active && overBudgetRatio == 0.0 &&
             averageRenderMs < budgetMs * CLIMB_BUDGET_SHARE && skippedFrames <= displayedFrames / 8
         return when {
             drops -> {
                 val target = rungFloor(scale)
                 if (target < scale) {
-                    climbBlockedUntilMs[scale] = nowMs + CLIMB_COOLDOWN_MS
+                    val dropCount = (dropCounts[scale] ?: 0) + 1
+                    dropCounts[scale] = dropCount
+                    val doublings = minOf(dropCount - 1, CLIMB_COOLDOWN_MAX_DOUBLINGS)
+                    climbBlockedUntilMs[scale] = nowMs + (CLIMB_COOLDOWN_MS shl doublings)
                     settling = true
                 }
                 goodWindows = 0
@@ -141,9 +172,9 @@ internal class PlaybackScaleGovernor {
                 val projectedMs = averageRenderMs * ((target / scale).toDouble()).pow(2)
                 val blockedUntil = climbBlockedUntilMs[target] ?: 0L
                 val blocked = when {
-                    projectedMs > budgetMs * DROP_BUDGET_SHARE ->
+                    projectedMs > budgetMs * CLIMB_PROJECTED_SHARE ->
                         "projected_render_ms=%.1f over the climb budget %.1f".format(
-                            java.util.Locale.US, projectedMs, budgetMs * DROP_BUDGET_SHARE,
+                            java.util.Locale.US, projectedMs, budgetMs * CLIMB_PROJECTED_SHARE,
                         )
                     nowMs < blockedUntil -> "cooldown for %.0f ms more".format(
                         java.util.Locale.US, (blockedUntil - nowMs).toDouble(),

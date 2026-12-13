@@ -626,7 +626,9 @@ private fun rememberFrames(
                     if (lastFrameClockAt != 0L) {
                         val frameClockDelta = frameClockAt - lastFrameClockAt
                         addTimingSample(frameClockSamples, frameClockDelta)
-                        if (frameClockDelta > displayRefreshBudgetNanos) frameClockOverBudget++
+                        // A missed vsync, not jitter: a refresh period is 16.7 ms at 60 Hz, and the
+                        // clock's own deltas wander past it by a fraction without anything being late.
+                        if (frameClockDelta > displayRefreshBudgetNanos * 3 / 2) frameClockOverBudget++
                     }
                     lastFrameClockAt = frameClockAt
                     val frame = frameAt(vm.playhead)

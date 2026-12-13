@@ -137,4 +137,59 @@ class PlaybackScaleGovernorTest {
         // Skipped frames veto a climb even when the render time is cheap.
         assertEquals(0.5f, window(0.5f, 5.0, nowMs = 2_000, skipped = 8).scale, 0.001f)
     }
+
+    @Test
+    fun aProjectionThatLeavesNoRoomForTheRungsOtherCostsIsRefused() {
+        // Twelve point eight milliseconds at half scale projects to 25.1 at three-quarters: under
+        // the old share of the budget, over the 70% one, which leaves room for the decode, the
+        // garbage collection and the bitmap copy that the render projection does not carry.
+        window(0.5f, 12.8, nowMs = 1_000)
+        val refused = window(0.5f, 12.8, nowMs = 2_000)
+        assertEquals(0.5f, refused.scale, 0.001f)
+        assertTrue(refused.blockedClimb.orEmpty().startsWith("projected_render_ms"))
+    }
+
+    @Test
+    fun aProjectionInsideTheClimbShareStillLands() {
+        // Eleven point five projects to 22.5, under 70% of the budget: the climb is allowed.
+        window(0.5f, 11.5, nowMs = 1_000)
+        assertEquals(0.7f, window(0.5f, 11.5, nowMs = 2_000).scale, 0.001f)
+    }
+
+    @Test
+    fun aRungThatKeepsFailingDoublesItsCooldown() {
+        // The first drop from three-quarters arms thirty seconds; the second, after a climb back,
+        // arms sixty. At seventy seconds the first cooldown would have expired and the second has
+        // not: the climb must still be refused, and it lands only once sixty seconds have passed.
+        window(0.5f, 5.0, nowMs = 1_000)
+        assertEquals(0.7f, window(0.5f, 5.0, nowMs = 2_000).scale, 0.001f)
+        window(0.7f, 9.0, nowMs = 3_000)
+        assertEquals(0.5f, window(0.7f, 40.0, nowMs = 4_000, overBudgetRatio = 0.5).scale, 0.001f)
+        window(0.5f, 5.0, nowMs = 5_000)
+        window(0.5f, 5.0, nowMs = 6_000)
+        window(0.5f, 5.0, nowMs = 7_000)
+        assertEquals(0.7f, window(0.5f, 5.0, nowMs = 35_000).scale, 0.001f)
+        window(0.7f, 9.0, nowMs = 36_000)
+        assertEquals(0.5f, window(0.7f, 40.0, nowMs = 37_000, overBudgetRatio = 0.5).scale, 0.001f)
+        window(0.5f, 5.0, nowMs = 38_000)
+        window(0.5f, 5.0, nowMs = 39_000)
+        window(0.5f, 5.0, nowMs = 40_000)
+        val atSeventySeconds = window(0.5f, 5.0, nowMs = 70_000)
+        assertEquals(0.5f, atSeventySeconds.scale, 0.001f)
+        assertTrue(atSeventySeconds.blockedClimb.orEmpty().startsWith("cooldown"))
+        assertEquals(0.7f, window(0.5f, 5.0, nowMs = 98_000).scale, 0.001f)
+    }
+
+    @Test
+    fun skippedFramesDropTheScaleEvenWhenTheRenderIsCheap() {
+        // Six of thirty-six frames skipped is over a tenth: the render average stayed at eight
+        // milliseconds, but the picture stuttered, and that is pressure too.
+        assertEquals(0.5f, window(0.7f, 8.0, nowMs = 1_000, skipped = 6).scale, 0.001f)
+    }
+
+    @Test
+    fun aFewSkippedFramesHoldTheScale() {
+        // Two of thirty-two is under a tenth and under the climb's veto: the scale holds.
+        assertEquals(0.7f, window(0.7f, 8.0, nowMs = 1_000, skipped = 2).scale, 0.001f)
+    }
 }

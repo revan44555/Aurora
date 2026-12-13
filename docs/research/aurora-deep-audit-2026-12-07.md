@@ -275,3 +275,26 @@ Doğrulama durumu:
 - Yerel Rust derlemesi yapılamadı: sistemdeki FFmpeg 6.1 yetersiz, proje 7.x API'si kullanıyor (`concat-media/src/encode.rs` hataları bu değişiklikten bağımsız). Değiştirilen hunk'ların `cargo fmt --check` çıktısı temiz.
 - Kotlin yerel derlenmedi (Android SDK yok). Testler CI'da çalışacak.
 - Cihaz ölçümü henüz yok. Bu değişiklik için hızlanma iddiası yapılmıyor.
+
+## 11. Kalite salınımı: 0.5 ↔ 0.7 (2026-12-13)
+
+Belirti: oynatma sırasında önizleme kalitesi bir an düşüyor, geri geliyor, yine düşüyor.
+
+Kanıt (commit `7472859`, iki log, OPPO CPH2565 / Adreno 610):
+- H.264 720×960 klip: 0.7'de bir pencere 9.9–19 fps, 0.5'e düşüş; 30 sn cooldown bitince 0.7'ye tırmanış; 10–12 fps pencereler.
+- HEVC 720×1280 klip: 0.5'te 30 fps; `projected_render_ms` 28.6 ile 0.7'ye tırmanış; ilk pencere 1.9 fps (anlık decode 694 ms); sonra 21–29 fps, saniyede 3–7 atlanan kare, governor düşürmedi (ortalama render < 30 ms, bütçe aşım oranı < 0.25).
+- 0.7'deki gerçek pencereler 29–35 ms; projeksiyon 28.6 ms: render kısmı tutuyor, ama decode, GC ve bitmap kopyası için pay yok.
+
+Değişiklikler (bu batch, yalnızca Kotlin):
+1. Tırmanış projeksiyonu eşiği budget × 0.9'dan budget × 0.7'ye (`CLIMB_PROJECTED_SHARE`). Bu bütçede 0.7'ye tırmanış neredeyse hiç izin verilmez; loglardaki her hatalı tırmanış engellenir.
+2. Tekrarlayan başarısız ziyaretlerde cooldown katlanır: 30 → 60 → 120 → 240 sn (`CLIMB_COOLDOWN_MAX_DOUBLINGS = 3`).
+3. Atlanan kare oranı ≥ %10 olan pencere düşürür (`DROP_SKIP_RATIO`). Render ortalaması düşük olsa bile takılma yakalanır.
+4. Frame-clock diagnostiği yalnızca kaçırılan vsync'i sayar (> 1.5 × yenileme periyodu). Önceki eşik jitter'ı da sayıyordu; sayı yanıltıcıydı.
+
+Testler (`PlaybackScaleGovernorTest`): projeksiyon sınırı (25.1 reddedilir, 22.5 kabul edilir), katlanan cooldown (70 sn'de hâlâ reddedilir, 98 sn'de kabul edilir), atlanan kare düşürme ve %10 altında tutma.
+
+Ödünleşim: bu cihazda 720 yüksekliğindeki kliplerde 0.7 pratikte kullanılmayacak. Kalite 0.5'te sabit kalır; keskinlik düşük ama dalgalanmaz. 0.7 yalnızca gerçekten sürdürülebilir olduğunda gelir.
+
+Bilinen sınırlar: Yarım seviye decode ve sabit ~14 ms taban (kompozit + readback) bu batch'te değişmedi. Kare başına ayırmalar ve vsync'e hizalı sunum sonraki batch'lerde.
+
+Doğrulama durumu: Kotlin yerelde derlenmedi (Android SDK yok); birim testleri CI'da çalışacak. Cihaz ölçümü henüz yok.
