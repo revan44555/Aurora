@@ -1,7 +1,7 @@
 format = 2
 
-# CapCraft's mask: a shape that keeps part of a picture and lets the rest
-# show what is under it. Written for CapCraft for Android (AGPL-3.0-or-later).
+# Aurora's mask: a shape that keeps part of a picture and lets the rest
+# show what is under it. Written for CapCraft for Android, now Aurora (AGPL-3.0-or-later).
 
 [effect]
 id = "concat.mask"

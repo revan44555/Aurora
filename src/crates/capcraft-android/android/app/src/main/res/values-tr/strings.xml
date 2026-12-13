@@ -52,13 +52,13 @@
     <!-- Hakkında -->
     <string name="about_title">Aurora hakkında</string>
     <string name="about_version">Sürüm %1$s</string>
-    <string name="about_blurb">Çalışmanızı telefonunuzda tutan ücretsiz bir video düzenleyici. Concat motoru üzerine kuruludur; GNU Affero Genel Kamu Lisansı, sürüm 3 veya üstü kapsamında özgür yazılımdır.</string>
-    <string name="about_disclaimer">ByteDance veya CapCut ile bağlantılı değildir ve onlarca desteklenmez.</string>
+    <string name="about_blurb">Çalışmanızı telefonunuzda tutan ücretsiz bir video düzenleyici. Aurora, CapCraft\'ın değiştirilmiş bir sürümüdür; Concat motoru üzerine kuruludur; GNU Affero Genel Kamu Lisansı, sürüm 3 veya üstü kapsamında özgür yazılımdır.</string>
+    <string name="about_disclaimer">ByteDance veya CapCut ile bağlantılı değildir ve onlar tarafından onaylanmamıştır.</string>
     <string name="about_source_code">Kaynak kodu</string>
 
     <!-- Lisanslar (lisans ve ürün adları olduğu gibi kalır) -->
     <string name="licences_title">Lisanslar</string>
-    <string name="licences_capcraft">CapCraft</string>
+    <string name="licences_capcraft">Aurora (CapCraft\'ın değiştirilmiş sürümü)</string>
     <string name="licences_agpl">GNU Affero Genel Kamu Lisansı</string>
     <string name="licences_engine_notices">Motorun üçüncü taraf bildirimleri</string>
     <string name="licences_lucide">Lucide icons</string>
@@ -174,7 +174,7 @@
     <string name="picker_videos">Videolar</string>
     <string name="picker_photos">Fotoğraflar</string>
     <string name="picker_albums">Albümler</string>
-    <string name="picker_partial">CapCraft yalnızca seçtiğin fotoğraf ve videoları görebilir</string>
+    <string name="picker_partial">Aurora yalnızca seçtiğin fotoğraf ve videoları görebilir</string>
     <string name="picker_manage">Yönet</string>
     <string name="picker_load_failed">Medya yüklenemedi. Erişimi denetleyip yeniden dene.</string>
     <string name="picker_retry">Yeniden dene</string>
@@ -218,7 +218,7 @@
     <string name="export_saved_pictures">Resimler\'e kaydedildi</string>
     <string name="export_saved_device">Cihazına kaydedildi</string>
     <string name="export_failed">Dışa aktarma başarısız oldu</string>
-    <string name="export_tip_leave">Video kaydedilirken CapCraft\'tan ayrılabilirsin</string>
+    <string name="export_tip_leave">Video kaydedilirken Aurora\'dan ayrılabilirsin</string>
     <string name="export_share">Paylaş</string>
     <string name="export_open">Aç</string>
     <string name="export_try_again">Yeniden dene</string>

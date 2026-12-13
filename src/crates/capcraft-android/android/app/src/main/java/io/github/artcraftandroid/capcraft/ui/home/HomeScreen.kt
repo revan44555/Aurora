@@ -1745,9 +1745,9 @@ private fun Page(title: String, onBack: () -> Unit, trailing: (@Composable () ->
 }
 
 /** Where the app's source lives. */
-private const val SOURCE_URL = "https://github.com/artcraft-android/capcraft-android"
+private const val SOURCE_URL = "https://github.com/revan44555/Aurora"
 
-/** What CapCraft is, who made the engine under it, and that it is nobody else's app. */
+/** What Aurora is, where it came from, and that it is nobody else's app. */
 @Composable
 private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current

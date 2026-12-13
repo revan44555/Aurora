@@ -5,8 +5,8 @@
 <h1 align="center">Aurora for Android</h1>
 
 <p align="center">
-  <b>Aurora is a community rebrand of the open-source CapCraft Android video editor.</b><br>
-  Based on the work of the original maintainers, <a href="https://github.com/jub0t">jub0t</a> and the Concat contributors.
+  <b>Aurora is a community fork and rebrand of the open-source CapCraft Android video editor.</b><br>
+  Based on the work of the original maintainers, <a href="https://github.com/jub0t">jub0t</a>, the Concat contributors and the CapCraft contributors.
 </p>
 
 <p align="center">
@@ -179,6 +179,6 @@ Build time dependencies:
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE), Aurora for Android is not affiliated with, endorsed by or connected to ByteDance or CapCut.
+[AGPL-3.0-or-later](LICENSE). Aurora is a modified fork of CapCraft (modified 2026-12-13). Where the code comes from, and the notices that stay with it, are in [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Aurora for Android is not affiliated with, endorsed by or connected to ByteDance or CapCut.
 
 <br>

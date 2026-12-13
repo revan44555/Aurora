@@ -1,12 +1,20 @@
-CapCraft for Android
+Aurora for Android
 Copyright (c) 2026 ArtCraft Team and the CapCraft contributors.
 
-This repository holds the Android app and the parts of Concat (https://github.com/jub0t/concat) it
-builds: the engine crates under src/crates/ and the phone build scripts under src/scripts/.
-Concat is copyright Jareer Abdullah and the Concat contributors. CapCraft and Concat are licensed
-under the GNU Affero General Public License, version 3 or (at your option) any later version
-(LICENSE). CapCraft is a modified build of Concat's engine, shipped under its own name and icon as
-Concat's trademark policy asks.
+Aurora is a modified fork of CapCraft for Android, maintained by revan44555. It was modified on
+2026-12-13: it is renamed to Aurora (its name, its notices and the About screen's source link), and
+the changes since are recorded in this repository's git history. The copyright notices above belong
+to the original authors and are kept as they were.
+
+Origin: Concat (https://github.com/jub0t/concat), copyright Jareer Abdullah and the Concat
+contributors, under the GNU Affero General Public License, version 3 or (at your option) any later
+version (LICENSE; byte-identical to Concat's own LICENSE). CapCraft is a modified build of Concat's
+engine by the ArtCraft Team and the CapCraft contributors, shipped under its own name and icon as
+Concat's trademark policy asks. Aurora is shipped under its own name and icon for the same reason,
+and is not an official build of Concat or of CapCraft.
+
+This repository holds the Android app and the parts of Concat it builds: the engine crates under
+src/crates/ and the phone build scripts under src/scripts/.
 
 Third-party material
 

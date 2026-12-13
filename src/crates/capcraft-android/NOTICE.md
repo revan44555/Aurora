@@ -1,12 +1,13 @@
-# CapCraft for Android: notices
+# Aurora for Android: notices
 
-CapCraft is free software: you can redistribute it and/or modify it under the terms of the GNU
+Aurora is free software: you can redistribute it and/or modify it under the terms of the GNU
 Affero General Public License, version 3 or (at your option) any later version, as published by
-the Free Software Foundation (`LICENSE`). It is built on the engine of Concat (Jareer and Concat
-contributors, AGPL-3.0-or-later); the engine's own third-party notices are in
-`THIRD_PARTY_NOTICES.md`.
+the Free Software Foundation (`LICENSE`). Aurora is a modified fork of CapCraft (modified 2026-12-13).
+Its origins: Concat by Jareer Abdullah and the Concat contributors (AGPL-3.0-or-later), which is the
+engine it is built on, and CapCraft by the ArtCraft Team and the CapCraft contributors. The engine's
+own third-party notices are in `THIRD_PARTY_NOTICES.md`.
 
-CapCraft is not affiliated with, endorsed by or connected to ByteDance or CapCut.
+Aurora is not affiliated with, endorsed by or connected to ByteDance or CapCut.
 
 ## In the Android app
 

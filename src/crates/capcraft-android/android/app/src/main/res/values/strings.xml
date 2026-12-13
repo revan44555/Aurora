@@ -55,13 +55,13 @@
     <!-- About -->
     <string name="about_title">About Aurora</string>
     <string name="about_version">Version %1$s</string>
-    <string name="about_blurb">A free video editor that keeps your work on your phone. Built on Concat\'s engine; free software under the GNU Affero General Public License, version 3 or later.</string>
+    <string name="about_blurb">A free video editor that keeps your work on your phone. Aurora is a modified fork of CapCraft, built on Concat\'s engine; free software under the GNU Affero General Public License, version 3 or later.</string>
     <string name="about_disclaimer">Not affiliated with or endorsed by ByteDance or CapCut.</string>
     <string name="about_source_code">Source code</string>
 
     <!-- Licences (the licence and product names themselves stay as they are) -->
     <string name="licences_title">Licences</string>
-    <string name="licences_capcraft">CapCraft</string>
+    <string name="licences_capcraft">Aurora (a modified fork of CapCraft)</string>
     <string name="licences_agpl">GNU Affero General Public License</string>
     <string name="licences_engine_notices">Engine third-party notices</string>
     <string name="licences_lucide">Lucide icons</string>
@@ -177,7 +177,7 @@
     <string name="picker_videos">Videos</string>
     <string name="picker_photos">Photos</string>
     <string name="picker_albums">Albums</string>
-    <string name="picker_partial">CapCraft can see only the photos and videos you chose</string>
+    <string name="picker_partial">Aurora can see only the photos and videos you chose</string>
     <string name="picker_manage">Manage</string>
     <string name="picker_load_failed">Couldn\'t load media. Check access and try again.</string>
     <string name="picker_retry">Retry</string>
@@ -221,7 +221,7 @@
     <string name="export_saved_pictures">Saved to Pictures</string>
     <string name="export_saved_device">Saved to your device</string>
     <string name="export_failed">Export failed</string>
-    <string name="export_tip_leave">You can leave CapCraft while the video saves</string>
+    <string name="export_tip_leave">You can leave Aurora while the video saves</string>
     <string name="export_share">Share</string>
     <string name="export_open">Open</string>
     <string name="export_try_again">Try again</string>

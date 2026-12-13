@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "CapCraft on phones: Concat's engine as a native library with Kotlin bindings (UniFFI); the Android app is in android/."
+description = "Aurora on phones, a fork of CapCraft: Concat's engine as a native library with Kotlin bindings (UniFFI); the Android app is in android/."
 
 [lib]
 name = "capcraft_android"
