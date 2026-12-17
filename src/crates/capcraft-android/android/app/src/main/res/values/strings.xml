@@ -582,4 +582,7 @@
     <string name="shelf_food">Food</string>
     <string name="shelf_travel">Travel</string>
     <string name="shelf_things">Things</string>
+    <string name="settings_agent_access">AI assistant access</string>
+    <string name="settings_agent_access_desc">Lets system AI assistants list your project names and lengths. Off by default.</string>
+    <string name="app_function_app_display_description">See your Aurora projects</string>
 </resources>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:description="Aurora is an offline video editor. It can list the user's saved video projects. It does not edit, export or delete anything."
+    appfn:displayDescription="@string/app_function_app_display_description" />

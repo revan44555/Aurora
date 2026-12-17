@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.artcraftandroid.capcraft.R
+import io.github.artcraftandroid.capcraft.appfunctions.AgentAccess
 import io.github.artcraftandroid.capcraft.core.ProjectSummary
 import io.github.artcraftandroid.capcraft.core.createProject
 import io.github.artcraftandroid.capcraft.core.deleteProject
@@ -1253,7 +1254,13 @@ private fun SettingsScreen(
     val version = remember { appVersion(context) }
     var cache by remember { mutableStateOf<Long?>(null) }
     var clearing by remember { mutableStateOf(false) }
+    var agentSupported by remember { mutableStateOf(false) }
+    var agentOn by remember { mutableStateOf(AgentAccess.isOn(context)) }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
+    LaunchedEffect(Unit) {
+        agentSupported = AgentAccess.supported(context)
+        if (agentSupported) AgentAccess.apply(context)
+    }
     Page(stringResource(R.string.settings_title), onBack, trailing = {
         Box(Modifier.size(44.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
             Glyph(LucideIcons.Settings, Home.Ink, size = 23.dp, description = stringResource(R.string.settings_back_cd))
@@ -1261,6 +1268,11 @@ private fun SettingsScreen(
     }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SettingRow(stringResource(R.string.settings_clear_cache), cache?.let(::size) ?: stringResource(R.string.settings_calculating)) { clearing = true }
+            if (agentSupported) {
+                SettingSwitchRow(stringResource(R.string.settings_agent_access), stringResource(R.string.settings_agent_access_desc), agentOn) { want ->
+                    scope.launch { if (AgentAccess.set(context, want)) agentOn = want }
+                }
+            }
             SettingRow(stringResource(R.string.settings_logs), stringResource(R.string.settings_logs_desc), onLogs)
             SettingRow(stringResource(R.string.settings_licences), null, onLicences)
             SettingRow(stringResource(R.string.settings_about), null, onAbout)
@@ -1721,6 +1733,20 @@ private fun SettingRow(label: String, value: String?, onClick: (() -> Unit)?) {
             Text(label, style = ink(16f), modifier = Modifier.weight(1f))
             if (!value.isNullOrEmpty()) Text(value, style = ink(15f, color = Home.Muted))
             if (onClick != null) Glyph(LucideIcons.ChevronRight, Home.Muted, size = 20.dp)
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(label: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable { onChange(!checked) }) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(label, style = ink(16f))
+                Text(description, style = ink(13f, color = Home.Muted))
+            }
+            androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
     }
