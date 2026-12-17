@@ -7,6 +7,7 @@ import org.gradle.process.ExecOperations
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 // The Rust half of the app: this Gradle project is the android/ folder of the `capcraft-android`
@@ -591,5 +592,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.jna) { artifact { type = "aar" } }
     implementation(libs.androidx.profileinstaller)
+    // AI agent access (Me > Settings): the app's functions for system assistants
+    implementation(libs.androidx.appfunctions)
+    ksp(libs.androidx.appfunctions.compiler)
     testImplementation(libs.junit)
 }
