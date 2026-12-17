@@ -2,6 +2,7 @@ package io.github.artcraftandroid.capcraft.appfunctions
 
 import android.content.Context
 import androidx.appfunctions.AppFunctionManager
+import kotlinx.coroutines.CancellationException
 
 /**
  * The Me > Settings switch for AI assistant access. Off until the user turns it on; the choice is
@@ -11,7 +12,9 @@ object AgentAccess {
     private const val FILE = "aurora-settings"
     private const val KEY = "agent_access"
 
-    private val functions = listOf(AuroraBaseAppFunctionServiceIds.LIST_PROJECTS_ID)
+    // A function's id is its class and method name, the form `adb shell cmd app_function` takes.
+    private const val SERVICE = "io.github.artcraftandroid.capcraft.appfunctions.AuroraBaseAppFunctionService"
+    private val functions = listOf("$SERVICE#listProjects")
 
     fun isOn(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY, false)
@@ -30,10 +33,16 @@ object AgentAccess {
         return done
     }
 
-    private suspend fun write(context: Context, on: Boolean): Boolean = runCatching {
-        val manager = AppFunctionManager.getInstance(context) ?: return false
-        val state = if (on) AppFunctionManager.APP_FUNCTION_STATE_ENABLED else AppFunctionManager.APP_FUNCTION_STATE_DISABLED
-        functions.forEach { manager.setAppFunctionEnabled(it, state) }
-        true
-    }.getOrDefault(false)
+    private suspend fun write(context: Context, on: Boolean): Boolean {
+        return try {
+            val manager = AppFunctionManager.getInstance(context) ?: return false
+            val state = if (on) AppFunctionManager.APP_FUNCTION_STATE_ENABLED else AppFunctionManager.APP_FUNCTION_STATE_DISABLED
+            for (id in functions) manager.setAppFunctionEnabled(id, state)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    }
 }
