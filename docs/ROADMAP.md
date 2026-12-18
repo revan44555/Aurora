@@ -81,7 +81,8 @@
 ## CI state and evidence
 
 - `main` is the only delivery branch.
-- The automatic source-change Verify workflows were retired on 2026-12-08. The Release workflow remains tag/manual; it is not a per-push gate.
+- The source-change `Verify` workflow is active on `main`. It selects changed Rust crate tests and Android JVM/Kotlin checks; workspace/toolchain manifest changes select the full Rust regression suite. The Release workflow remains tag/manual packaging and is not a per-push gate.
+- The Verify workflow's historical retirement on 2026-12-08 is superseded by its restoration; feature branches are not delivery targets.
 - CI Watch observes completed Verify/Release runs and reports annotations, warning lines, and failed steps. It does not itself validate source changes.
 - Historical CI run results are evidence only for their exact commit; queued, cancelled, skipped, or previous-commit runs are not passes.
 - Last known Android regression failure: Release run 48006735016 (d4bce101), same test as Verify #84/#87; root cause identified and fixed, pending a green hosted unit-test run on the fix commit.

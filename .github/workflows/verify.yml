@@ -2,7 +2,7 @@ name: Verify
 
 on:
   push:
-    branches: [main, feature/zero-copy-layer-2-android-ahb-prototype]
+    branches: [main]
     paths:
       - "src/**"
       - ".github/workflows/verify.yml"
