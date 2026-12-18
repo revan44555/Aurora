@@ -18,13 +18,13 @@ object NativeContext {
     external fun surfaceOpen(pathUtf8: ByteArray, surface: Surface): Long
 
     @JvmStatic
-    internal external fun surfaceNext(handle: Long): LongArray?
+    external fun surfaceNext(handle: Long): LongArray?
 
     @JvmStatic
-    internal external fun surfaceSeek(handle: Long, positionUs: Long): Boolean
+    external fun surfaceSeek(handle: Long, positionUs: Long): Boolean
 
     @JvmStatic
-    internal external fun surfaceClose(handle: Long)
+    external fun surfaceClose(handle: Long)
 
     fun start(context: Context) {
         System.loadLibrary("capcraft_android")
