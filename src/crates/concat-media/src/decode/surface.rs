@@ -70,11 +70,11 @@ impl Drop for SurfaceCodecContext {
     fn drop(&mut self) {
         // SAFETY: this context was successfully initialized. The decoder
         // wrapper is dropped before this owner and Context::wrap(Some(()))
-        // does not free raw. Close the codec first so its internal MediaCodec
-        // state releases its own Surface reference; then release the caller
-        // helper while AVCodecContext is still alive, and finally free it.
+        // does not free raw. FFmpeg 8.1 has no public avcodec_close API:
+        // avcodec_free_context performs the internal codec close. Release
+        // the helper's Surface global reference while AVCodecContext is
+        // alive, then let avcodec_free_context close the decoder and free it.
         unsafe {
-            let _ = ffmpeg::sys::avcodec_close(self.raw);
             av_mediacodec_default_free(self.raw);
             ffmpeg::sys::avcodec_free_context(&mut self.raw);
         }
