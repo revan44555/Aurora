@@ -10,6 +10,88 @@ use std::ffi::CStr;
 
 use wgpu::{Adapter, Device, DeviceDescriptor, Queue};
 
+/// Android NDK descriptor copied from a live AHardwareBuffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct AhbBufferDescriptor {
+    pub width: u32,
+    pub height: u32,
+    pub layers: u32,
+    pub format: u32,
+    pub usage: u64,
+    pub stride: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AhbDescriptorError {
+    NullBuffer,
+    EmptyDimensions,
+    NotSingleLayer,
+    MissingGpuSampledImageUsage,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct NativeAhbDescriptor {
+    width: u32,
+    height: u32,
+    layers: u32,
+    format: u32,
+    usage: u64,
+    stride: u32,
+    reserved0: u32,
+    reserved1: u64,
+}
+
+#[link(name = "android")]
+unsafe extern "C" {
+    fn AHardwareBuffer_describe(
+        buffer: *const ash::vk::AHardwareBuffer,
+        out_description: *mut NativeAhbDescriptor,
+    );
+}
+
+const AHB_USAGE_GPU_SAMPLED_IMAGE: u64 = 1 << 8;
+
+fn validate_ahb_descriptor(
+    descriptor: AhbBufferDescriptor,
+) -> Result<AhbBufferDescriptor, AhbDescriptorError> {
+    if descriptor.width == 0 || descriptor.height == 0 {
+        return Err(AhbDescriptorError::EmptyDimensions);
+    }
+    if descriptor.layers != 1 {
+        return Err(AhbDescriptorError::NotSingleLayer);
+    }
+    if descriptor.usage & AHB_USAGE_GPU_SAMPLED_IMAGE == 0 {
+        return Err(AhbDescriptorError::MissingGpuSampledImageUsage);
+    }
+    Ok(descriptor)
+}
+
+/// Reads dimensions, format, usage and pixel stride from the producer allocation.
+///
+/// # Safety
+/// buffer must be a live AHardwareBuffer reference for the duration of the call.
+/// This function borrows the buffer and does not acquire or release it.
+pub(super) unsafe fn describe_ahb(
+    buffer: *const ash::vk::AHardwareBuffer,
+) -> Result<AhbBufferDescriptor, AhbDescriptorError> {
+    if buffer.is_null() {
+        return Err(AhbDescriptorError::NullBuffer);
+    }
+    let mut native = NativeAhbDescriptor::default();
+    // SAFETY: The caller guarantees a live pointer and the output matches the
+    // NDK AHardwareBuffer_Desc repr(C) layout.
+    unsafe { AHardwareBuffer_describe(buffer, &mut native) };
+    validate_ahb_descriptor(AhbBufferDescriptor {
+        width: native.width,
+        height: native.height,
+        layers: native.layers,
+        format: native.format,
+        usage: native.usage,
+        stride: native.stride,
+    })
+}
+
 /// The Vulkan allocation and sampling metadata reported for one live AHardwareBuffer.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AhbProperties {
@@ -286,6 +368,43 @@ mod tests {
             x_chroma_offset: ash::vk::ChromaLocation::COSITED_EVEN,
             y_chroma_offset: ash::vk::ChromaLocation::COSITED_EVEN,
         }
+    }
+
+
+    #[test]
+    fn ahb_descriptor_requires_nonzero_dimensions() {
+        let mut value = AhbBufferDescriptor {
+            width: 0, height: 1080, layers: 1, format: 0x22,
+            usage: AHB_USAGE_GPU_SAMPLED_IMAGE, stride: 1920,
+        };
+        assert_eq!(validate_ahb_descriptor(value), Err(AhbDescriptorError::EmptyDimensions));
+        value.width = 1920;
+        value.height = 0;
+        assert_eq!(validate_ahb_descriptor(value), Err(AhbDescriptorError::EmptyDimensions));
+    }
+
+    #[test]
+    fn ahb_descriptor_requires_one_layer_and_sampled_usage() {
+        let base = AhbBufferDescriptor {
+            width: 1920, height: 1080, layers: 2, format: 0x22,
+            usage: AHB_USAGE_GPU_SAMPLED_IMAGE, stride: 1920,
+        };
+        assert_eq!(validate_ahb_descriptor(base), Err(AhbDescriptorError::NotSingleLayer));
+        let no_sampled_usage = AhbBufferDescriptor { layers: 1, usage: 0, ..base };
+        assert_eq!(
+            validate_ahb_descriptor(no_sampled_usage),
+            Err(AhbDescriptorError::MissingGpuSampledImageUsage)
+        );
+    }
+
+    #[test]
+    fn valid_ahb_descriptor_preserves_pixel_stride_and_format() {
+        let descriptor = AhbBufferDescriptor {
+            width: 1920, height: 1080, layers: 1, format: 0x22,
+            usage: AHB_USAGE_GPU_SAMPLED_IMAGE, stride: 2048,
+        };
+        assert_eq!(validate_ahb_descriptor(descriptor), Ok(descriptor));
+        assert_eq!(descriptor.stride, 2048);
     }
 
     #[test]
