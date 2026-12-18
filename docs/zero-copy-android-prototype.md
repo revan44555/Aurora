@@ -282,10 +282,12 @@ ownership edge:
    the helper/global reference can remain allocated.
 
 The surface decoder owner retains the opened decoder and its raw codec
-context. Teardown first closes the codec so the decoder releases its own
-MediaCodec state and Surface reference; it then calls
-`av_mediacodec_default_free()` while the codec context is still alive, and
-finally calls `avcodec_free_context()`. On an initialization failure,
+context. FFmpeg 8.1 does not expose a public `avcodec_close()`; the public
+`avcodec_free_context()` performs the internal codec close as part of
+freeing the context. Teardown therefore calls
+`av_mediacodec_default_free()` while the codec context is still alive,
+then calls `avcodec_free_context()` to close the decoder and free the
+context. On an initialization failure,
 free only the unattached helper allocation. On every path, do not call
 both deallocators for the same helper.
 
@@ -428,9 +430,9 @@ user-defined owner object. `None` makes `Context::drop` call
 It therefore cannot itself hold a custom RAII owner. The implemented design uses an outer `SurfaceCodecContext` guard that owns
 the raw `AVCodecContext *`, while the wrapper is constructed around the
 same pointer with `Context::wrap(raw, Some(()))`. The decoder wrapper is
-declared before the guard so it drops first; the guard then calls
-`avcodec_close()`, helper cleanup, and `avcodec_free_context()` in that
-order. On an open error, the consumed
+declared before the guard so it drops first; the guard then calls helper
+cleanup and `avcodec_free_context()` in that order. FFmpeg 8.1 has no
+public `avcodec_close()`; context free performs the internal codec close. On an open error, the consumed
 non-owning wrapper drops without freeing the raw context, leaving the guard
 able to perform the same cleanup sequence. Construction extracts the raw
 pointer from the initial Context, forgets that owning wrapper, and creates
