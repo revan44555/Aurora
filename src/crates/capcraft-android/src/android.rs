@@ -108,27 +108,33 @@ pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeCont
 pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeContext_surfaceOpen(
     env: *mut JNIEnv,
     _class: jclass,
-    path: jni_sys::jstring,
+    path: jni_sys::jbyteArray,
     surface: jobject,
 ) -> jni_sys::jlong {
-    use std::ffi::CStr;
     use std::path::Path;
     use std::panic::{catch_unwind, AssertUnwindSafe};
 
     if env.is_null() || path.is_null() || surface.is_null() {
         return 0;
     }
-    let get_chars = unsafe { (**env).GetStringUTFChars };
-    let release_chars = unsafe { (**env).ReleaseStringUTFChars };
-    let (Some(get_chars), Some(release_chars)) = (get_chars, release_chars) else {
+    let get_length = unsafe { (**env).GetArrayLength };
+    let get_region = unsafe { (**env).GetByteArrayRegion };
+    let (Some(get_length), Some(get_region)) = (get_length, get_region) else {
         return 0;
     };
-    let chars = unsafe { get_chars(env, path, std::ptr::null_mut()) };
-    if chars.is_null() {
+    let length = unsafe { get_length(env, path) };
+    if length <= 0 || length > 32_768 {
         return 0;
     }
-    let path_text = unsafe { CStr::from_ptr(chars) }.to_string_lossy().into_owned();
-    unsafe { release_chars(env, path, chars) };
+    let mut path_bytes = vec![0i8; length as usize];
+    unsafe { get_region(env, path, 0, length, path_bytes.as_mut_ptr()) };
+    let path_bytes = unsafe {
+        std::slice::from_raw_parts(path_bytes.as_ptr().cast::<u8>(), path_bytes.len())
+    };
+    let Ok(path_text) = std::str::from_utf8(path_bytes) else {
+        return 0;
+    };
+    let path_text = path_text.to_owned();
 
     let opened = catch_unwind(AssertUnwindSafe(|| {
         // FFmpeg takes its own global reference during successful init.
