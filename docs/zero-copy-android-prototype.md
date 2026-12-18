@@ -784,9 +784,9 @@ the crate manifests:
 - The workspace declares `wgpu = "30"` without disabling default
   features. On native targets wgpu includes `wgpu-core` and `wgpu-hal`;
   wgpu re-exports HAL as `wgpu::hal` behind `cfg(wgpu_core)`. Vulkan is
-  enabled by the default `vulkan` backend feature. This must still be
-  checked by the Android cross-target compile, not inferred solely from
-  the host build.
+  enabled by the default `vulkan` backend feature. The Android ARM64
+  cross-target compile has confirmed that this HAL path is available for
+  the current pinned dependency set.
 - A direct `wgpu-hal` dependency is not needed just to name the re-exported
   HAL types. `ash` is the direct dependency required for raw Vulkan
   extension enumeration and AHB import calls.
@@ -848,12 +848,12 @@ let (device, queue) = unsafe {
 }.map_err(InteropError::AdoptHalDevice)?;
 ```
 
-This is a shape-level reference, not compiled code. The actual implementation
-must deduplicate the extension if already present, preserve all wgpu-required
-extensions/features, and ensure `device_descriptor.required_features` is a
-subset of the HAL-opened features. The physical-device extension check is
-performed against the exact adapter used for the HAL open. Never enable the
-extension based only on the Android API level or the presence of Vulkan.
+This is a shape-level reference, not compiled code. The implementation deduplicates both extension names, preserves the
+descriptor's required features/limits/memory hints, and checks the enabled
+extension list on the HAL device before adoption. The physical-device
+extension check is performed against the exact adapter used for the HAL
+open. Never enable the extension based only on the Android API level or
+the presence of Vulkan.
 
 The existing compositor already has the injection seam needed for this probe:
 `WgpuCompositor::on_backends()` owns the selected `wgpu::Adapter`, computes
@@ -900,8 +900,13 @@ The Android-only HAL bootstrap probe is now implemented in
 
 The direct Android-target `ash = "0.38"` dependency is declared in
 `concat-render/Cargo.toml`; the existing lockfile's ash 0.38.0 package is
-reused. The probe has passed an Android arm64 cross-compile with NDK
-`29.0.14206865` using:
+reused. The initial HAL probe and the follow-up enabled-extension verification have
+both passed Android arm64 cross-compilation with NDK `29.0.14206865`.
+The latest CI run is `50350069945` for commit
+`477768dc13dcdc20a0c25c63ce300f2e0c0d4a30`; it includes the targeted
+`rustfmt --check` and `cargo ndk -t arm64-v8a --platform 29 check --locked
+-p concat-render`. The original probe's run is `50349155393`. The build
+command used is:
 
 ```sh
 cargo ndk -t arm64-v8a --platform 29 check --locked -p concat-render
@@ -911,8 +916,9 @@ The new module also passed its targeted `rustfmt --check`. The first
 cross-compile exposed that wgpu-hal 30.0.1's
 `PhysicalDeviceProperties` wrapper does not expose `api_version` directly;
 the implementation now reads it from the raw Vulkan properties returned by
-`properties().api_version`. The passing CI run is recorded at
-`50349155393` for commit `b07222e9eb9dbfdad63bf7d4aa843b9d6080f432`.
+`properties().api_version`. The first passing CI run is recorded at `50349155393` for commit
+`b07222e9eb9dbfdad63bf7d4aa843b9d6080f432`; the later extension-retention
+check also passed in `50350069945`.
 
 This probe does not create decoder surfaces, import AHardwareBuffers, or
 change the CPU decode path. HAL adoption has not yet been exercised on a
