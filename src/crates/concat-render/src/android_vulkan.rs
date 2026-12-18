@@ -77,6 +77,7 @@ pub(super) fn classify_ahb_sampling_path(
 pub(super) enum AhbQueryError {
     NotVulkan,
     ExtensionNotEnabled,
+    ForeignQueueFamilyExtensionNotEnabled,
     Vulkan(ash::vk::Result),
 }
 
@@ -100,11 +101,16 @@ pub(super) unsafe fn query_ahb_properties(
         return Err(AhbQueryError::NotVulkan);
     };
     let ahb_extension = ash::android::external_memory_android_hardware_buffer::NAME;
-    if !hal_device
-        .enabled_device_extensions()
-        .contains(&ahb_extension)
-    {
+    let enabled_extensions = hal_device.enabled_device_extensions();
+    if !enabled_extensions.contains(&ahb_extension) {
         return Err(AhbQueryError::ExtensionNotEnabled);
+    }
+    // Imported decoder images must be transitioned between the producer's
+    // external queue ownership and the compositor queue. Do not report the
+    // device as AHB-import capable if the foreign queue-family extension was
+    // not enabled, even though the metadata query itself would still work.
+    if !enabled_extensions.contains(&ash::ext::queue_family_foreign::NAME) {
+        return Err(AhbQueryError::ForeignQueueFamilyExtensionNotEnabled);
     }
 
     let extension = ash::android::external_memory_android_hardware_buffer::Device::new(
