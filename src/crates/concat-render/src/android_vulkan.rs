@@ -378,23 +378,44 @@ mod tests {
     #[test]
     fn ahb_descriptor_requires_nonzero_dimensions() {
         let mut value = AhbBufferDescriptor {
-            width: 0, height: 1080, layers: 1, format: 0x22,
-            usage: AHB_USAGE_GPU_SAMPLED_IMAGE, stride: 1920,
+            width: 0,
+            height: 1080,
+            layers: 1,
+            format: 0x22,
+            usage: AHB_USAGE_GPU_SAMPLED_IMAGE,
+            stride: 1920,
         };
-        assert_eq!(validate_ahb_descriptor(value), Err(AhbDescriptorError::EmptyDimensions));
+        assert_eq!(
+            validate_ahb_descriptor(value),
+            Err(AhbDescriptorError::EmptyDimensions)
+        );
         value.width = 1920;
         value.height = 0;
-        assert_eq!(validate_ahb_descriptor(value), Err(AhbDescriptorError::EmptyDimensions));
+        assert_eq!(
+            validate_ahb_descriptor(value),
+            Err(AhbDescriptorError::EmptyDimensions)
+        );
     }
 
     #[test]
     fn ahb_descriptor_requires_one_layer_and_sampled_usage() {
         let base = AhbBufferDescriptor {
-            width: 1920, height: 1080, layers: 2, format: 0x22,
-            usage: AHB_USAGE_GPU_SAMPLED_IMAGE, stride: 1920,
+            width: 1920,
+            height: 1080,
+            layers: 2,
+            format: 0x22,
+            usage: AHB_USAGE_GPU_SAMPLED_IMAGE,
+            stride: 1920,
         };
-        assert_eq!(validate_ahb_descriptor(base), Err(AhbDescriptorError::NotSingleLayer));
-        let no_sampled_usage = AhbBufferDescriptor { layers: 1, usage: 0, ..base };
+        assert_eq!(
+            validate_ahb_descriptor(base),
+            Err(AhbDescriptorError::NotSingleLayer)
+        );
+        let no_sampled_usage = AhbBufferDescriptor {
+            layers: 1,
+            usage: 0,
+            ..base
+        };
         assert_eq!(
             validate_ahb_descriptor(no_sampled_usage),
             Err(AhbDescriptorError::MissingGpuSampledImageUsage)
@@ -404,8 +425,12 @@ mod tests {
     #[test]
     fn valid_ahb_descriptor_preserves_pixel_stride_and_format() {
         let descriptor = AhbBufferDescriptor {
-            width: 1920, height: 1080, layers: 1, format: 0x22,
-            usage: AHB_USAGE_GPU_SAMPLED_IMAGE, stride: 2048,
+            width: 1920,
+            height: 1080,
+            layers: 1,
+            format: 0x22,
+            usage: AHB_USAGE_GPU_SAMPLED_IMAGE,
+            stride: 2048,
         };
         assert_eq!(validate_ahb_descriptor(descriptor), Ok(descriptor));
         assert_eq!(descriptor.stride, 2048);
