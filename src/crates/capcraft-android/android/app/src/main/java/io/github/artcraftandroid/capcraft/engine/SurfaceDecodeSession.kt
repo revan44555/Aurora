@@ -9,7 +9,6 @@ import android.os.HandlerThread
 import android.util.Log
 import io.github.artcraftandroid.capcraft.NativeContext
 import java.io.Closeable
-import java.math.BigInteger
 import java.util.ArrayDeque
 import java.util.LinkedHashMap
 import java.util.concurrent.Callable
@@ -159,7 +158,7 @@ class SurfaceDecodeSession(
             discardQueuedImages(epoch)
             "The decoded Surface frame has no presentation timestamp."
         }
-        val timestampNs = rationalSecondsToNanos(surfaceNum, surfaceDen)
+        val timestampNs = surfaceTimestampNs(surfaceNum, surfaceDen)
         val image = awaitImage(ImageKey(epoch, timestampNs), timeoutMs)
 
         FrameLease(
@@ -347,28 +346,8 @@ class SurfaceDecodeSession(
         callbackThread.quitSafely()
     }
 
-    private fun rationalSecondsToNanos(numerator: Long, denominator: Long): Long {
-        require(denominator > 0) { "A Surface PTS must have a positive denominator." }
-        // MediaCodec's Surface timestamp is based on presentationTimeUs,
-        // not the source stream's arbitrary time-base precision. Quantize to
-        // the nearest microsecond first, then convert to Image.timestamp ns;
-        // converting the source rational directly to ns can miss by hundreds
-        // of nanoseconds for a 90 kHz (or other non-microsecond) time base.
-        val scaledMicros = BigInteger.valueOf(numerator).multiply(MICROS_PER_SECOND)
-        val divisor = BigInteger.valueOf(denominator)
-        val division = scaledMicros.abs().divideAndRemainder(divisor)
-        val roundedMicros = if (division[1].shiftLeft(1) >= divisor) {
-            division[0].add(BigInteger.ONE)
-        } else {
-            division[0]
-        }
-        val signedMicros = if (scaledMicros.signum() < 0) roundedMicros.negate() else roundedMicros
-        return signedMicros.multiply(THOUSAND).longValueExact()
-    }
 
     private companion object {
         const val TAG = "AuroraSurface"
-        val MICROS_PER_SECOND: BigInteger = BigInteger.valueOf(1_000_000L)
-        val THOUSAND: BigInteger = BigInteger.valueOf(1_000L)
     }
 }
