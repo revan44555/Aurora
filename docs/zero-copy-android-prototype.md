@@ -705,7 +705,7 @@ let hal_adapter = unsafe {
 
 let physical_device = hal_adapter.raw_physical_device();
 let raw_instance = hal_adapter.shared_instance().raw_instance();
-let api_version = hal_adapter.physical_device_capabilities().api_version;
+let api_version = hal_adapter.physical_device_capabilities().properties().api_version;
 if api_version < ash::vk::API_VERSION_1_1 {
     return None;
 }
