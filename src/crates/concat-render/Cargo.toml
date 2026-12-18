@@ -29,3 +29,6 @@ concat-vision.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+ash = "0.38"
