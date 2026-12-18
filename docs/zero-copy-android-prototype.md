@@ -54,11 +54,11 @@ FFmpeg exposes a surface for its MediaCodec decoder:
 
 References:
 - https://ffmpeg.org/doxygen/trunk/mediacodec_8h.html
-- https://ffmpeg.org/doxygen/trunk/structAVMediaCodecDeviceContext.html
+- https://ffmpeg.org/doxygen/trunk/structAVMediaCodecDeviceContext.html\n- https://www.ffmpeg.org/doxygen/8.1/mediacodecdec__common_8c_source.html
 
 Aurora's current MediaCodec decoder selection does not supply an output Surface. The first code change must introduce an explicit surface-output decode mode while preserving the current CPU-frame mode. `av_mediacodec_default_init()` itself creates a JNI global reference to the supplied Surface. Pair it with exactly one `av_mediacodec_default_free()` before the owning `AVCodecContext` is freed; do not add a second global reference unless a separate owner genuinely needs one. Decoder flush, seek, close, and fallback must release or recreate the FFmpeg-owned reference safely. The Rust decoder wrapper must retain a stable pointer to the owning `AVCodecContext` only for this cleanup, and its drop order must call the FFmpeg cleanup before freeing the codec context.
 
-A rendered MediaCodec output buffer is not itself the WGPU texture. Rendering it to the ImageReader Surface is the hand-off that makes the corresponding Image available to the consumer.
+A rendered MediaCodec output buffer is not itself the WGPU texture. Rendering it to the ImageReader Surface is the hand-off that makes the corresponding Image available to the consumer. FFmpeg's MediaCodec decoder stores an opaque `AVMediaCodecBuffer *` in `AVFrame.data[3]`; its normal AVBuffer release callback discards an unrendered output buffer (`render=false`). The surface path must explicitly call `av_mediacodec_release_buffer((AVMediaCodecBuffer *)frame->data[3], 1)` exactly once before the frame is unreferenced. It must not copy or interpret the opaque pointer as pixel memory. This is the key behavioural difference from the current CPU-frame path.
 
 ## ImageReader / HardwareBuffer
 
