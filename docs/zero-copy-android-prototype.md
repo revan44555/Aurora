@@ -705,15 +705,26 @@ let hal_adapter = unsafe {
 
 let physical_device = hal_adapter.raw_physical_device();
 let raw_instance = hal_adapter.shared_instance().raw_instance();
+let api_version = hal_adapter.physical_device_capabilities().api_version;
+// This probe intentionally supports the Vulkan 1.1 dependency path only.
+if api_version < ash::vk::API_VERSION_1_1 {
+    return Err(InteropError::Vulkan11Required);
+}
 let advertised = unsafe {
     raw_instance.enumerate_device_extension_properties(physical_device)
 }.map_err(InteropError::Vulkan)?;
 
-let has_ahb = advertised.iter().any(|property| {
-    let name = unsafe { std::ffi::CStr::from_ptr(property.extension_name.as_ptr()) };
-    name == ash::android::external_memory_android_hardware_buffer::NAME
-});
-if !has_ahb { return Err(InteropError::AhbExtensionUnavailable); }
+let has_extension = |wanted: &std::ffi::CStr| {
+    advertised.iter().any(|property| {
+        let name = unsafe { std::ffi::CStr::from_ptr(property.extension_name.as_ptr()) };
+        name == wanted
+    })
+};
+let ahb = ash::android::external_memory_android_hardware_buffer::NAME;
+let foreign = ash::ext::queue_family_foreign::NAME;
+if !has_extension(ahb) || !has_extension(foreign) {
+    return Err(InteropError::AhbDependencyUnavailable);
+}
 
 let hal_device = unsafe {
     hal_adapter.open_with_callback(
@@ -721,9 +732,11 @@ let hal_device = unsafe {
         &adapter.limits(),
         &wgpu::MemoryHints::Performance,
         Some(Box::new(|args| {
-            args.extensions.push(
-                ash::android::external_memory_android_hardware_buffer::NAME
-            );
+            for extension in [ahb, foreign] {
+                if !args.extensions.contains(&extension) {
+                    args.extensions.push(extension);
+                }
+            }
         })),
     )
 }.map_err(InteropError::OpenHalDevice)?;
@@ -761,7 +774,12 @@ Relevant public API contracts:
   wgpu's extensions/features or request unsupported capabilities.
 - `InstanceShared::raw_instance()` and `Adapter::raw_physical_device()`
   expose the exact Vulkan handles needed for the extension query.
-- The extension constant is in ash 0.38's
+- The AHB extension's Vulkan 1.1 dependency path also requires
+  `VK_EXT_queue_family_foreign`; ash 0.38 exposes its name as
+  `ash::ext::queue_family_foreign::NAME`. This probe deliberately rejects
+  Vulkan 1.0 devices rather than partially enabling the alternate KHR
+  dependency path.
+- The AHB extension constant is in ash 0.38's
   `ash::android::external_memory_android_hardware_buffer` module.
 
 Do not implement AHB import yet. The next code milestone should be a small
