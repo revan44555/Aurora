@@ -679,6 +679,95 @@ represent Android `AImage` ownership, decoder release, or acquire/release
 fences. Those remain explicit session-level owners and synchronization
 objects. Never release the decoder image solely because the WGPU texture
 wrapper was created.
+
+#### AHardwareBuffer import: verified Vulkan ownership contract
+
+The Vulkan import must be implemented as a transaction. Do not publish a
+WGPU texture until every Vulkan object, ownership transfer, and descriptor
+has been validated.
+
+1. **Keep the producer image alive while querying and importing it.** Obtain
+   the `AHardwareBuffer *` from the acquired `AImage`. The pointer is
+   borrowed from the image; it is not an independently owned reference.
+   Keep the `AImage` alive throughout the import attempt. If a buffer must
+   outlive the image independently, take an explicit
+   `AHardwareBuffer_acquire()` reference and pair it with exactly one
+   `AHardwareBuffer_release()`.
+2. **Query the real allocation and format.** Load
+   `ash::android::external_memory_android_hardware_buffer::Device` from
+   the same Vulkan device. Call
+   `get_android_hardware_buffer_properties()` with
+   `AndroidHardwareBufferPropertiesANDROID`, chaining
+   `AndroidHardwareBufferFormatPropertiesANDROID` through `p_next`.
+   Use the returned `allocation_size`, `memory_type_bits`,
+   `format`, `external_format`, `format_features`, and suggested
+   YCbCr model/range/chroma offsets. Do not infer format or plane layout
+   from the decoder codec or nominal pixel format.
+3. **Choose the image creation path from the query result.** If
+   `external_format != 0`, create the imported image with
+   `VK_FORMAT_UNDEFINED` and chain `VkExternalFormatANDROID` carrying
+   that exact external format. The image needs a compatible YCbCr
+   conversion/sampler, or a Vulkan resolve into a concrete-format image.
+   If the returned Vulkan format is concrete, still validate the
+   advertised format features and image usage before creating the image.
+   Never reinterpret an external-format image as RGBA merely by setting
+   the WGPU descriptor to an RGBA format.
+4. **Create an importable image and dedicated allocation.** The image
+   creation chain must declare
+   `VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID`
+   through `VkExternalMemoryImageCreateInfo`. Allocate exactly the
+   queried `allocation_size`, choose a memory type allowed by
+   `memory_type_bits`, and chain both
+   `VkImportAndroidHardwareBufferInfoANDROID` and
+   `VkMemoryDedicatedAllocateInfo` naming the imported image. Bind the
+   resulting `VkDeviceMemory` to that image. The import allocation is
+   dedicated; do not route it through wgpu-hal's general-purpose allocator.
+5. **Make failure cleanup transactional.** Before successful
+   `vkAllocateMemory`, the caller retains the buffer reference and must
+   unwind any created image and explicit AHB acquire. On successful
+   AHB-memory import, Vulkan holds its own AHB reference until the imported
+   `VkDeviceMemory` is freed. If image binding or later wrapping fails,
+   destroy the image, free the imported memory, and release only the
+   caller-owned AHB reference. Every partially created Vulkan handle must
+   have one clearly assigned owner.
+6. **Transfer queue ownership and synchronize both directions.** The
+   producer/consumer boundary must use the Android foreign queue-family
+   ownership rules, explicit acquire/release synchronization, and a
+   documented layout transition. Do not assume that AImage acquisition,
+   a Vulkan queue submission, or WGPU command submission alone implies
+   producer completion. The release fence/ownership handoff must be
+   complete before returning the image to the decoder or reader.
+7. **Wrap only a WGPU-compatible image.** The
+   `wgpu_hal::vulkan::Device::texture_from_raw()` contract says
+   `TextureMemory::External` means HAL does not own the backing memory;
+   the allocation must remain valid until the supplied drop callback.
+   Supplying a callback also means HAL does not destroy the VkImage.
+   Therefore the callback must own the exact image and imported
+   `VkDeviceMemory` cleanup, and must run while the Vulkan device is
+   still valid. Use `create_texture_from_hal()` on the same WGPU device
+   and provide a descriptor whose format, dimensions, usage, and sample
+   count exactly match the raw image. Its `initial_state` must match the
+   actual Vulkan layout/usage at the moment of wrapping.
+8. **Keep decoder-image lifetime separate from texture lifetime.** The
+   WGPU drop callback is not a decoder release callback. Retain the
+   `AImage`/AHB frame owner until all GPU work that samples or resolves
+   the imported image has completed and the producer-facing release
+   synchronization has been submitted. Only then may the image be
+   released/requeued. A frame may not be recycled while an in-flight
+   command buffer still references it.
+
+Ash 0.38 exposes the AHB query as
+`ash::android::external_memory_android_hardware_buffer::Device::get_android_hardware_buffer_properties()`.
+Its format-properties structure is chained onto
+`AndroidHardwareBufferPropertiesANDROID`; the AHB import structure is
+chained onto `MemoryAllocateInfo`, not `ImageCreateInfo`. This is an
+important distinction when implementing the builder chains.
+
+**Implementation gate:** first add an Android-only metadata-query probe and
+a CPU-testable ownership-state model. Do not add the Vulkan image import
+or WGPU texture wrapper until a physical device has demonstrated the
+bootstrap path and the AImage producer/consumer synchronization contract
+is known. The safe interim output remains the existing CPU frame path.
 ### Exact dependency and HAL-device bootstrap audit (wgpu 30.0.1)
 
 Workspace facts checked against `src/Cargo.toml`, `src/Cargo.lock`, and
@@ -686,11 +775,11 @@ the crate manifests:
 
 - `wgpu` resolves to exactly 30.0.1; `wgpu-hal`, `wgpu-core`, and
   `wgpu-types` also resolve to 30.0.1.
-- `ash` already resolves transitively to `0.38.0+1.3.281` through
-  `wgpu-hal`, but `concat-render` does not declare it as a direct
-  dependency. Rust code must not rely on a transitive dependency; if the
-  Android bridge calls Vulkan APIs or uses the extension constant, add
-  an Android-target dependency on `ash = "0.38"`.
+- `ash` resolves to `0.38.0+1.3.281` through the workspace lockfile
+  and is now declared directly by `concat-render` under
+  `[target.'cfg(target_os = "android")'.dependencies]`. This avoids
+  relying on a transitive dependency while keeping ash out of non-Android
+  target dependency graphs.
 - `concat-render` re-exports `wgpu` as `concat_render::wgpu`.
 - The workspace declares `wgpu = "30"` without disabling default
   features. On native targets wgpu includes `wgpu-core` and `wgpu-hal`;
