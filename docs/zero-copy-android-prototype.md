@@ -60,6 +60,33 @@ Aurora's current MediaCodec decoder selection does not supply an output Surface.
 
 A rendered MediaCodec output buffer is not itself the WGPU texture. Rendering it to the ImageReader Surface is the hand-off that makes the corresponding Image available to the consumer. FFmpeg's MediaCodec decoder stores an opaque `AVMediaCodecBuffer *` in `AVFrame.data[3]`; its normal AVBuffer release callback discards an unrendered output buffer (`render=false`). The surface path must explicitly call `av_mediacodec_release_buffer((AVMediaCodecBuffer *)frame->data[3], 1)` exactly once before the frame is unreferenced. It must not copy or interpret the opaque pointer as pixel memory. This is the key behavioural difference from the current CPU-frame path.
 
+## FFmpeg JNI bootstrap
+
+FFmpeg's MediaCodec decoder obtains its Java VM through libavcodec's own
+`av_jni_get_java_vm()` registry. Initializing `ndk-context` is not a
+substitute: it maintains a separate Android context for native Rust
+dependencies. Android's `JNI_OnLoad` now registers the process VM through
+the public `av_jni_set_java_vm()` API before the library returns from load.
+The call is idempotent for the same VM and rejects a different VM.
+
+This is a prerequisite for the existing named MediaCodec decoder path as
+well as the future Surface-backed path. It does not itself create or attach
+a Surface, and it does not prove that a device's MediaCodec decoder works.
+The Android link and device smoke test must confirm that the FFmpeg build
+exports the JNI registration symbol and that the first-picture probe
+succeeds. If registration fails, `JNI_OnLoad` returns `JNI_ERR` rather
+than allowing the app to proceed with a decoder whose JNI runtime is
+uninitialized.
+
+The `ffmpeg-sys-the-third` bindings currently generate from
+`avcodec.h` but do not include FFmpeg's separate `jni.h`; the Android
+module therefore declares only the stable C ABI of
+`av_jni_set_java_vm(void *, void *)` directly. No FFmpeg structure layout
+is copied or re-declared.
+
+Reference:
+- https://ffmpeg.org/doxygen/8.1/jni_8h.html
+
 ## ImageReader / HardwareBuffer
 
 The app's current Android minimum API is 29. The prototype can therefore use Android's public ImageReader and HardwareBuffer APIs without lowering compatibility:
