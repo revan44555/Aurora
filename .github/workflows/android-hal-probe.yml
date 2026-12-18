@@ -10,6 +10,8 @@ on:
       - 'src/Cargo.lock'
       - 'src/rust-toolchain.toml'
       - 'src/crates/concat-render/**'
+      - 'src/crates/concat-media/**'
+      - 'src/scripts/ffmpeg-mobile.sh'
       - '.github/workflows/android-hal-probe.yml'
 
 permissions:
@@ -28,7 +30,7 @@ jobs:
   android-arm64-check:
     name: cargo check (aarch64-linux-android)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +46,22 @@ jobs:
             echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION"
           } >> "$GITHUB_ENV"
 
+      - name: Cache Android FFmpeg 8.1 static libraries
+        uses: actions/cache@v4
+        with:
+          path: src/vendor/ffmpeg/aarch64-linux-android
+          key: ${{ runner.os }}-ffmpeg-8.1-android-arm64-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
+
+      - name: Build Android FFmpeg with MediaCodec enabled
+        working-directory: src
+        shell: bash
+        run: |
+          prefix="$GITHUB_WORKSPACE/src/vendor/ffmpeg/aarch64-linux-android"
+          if [ ! -f "$prefix/lib/libavcodec.a" ]; then
+            scripts/ffmpeg-mobile.sh aarch64-linux-android "$prefix"
+          fi
+          echo "FFMPEG_DIR=$prefix" >> "$GITHUB_ENV"
+
       - name: Install Rust target and cargo-ndk
         working-directory: src
         run: |
@@ -55,6 +73,12 @@ jobs:
       - name: Test CPU-only AHB lease lifecycle model
         working-directory: src
         run: cargo test --locked -p concat-render --lib ahb_lifecycle
+
+      - name: Cross-compile concat-media against Android FFmpeg 8.1
+        working-directory: src
+        env:
+          FFMPEG_DIR: ${{ github.workspace }}/src/vendor/ffmpeg/aarch64-linux-android
+        run: cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-media
 
       - name: Check Rust formatting
         working-directory: src
