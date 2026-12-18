@@ -803,7 +803,22 @@ The Android-only HAL bootstrap probe is now implemented in
 
 The direct Android-target `ash = "0.38"` dependency is declared in
 `concat-render/Cargo.toml`; the existing lockfile's ash 0.38.0 package is
-reused. This probe does not create decoder surfaces, import AHardwareBuffers,
-or change the CPU decode path. It has not yet been Android-cross-compiled or
-run on a device. The next gate is compile + device smoke test of HAL adoption;
-only after that passes should image import and YCbCr conversion be added.
+reused. The probe has passed an Android arm64 cross-compile with NDK
+`29.0.14206865` using:
+
+```sh
+cargo ndk -t arm64-v8a --platform 29 check --locked -p concat-render
+```
+
+The new module also passed its targeted `rustfmt --check`. The first
+cross-compile exposed that wgpu-hal 30.0.1's
+`PhysicalDeviceProperties` wrapper does not expose `api_version` directly;
+the implementation now reads it from the raw Vulkan properties returned by
+`properties().api_version`. The passing CI run is recorded at
+`50349155393` for commit `b07222e9eb9dbfdad63bf7d4aa843b9d6080f432`.
+
+This probe does not create decoder surfaces, import AHardwareBuffers, or
+change the CPU decode path. HAL adoption has not yet been exercised on a
+physical Android device. The next gate is a device smoke test of HAL opening
+and fallback behavior; only after that passes should image import and YCbCr
+conversion be added.
