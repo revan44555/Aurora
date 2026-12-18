@@ -98,6 +98,58 @@ pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeCont
 }
 
  
+
+/// Android NDK bridge for turning a framework HardwareBuffer into an owned
+/// native AHardwareBuffer reference. The returned reference is independent of
+/// the Java Image/HardwareBuffer object's lifetime and is released explicitly
+/// by the matching JNI method.
+#[link(name = "android")]
+unsafe extern "C" {
+    fn AHardwareBuffer_fromHardwareBuffer(
+        env: *mut JNIEnv,
+        hardware_buffer: jobject,
+    ) -> *mut c_void;
+    fn AHardwareBuffer_acquire(buffer: *mut c_void);
+    fn AHardwareBuffer_release(buffer: *mut c_void);
+}
+
+/// Acquires one native AHardwareBuffer reference from a live Android
+/// HardwareBuffer object. Returns an opaque pointer-sized handle, or zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeContext_surfaceHardwareBufferAcquire(
+    env: *mut JNIEnv,
+    _class: jclass,
+    hardware_buffer: jobject,
+) -> jni_sys::jlong {
+    if env.is_null() || hardware_buffer.is_null() {
+        return 0;
+    }
+    // SAFETY: JNI supplies a live environment and local HardwareBuffer
+    // reference for this call. The NDK conversion returns a borrowed native
+    // reference, which is immediately promoted to an owned reference.
+    let buffer = unsafe { AHardwareBuffer_fromHardwareBuffer(env, hardware_buffer) };
+    if buffer.is_null() {
+        return 0;
+    }
+    unsafe { AHardwareBuffer_acquire(buffer) };
+    buffer as jni_sys::jlong
+}
+
+/// Releases exactly one reference returned by the matching acquire function.
+/// Zero is accepted as a no-op.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeContext_surfaceHardwareBufferRelease(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    handle: jni_sys::jlong,
+) {
+    if handle != 0 {
+        // SAFETY: The handle is the opaque pointer returned by the matching
+        // acquire function and represents one owned AHardwareBuffer reference.
+        unsafe { AHardwareBuffer_release(handle as *mut c_void) };
+    }
+}
+
 // The opt-in Surface decoder is exposed as a small JNI session API rather
 // than through UniFFI: Android Surface is a framework object and must be
 // passed as a live JNI reference. Kotlin serializes every operation for a
