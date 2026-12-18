@@ -51,6 +51,10 @@ jobs:
           rustup component add rustfmt
           cargo install cargo-ndk --version 4.1.2 --locked
 
+      - name: Test CPU-only AHB lease lifecycle model
+        working-directory: src
+        run: cargo test --locked -p concat-render --lib ahb_lifecycle
+
       - name: Check Rust formatting
         working-directory: src
         run: rustfmt --check crates/concat-render/src/android_vulkan.rs
