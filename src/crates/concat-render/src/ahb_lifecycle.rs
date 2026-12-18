@@ -37,9 +37,75 @@ impl LeaseState {
     }
 }
 
+
+/// Monotonic identity for one decoder/surface session. A seek, flush, or
+/// software fallback advances the generation so delayed producer callbacks
+/// from the previous session cannot be paired with newly decoded frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DecoderGeneration(u64);
+
+/// CPU-only reference gate for rejecting stale ImageReader callbacks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct GenerationGate {
+    current: u64,
+}
+
+impl GenerationGate {
+    fn current(self) -> DecoderGeneration {
+        DecoderGeneration(self.current)
+    }
+
+    fn advance(&mut self) -> Option<DecoderGeneration> {
+        self.current = self.current.checked_add(1)?;
+        Some(self.current())
+    }
+
+    fn accepts(self, generation: DecoderGeneration) -> bool {
+        generation == self.current()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::LeaseState;
+
+
+    #[test]
+    fn current_generation_accepts_its_own_callbacks() {
+        let gate = GenerationGate::default();
+        assert!(gate.accepts(gate.current()));
+    }
+
+    #[test]
+    fn advancing_generation_rejects_callbacks_from_previous_session() {
+        let mut gate = GenerationGate::default();
+        let previous = gate.current();
+        let current = gate.advance().expect("advance generation");
+
+        assert!(!gate.accepts(previous));
+        assert!(gate.accepts(current));
+    }
+
+    #[test]
+    fn multiple_resets_reject_every_older_generation() {
+        let mut gate = GenerationGate::default();
+        let first = gate.current();
+        let second = gate.advance().expect("second generation");
+        let third = gate.advance().expect("third generation");
+
+        assert!(!gate.accepts(first));
+        assert!(!gate.accepts(second));
+        assert!(gate.accepts(third));
+    }
+
+    #[test]
+    fn generation_overflow_fails_closed() {
+        let mut gate = GenerationGate { current: u64::MAX };
+        let last = gate.current();
+
+        assert_eq!(gate.advance(), None);
+        assert!(gate.accepts(last));
+    }
 
     #[test]
     fn normal_frame_lease_releases_only_after_gpu_completion() {
