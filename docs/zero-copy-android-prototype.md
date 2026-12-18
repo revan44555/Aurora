@@ -301,6 +301,43 @@ References:
 - https://docs.rs/crate/ffmpeg-sys-the-third/6.0.0+ffmpeg-9.0/source/build.rs
 - https://docs.rs/crate/ffmpeg-the-third/6.0.0+ffmpeg-9.0/source/src/codec/context.rs
 
+## Separate Android Surface decoder source
+
+The first decoder-side P0 implementation now lives in
+`concat_media::decode::surface::SurfaceDecoder`, behind
+`target_os = "android"`. It is opt-in and does not replace or modify the
+existing CPU `Decoder` / `FrameSource` path.
+
+- Opens the named MediaCodec decoder selected by the existing codec-ID and
+  pixel-format classifier, with the caller's JNI Surface reference.
+- Owns the raw `AVCodecContext` through a dedicated guard because the
+  wrapper's `Context::wrap(ptr, Some(()))` disables automatic context free.
+  The guard calls `av_mediacodec_default_free()` before
+  `avcodec_free_context()`, including decoder-open failure paths.
+- Frees an unattached helper allocation with `av_free()` when helper
+  initialization fails. Successful initialization transfers helper cleanup
+  to FFmpeg's `av_mediacodec_default_free()`.
+- Uses the existing packet feed loop, verifies the output pixel format is
+  `AV_PIX_FMT_MEDIACODEC`, reads the opaque output token from
+  `AVFrame::data[3]`, and calls `av_mediacodec_release_buffer(token, 1)`
+  exactly once to render it to the Surface.
+- Returns only a generation plus presentation timestamp. It does not copy
+  opaque output memory into a CPU Frame or send the frame through libavfilter.
+- Seek flushes the codec, clears a refused packet, and advances the generation
+  before seeking so late ImageReader callbacks can be rejected.
+
+This is a compiling-source target, not a complete playback integration.
+Kotlin does not yet own an ImageReader for this source, callbacks are not yet
+paired with the returned timestamps in runtime code, and no AHardwareBuffer
+is imported or sampled by WGPU. The Surface decoder has not been exercised
+on a physical Android device.
+
+The Android HAL workflow now builds the project's own FFmpeg 8.1 static
+libraries with `--enable-jni --enable-mediacodec` and cross-compiles
+`concat-media` against that exact Android prefix. This closes the previous
+validation gap where the workflow compiled only `concat-render` and never
+compiled the FFmpeg-dependent crate for Android.
+
 ## Rust decoder integration boundary (source audit)
 
 The repository lockfile resolves both `ffmpeg-the-third` and
