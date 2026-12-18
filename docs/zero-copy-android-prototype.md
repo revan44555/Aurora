@@ -763,6 +763,14 @@ Its format-properties structure is chained onto
 chained onto `MemoryAllocateInfo`, not `ImageCreateInfo`. This is an
 important distinction when implementing the builder chains.
 
+The metadata-query helper now returns the queried allocation and format
+properties, and a pure classifier selects either a concrete Vulkan sampling
+path or an external-format YCbCr path. It rejects buffers without the
+sampled-image feature and rejects an undefined concrete format. Four
+unit tests cover concrete format selection, external-format selection, and
+both rejection cases. The Android CI check compiles these tests with
+`cargo check --tests`; it does not execute them on a device.
+
 **Implementation gate:** first add an Android-only metadata-query probe and
 a CPU-testable ownership-state model. Do not add the Vulkan image import
 or WGPU texture wrapper until a physical device has demonstrated the
