@@ -45,17 +45,20 @@ The first prototype should stop at each boundary and validate it independently. 
 
 ## Decoder surface output
 
-FFmpeg exposes a surface for its MediaCodec decoder:
+FFmpeg 8.1 exposes a public MediaCodec surface API in `libavcodec/mediacodec.h`:
 
-- `AVMediaCodecContext.surface` is an Android `Surface` object reference.
-- `av_mediacodec_default_init()` configures that context for an `AVCodecContext`.
+- `AVMediaCodecContext` is a one-field structure containing the Surface reference. Allocate it with `av_mediacodec_alloc_context()`; do not duplicate its layout in Rust.
+- `av_mediacodec_default_init(AVCodecContext *, AVMediaCodecContext *, void *surface)` creates a JNI global reference to the supplied Surface and stores the context in `AVCodecContext.hwaccel_context`.
+- `av_mediacodec_default_free(AVCodecContext *)` deletes that global reference and frees the MediaCodec context. It must run while the owning codec context is still alive.
 - Surface-backed output uses `AV_PIX_FMT_MEDIACODEC`.
-- `av_mediacodec_release_buffer()` returns a decoded output buffer to MediaCodec and can render it to the configured Surface.
+- `av_mediacodec_release_buffer(AVMediaCodecBuffer *, int render)` returns a decoded output buffer to MediaCodec. Pass `render=1` exactly once to submit it to the configured Surface; the buffer is opaque and must not be treated as pixel memory.
+
+The functions and structure are declared by FFmpeg's public header. The Rust side can use opaque FFI pointer types for `AVMediaCodecContext` and `AVMediaCodecBuffer`, avoiding any manually copied struct layout. The decoder must own the codec context and call `av_mediacodec_default_free()` before that context is dropped. On a seek/flush, buffers invalidated by the codec must not be rendered later.
 
 References:
-- https://ffmpeg.org/doxygen/trunk/mediacodec_8h.html
-- https://ffmpeg.org/doxygen/trunk/structAVMediaCodecDeviceContext.html
-- https://www.ffmpeg.org/doxygen/8.1/mediacodecdec__common_8c_source.html
+- https://ffmpeg.org/doxygen/8.1/mediacodec_8h.html
+- https://ffmpeg.org/doxygen/8.1/structAVMediaCodecContext.html
+- https://ffmpeg.org/doxygen/8.1/mediacodec_8c_source.html
 
 Aurora's current MediaCodec decoder selection does not supply an output Surface. The first code change must introduce an explicit surface-output decode mode while preserving the current CPU-frame mode. `av_mediacodec_default_init()` itself creates a JNI global reference to the supplied Surface. Pair it with exactly one `av_mediacodec_default_free()` before the owning `AVCodecContext` is freed; do not add a second global reference unless a separate owner genuinely needs one. Decoder flush, seek, close, and fallback must release or recreate the FFmpeg-owned reference safely. The Rust decoder wrapper must retain a stable pointer to the owning `AVCodecContext` only for this cleanup, and its drop order must call the FFmpeg cleanup before freeing the codec context.
 
