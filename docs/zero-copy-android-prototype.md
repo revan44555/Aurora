@@ -618,3 +618,54 @@ Do not make the normal compositor use this custom device until the
 proof-of-concept can pass on a physical Android Vulkan device and still
 falls back to the current GLES/Vulkan request-device paths when the AHB
 extension or format support is absent.
+### Correction and exact public wgpu 30.0.1 bridge
+
+The HAL-to-wgpu device adoption path is public on the high-level `wgpu`
+API when its `wgpu_core` cfg is enabled:
+
+1. Request a Vulkan `wgpu::Adapter` from the intended `wgpu::Instance`.
+2. Borrow its HAL adapter with `unsafe { adapter.as_hal::<wgpu_hal::api::Vulkan>() }`.
+3. Call the HAL Vulkan adapter's `open_with_callback(...)`, appending
+   `VK_ANDROID_external_memory_android_hardware_buffer` to the extension
+   vector only if the physical device advertises it. Keep the callback
+   from changing features/capabilities selected by wgpu.
+4. Pass that `wgpu_hal::OpenDevice<Vulkan>` to
+   `unsafe { adapter.create_device_from_hal(open_device, &descriptor) }`.
+5. Pass the resulting device and queue to
+   `WgpuCompositor::with_device(device, queue)`.
+
+This is preferable to opening an independent Vulkan device. The HAL adapter
+must originate from the exact wgpu adapter used in step 1; the API safety
+contract enforces that relationship. The wgpu crate's native backend build
+must expose the `wgpu_core`-gated methods; verify this with an Android
+compile probe before designing around them.
+
+Important limitation on imported decoder images: `texture_from_raw()` takes
+a normal wgpu `TextureDescriptor`, including a concrete `TextureFormat`.
+An Android external-format AHB may instead require Vulkan's
+`VkExternalFormatANDROID` with `VkFormat=VK_FORMAT_UNDEFINED` and a
+`VkSamplerYcbcrConversion`. A normal wgpu texture descriptor and generic
+WGSL filtering sampler do not express that external-format conversion.
+Therefore the first robust route for PRIVATE/YUV decoder output is likely:
+
+- import the AHB into a Vulkan image on the compositor's wgpu HAL device;
+- sample it in a small native Vulkan conversion pass using the required
+  YCbCr conversion and explicit producer/consumer synchronization;
+- write/resolve into an ordinary concrete-format image (e.g. RGBA8 or
+  RGBA16F) created on that same Vulkan device;
+- wrap only that ordinary image with `texture_from_raw()` and
+  `create_texture_from_hal()`, then let the existing WGPU compositor
+  sample it through its standard `texture_2d<f32>` path.
+
+This conversion is still GPU-to-GPU and avoids CPU pixel readback, but it
+is not a direct WGPU sample of the decoder's external-format image. Keep
+the distinction explicit in performance claims. A direct WGPU import is
+only acceptable if a device returns a concrete Vulkan format and the
+texture's sampling semantics are proven compatible.
+
+Additional risk: the `wgpu_hal` raw-texture drop callback protects the
+VkImage and external memory lifetimes, but it does not automatically
+represent Android `AImage` ownership, decoder release, or acquire/release
+fences. Those remain explicit session-level owners and synchronization
+objects. Never release the decoder image solely because the WGPU texture
+wrapper was created.
