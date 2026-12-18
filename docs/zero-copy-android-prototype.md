@@ -512,3 +512,63 @@ Surface bridge should remain opt-in and leave the existing UniFFI CPU-frame
 API untouched.
 
 Android reference: https://developer.android.com/reference/android/media/ImageReader
+
+## wgpu 30.0.1 interop audit
+
+The repository lockfile pins `wgpu`, `wgpu-core`, `wgpu-hal`, and
+`wgpu-types` to 30.0.1. `concat-render` declares only the high-level
+`wgpu` dependency; it does not currently declare direct `wgpu-hal` or
+`wgpu-core` dependencies.
+
+Confirmed compositor integration points:
+
+- `WgpuCompositor::with_device(device, queue)` accepts an already-opened
+  device and queue, then builds the existing compositor pipelines on them.
+- The normal Android Vulkan path in `WgpuCompositor::on_backends()` currently
+  calls `adapter.request_device()` with only `PIPELINE_CACHE` (on non-CPU
+  Vulkan adapters). It does not add
+  `VK_ANDROID_external_memory_android_hardware_buffer` or import AHB.
+- wgpu 30.0.1 exposes HAL interop methods only when its `wgpu_core` feature
+  is compiled: adapter/device `as_hal`, `Adapter::create_device_from_hal`,
+  and `Device::create_texture_from_hal`.
+- `wgpu_hal::vulkan::Adapter::open_with_callback()` allows supported Vulkan
+  device extensions to be appended to the device-create extension list.
+  The callback must not remove features or enable unsupported capabilities.
+- `wgpu_hal::vulkan::Device::texture_from_raw()` wraps an existing Vulkan
+  image. For AHB memory, the wrapper must use external-memory ownership
+  semantics and must not destroy an image or allocation still used by the
+  decoder or GPU.
+- `wgpu::Device::create_texture_from_hal()` in 30.0.1 takes the HAL texture,
+  descriptor, `TextureUses` initial state, and a `cleared` flag. The
+  initial state must match the real Vulkan image layout at wrap time;
+  `cleared=true` is valid only if the decoder has produced defined content.
+
+Consequent integration direction: for Android Vulkan only, construct the
+wgpu HAL device with the AHB extension enabled, adopt that exact HAL device
+into wgpu-core, then pass its `wgpu::Device` and `Queue` to
+`WgpuCompositor::with_device`. Import decoder AHardwareBuffers as Vulkan
+images on that same device and wrap each image into a wgpu texture. Keep
+the existing `request_device()` route for GLES, unsupported Vulkan devices,
+and safe-mode fallback.
+
+Important unresolved blocker: `AIMAGE_FORMAT_PRIVATE` / Android external
+formats may require `VkExternalFormatANDROID` and a sampler with
+`VkSamplerYcbcrConversion`. The current compositor's ordinary WGSL
+`texture_2d<f32>` plus generic filtering sampler does not prove that an
+external-format image can be sampled correctly. The prototype must first
+establish whether the target device exposes a concrete Vulkan format for
+the AHB or requires YCbCr conversion, then implement and test a compatible
+sampling path (or a GPU resolve into a normal sampled image). Do not treat
+successful AHB import as proof that the pixels can be sampled.
+
+Another boundary: `wgpu::Device::create_texture_from_hal` requires the
+wrapped HAL texture to belong to that same wgpu device. Creating a second
+Vulkan device for MediaCodec/AHB and importing its image into the compositor
+device is not valid unless a separately verified external-memory sharing
+and semaphore path is implemented. The first prototype must avoid two
+independent logical devices.
+
+References: wgpu 30.0.1 `Adapter::create_device_from_hal` and
+`Device::create_texture_from_hal` API documentation; wgpu-hal Vulkan
+`Adapter::open_with_callback` and `Device::texture_from_raw` API
+documentation. These are API/source audits, not a compiled integration.
