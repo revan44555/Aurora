@@ -771,6 +771,44 @@ unit tests cover concrete format selection, external-format selection, and
 both rejection cases. The Android CI check compiles these tests with
 `cargo check --tests`; it does not execute them on a device.
 
+#### Android producer bridge decision
+
+For the first decoder-surface prototype, prefer the Android framework
+`ImageReader` API over introducing a second native AImageReader owner inside
+Rust:
+
+- Construct `ImageReader.newInstance(width, height, ImageFormat.PRIVATE,
+  maxImages, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)` on API 29+ (the app's
+  current `minSdk` is 29), and pass its `Surface` to the MediaCodec decoder.
+  The usage overload is important: the reader must be created for GPU sampling,
+  not CPU-readable YUV access.
+- On image arrival, acquire an `Image`, obtain its `HardwareBuffer`, and
+  bridge that Java object to native code with
+  `AHardwareBuffer_fromHardwareBuffer(JNIEnv*, jobject)`. Do not extract
+  or copy pixel planes.
+- The Java `Image` must remain open while native Vulkan work can reference its
+  AHardwareBuffer. Retain a strong Java reference (or a dedicated frame-owner
+  object) across the JNI boundary; close the Image only after the GPU completion
+  fence and decoder/reader release contract have both been satisfied.
+- Do not keep only the raw `AHardwareBuffer *`: it is borrowed from the Java
+  HardwareBuffer/Image ownership chain. If native code needs an independent
+  lifetime, explicitly acquire the AHardwareBuffer reference and release it
+  exactly once.
+- Keep image acquisition bounded. A held Image consumes one of the reader's
+  `maxImages` slots. A pool must cap in-flight GPU frames and return/close
+  images promptly; otherwise the producer stalls with max-images exhaustion.
+  The first prototype should use a small bounded in-flight count and explicit
+  backpressure, not an unbounded queue.
+- Preserve frame timestamps at the producer boundary. Record the Image
+  timestamp alongside the decoder PTS and define the mapping before adding
+  playback scheduling; do not assume the Image arrival callback itself is a
+  presentation timestamp.
+
+This is a design choice, not implemented code. It avoids splitting ImageReader
+ownership between Kotlin and Rust while retaining the Java Image as the clear
+lease object. The JNI/native API should accept a frame-owner object, not a bare
+pointer, so the lifetime invariant can be enforced by the session.
+
 **Implementation gate:** first add an Android-only metadata-query probe and
 a CPU-testable ownership-state model. Do not add the Vulkan image import
 or WGPU texture wrapper until a physical device has demonstrated the
