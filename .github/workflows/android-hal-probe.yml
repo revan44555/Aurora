@@ -11,6 +11,7 @@ on:
       - 'src/rust-toolchain.toml'
       - 'src/crates/concat-render/**'
       - 'src/crates/concat-media/**'
+      - 'src/crates/capcraft-android/**'
       - 'src/scripts/ffmpeg-mobile.sh'
       - '.github/workflows/android-hal-probe.yml'
 
