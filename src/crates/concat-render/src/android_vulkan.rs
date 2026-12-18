@@ -25,6 +25,48 @@ pub(super) struct AhbProperties {
     pub y_chroma_offset: ash::vk::ChromaLocation,
 }
 
+/// Sampling route selected from the format metadata returned by Vulkan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AhbSamplingPath {
+    /// The imported image has a concrete Vulkan format and can be sampled as-is.
+    ConcreteFormat(ash::vk::Format),
+    /// The image uses Android's external-format mechanism and needs YCbCr handling.
+    ExternalYcbcr(u64),
+}
+
+/// Why the queried AHardwareBuffer cannot be sampled by the compositor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AhbFormatError {
+    MissingSampledImageFeature,
+    UndefinedConcreteFormat,
+}
+
+/// Classifies the only two supported sampling paths without guessing the format.
+///
+/// External-format buffers must be resolved with Vulkan YCbCr conversion into a
+/// regular sampled image before entering the generic WGPU compositor. A concrete
+/// format may be imported directly only after its usage and image-format
+/// properties have also been validated.
+pub(super) fn classify_ahb_sampling_path(
+    properties: &AhbProperties,
+) -> Result<AhbSamplingPath, AhbFormatError> {
+    if !properties
+        .format_features
+        .contains(ash::vk::FormatFeatureFlags::SAMPLED_IMAGE)
+    {
+        return Err(AhbFormatError::MissingSampledImageFeature);
+    }
+    if properties.external_format != 0 {
+        return Ok(AhbSamplingPath::ExternalYcbcr(
+            properties.external_format,
+        ));
+    }
+    if properties.format == ash::vk::Format::UNDEFINED {
+        return Err(AhbFormatError::UndefinedConcreteFormat);
+    }
+    Ok(AhbSamplingPath::ConcreteFormat(properties.format))
+}
+
 /// Failure to query AHardwareBuffer metadata on the compositor's Vulkan device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AhbQueryError {
@@ -208,5 +250,60 @@ pub(super) fn try_open_ahb_device(
             );
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn properties(format: ash::vk::Format, external_format: u64) -> AhbProperties {
+        AhbProperties {
+            allocation_size: 4096,
+            memory_type_bits: 1,
+            format,
+            external_format,
+            format_features: ash::vk::FormatFeatureFlags::SAMPLED_IMAGE,
+            components: ash::vk::ComponentMapping::IDENTITY,
+            ycbcr_model: ash::vk::SamplerYcbcrModelConversion::RGB_IDENTITY,
+            ycbcr_range: ash::vk::SamplerYcbcrRange::ITU_FULL,
+            x_chroma_offset: ash::vk::ChromaLocation::COSITED_EVEN,
+            y_chroma_offset: ash::vk::ChromaLocation::COSITED_EVEN,
+        }
+    }
+
+    #[test]
+    fn concrete_format_is_selected_without_external_format() {
+        let result = classify_ahb_sampling_path(&properties(ash::vk::Format::R8G8B8A8_UNORM, 0));
+        assert_eq!(
+            result,
+            Ok(AhbSamplingPath::ConcreteFormat(
+                ash::vk::Format::R8G8B8A8_UNORM
+            ))
+        );
+    }
+
+    #[test]
+    fn external_format_requires_ycbcr_path() {
+        let result = classify_ahb_sampling_path(&properties(ash::vk::Format::UNDEFINED, 42));
+        assert_eq!(result, Ok(AhbSamplingPath::ExternalYcbcr(42)));
+    }
+
+    #[test]
+    fn non_sampled_ahb_is_rejected() {
+        let mut properties = properties(ash::vk::Format::R8G8B8A8_UNORM, 0);
+        properties.format_features = ash::vk::FormatFeatureFlags::empty();
+        assert_eq!(
+            classify_ahb_sampling_path(&properties),
+            Err(AhbFormatError::MissingSampledImageFeature)
+        );
+    }
+
+    #[test]
+    fn undefined_format_without_external_format_is_rejected() {
+        assert_eq!(
+            classify_ahb_sampling_path(&properties(ash::vk::Format::UNDEFINED, 0)),
+            Err(AhbFormatError::UndefinedConcreteFormat)
+        );
     }
 }
