@@ -766,10 +766,13 @@ important distinction when implementing the builder chains.
 The metadata-query helper now returns the queried allocation and format
 properties, and a pure classifier selects either a concrete Vulkan sampling
 path or an external-format YCbCr path. It rejects buffers without the
-sampled-image feature and rejects an undefined concrete format. Four
-unit tests cover concrete format selection, external-format selection, and
-both rejection cases. The Android CI check compiles these tests with
-`cargo check --tests`; it does not execute them on a device.
+sampled-image feature, rejects an undefined concrete format, and rejects
+inconsistent metadata where a non-zero external format is paired with a
+concrete Vulkan format (Vulkan requires `VK_FORMAT_UNDEFINED` in that case).
+Five unit tests cover concrete format selection, external-format selection,
+the metadata-consistency guard, and both sampling/format rejection cases.
+The Android CI check compiles these tests with `cargo check --tests`; it
+does not execute them on an Android device.
 
 #### Android producer bridge decision
 
