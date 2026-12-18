@@ -6,7 +6,6 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemClock
 import android.util.Log
 import io.github.artcraftandroid.capcraft.NativeContext
 import java.io.Closeable
@@ -93,6 +92,8 @@ class SurfaceDecodeSession(
     private var reader: ImageReader
     /** Opaque pointer; touched only on decoderExecutor. */
     private var nativeHandle: Long
+    /** Native decoder generation expected for the active Surface session. */
+    private var expectedDecoderGeneration = 0L
 
     init {
         require(path.isNotBlank()) { "A media path is required." }
@@ -146,6 +147,9 @@ class SurfaceDecodeSession(
         check(values.size == 6) { "Invalid native Surface frame metadata." }
 
         val decoderGeneration = values[1]
+        check(decoderGeneration == expectedDecoderGeneration) {
+            "Stale native decoder generation: expected $expectedDecoderGeneration, got $decoderGeneration."
+        }
         val editorNum = values[2]
         val editorDen = values[3]
         val surfaceNum = values[4]
@@ -212,6 +216,9 @@ class SurfaceDecodeSession(
 
         reader = replacement
         nativeHandle = replacementHandle
+        // A newly opened native decoder starts at generation 0; the seek
+        // above advances it once before any frame can be emitted.
+        expectedDecoderGeneration = 1L
     }
 
     private fun createReader(epoch: Long): ImageReader {
@@ -342,20 +349,26 @@ class SurfaceDecodeSession(
 
     private fun rationalSecondsToNanos(numerator: Long, denominator: Long): Long {
         require(denominator > 0) { "A Surface PTS must have a positive denominator." }
-        val scaled = BigInteger.valueOf(numerator).multiply(BILLION)
+        // MediaCodec's Surface timestamp is based on presentationTimeUs,
+        // not the source stream's arbitrary time-base precision. Quantize to
+        // the nearest microsecond first, then convert to Image.timestamp ns;
+        // converting the source rational directly to ns can miss by hundreds
+        // of nanoseconds for a 90 kHz (or other non-microsecond) time base.
+        val scaledMicros = BigInteger.valueOf(numerator).multiply(MICROS_PER_SECOND)
         val divisor = BigInteger.valueOf(denominator)
-        val division = scaled.abs().divideAndRemainder(divisor)
-        val rounded = if (division[1].shiftLeft(1) >= divisor) {
+        val division = scaledMicros.abs().divideAndRemainder(divisor)
+        val roundedMicros = if (division[1].shiftLeft(1) >= divisor) {
             division[0].add(BigInteger.ONE)
         } else {
             division[0]
         }
-        val signed = if (scaled.signum() < 0) rounded.negate() else rounded
-        return signed.longValueExact()
+        val signedMicros = if (scaledMicros.signum() < 0) roundedMicros.negate() else roundedMicros
+        return signedMicros.multiply(THOUSAND).longValueExact()
     }
 
     private companion object {
         const val TAG = "AuroraSurface"
-        val BILLION: BigInteger = BigInteger.valueOf(1_000_000_000L)
+        val MICROS_PER_SECOND: BigInteger = BigInteger.valueOf(1_000_000L)
+        val THOUSAND: BigInteger = BigInteger.valueOf(1_000L)
     }
 }
