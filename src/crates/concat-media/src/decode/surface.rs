@@ -57,8 +57,15 @@ unsafe extern "C" {
 pub struct SurfaceFrameInfo {
     /// Decoder generation that produced this output. Seek advances it.
     pub generation: u64,
-    /// Presentation timestamp relative to the stream's first timestamp.
+    /// Presentation timestamp relative to the stream's first timestamp,
+    /// for editor timeline scheduling.
     pub timestamp: Option<Rational>,
+    /// Original decoded PTS in the stream clock, before subtracting the
+    /// container origin. This is the timestamp submitted to MediaCodec's
+    /// output Surface and is the value to correlate with Image.timestamp.
+    /// Keep it separate from `timestamp`: a non-zero container origin must
+    /// not shift the producer timestamp used for ImageReader matching.
+    pub surface_timestamp: Option<Rational>,
 }
 
 /// Owns the FFmpeg codec context whose MediaCodec helper was initialized.
@@ -195,10 +202,15 @@ impl SurfaceDecoder {
             });
         }
 
-        let timestamp = frame
+        // Keep the PTS in both clocks. ImageReader reports the producer's
+        // Surface timestamp, which corresponds to the original stream PTS;
+        // editor scheduling uses the same PTS relative to the container
+        // origin. Collapsing these into one value breaks matching whenever
+        // the input has a non-zero start timestamp.
+        let surface_timestamp = frame
             .timestamp()
-            .and_then(|ticks| ffi::seconds(ticks, time_base))
-            .map(|timestamp| timestamp - start);
+            .and_then(|ticks| ffi::seconds(ticks, time_base));
+        let timestamp = surface_timestamp.map(|timestamp| timestamp - start);
 
         // FFmpeg's MediaCodec decoder stores its opaque output-buffer token
         // in data[3]. It is not pixel memory and must never be copied.
@@ -227,6 +239,7 @@ impl SurfaceDecoder {
         Ok(Some(SurfaceFrameInfo {
             generation: self.generation,
             timestamp,
+            surface_timestamp,
         }))
     }
 
