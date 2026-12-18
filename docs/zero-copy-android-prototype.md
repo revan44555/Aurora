@@ -1136,3 +1136,14 @@ than wrapping and accidentally making an ancient callback current. These are
 contract tests only; the production Kotlin/ImageReader session must carry the
 generation on every callback and enforce the same comparison before handing
 an image to native code.
+
+## Surface PTS versus editor timeline PTS
+
+The Rust surface decoder now exposes two timestamps in `SurfaceFrameInfo`:
+
+- `surface_timestamp` is the decoded frame PTS converted through the stream time base, before subtracting the container's first-timestamp origin. This is the producer-clock value intended to correlate with the timestamp attached to the rendered Surface buffer and subsequently exposed by `Image.timestamp`.
+- `timestamp` is the same PTS after subtracting the container origin. It is the editor-relative value for timeline scheduling and seek/playback alignment.
+
+Do not match an ImageReader image against the editor-relative timestamp: media with a non-zero container start would be shifted. The Kotlin session must compare the Image timestamp in nanoseconds against the raw producer timestamp after a checked unit conversion, and must also require an exact current decoder generation. Callback arrival order is not a substitute for timestamp matching. If a decoded output has no PTS, it is not eligible for timestamp-based pairing; do not silently fall back to FIFO pairing.
+
+This is an explicit API contract for the next Kotlin bridge step, not yet a physical-device validation result. The ImageReader/MediaCodec timestamp relationship, timestamp precision, and seek/flush callback behaviour still require a device smoke test before the AHardwareBuffer lease is allowed to enter Vulkan.
