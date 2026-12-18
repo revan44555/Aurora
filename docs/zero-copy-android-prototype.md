@@ -149,6 +149,14 @@ The Vulkan HAL exposes:
 The callback API was added by upstream wgpu PR #7829:
 https://github.com/gfx-rs/wgpu/pull/7829
 
+After `open_with_callback()` returns, inspect
+`OpenDevice.device.enabled_device_extensions()` and verify that both
+`VK_ANDROID_external_memory_android_hardware_buffer` and
+`VK_EXT_queue_family_foreign` are actually enabled before adopting the
+device. An advertised extension and a successful open call are not a
+substitute for checking the enabled-extension list that the HAL device
+will use for subsequent import and ownership operations.
+
 A wrapped image must be created from the same Vulkan device used by the HAL device. The AHB-backed memory and image must remain alive until the HAL drop callback fires and GPU work has completed. The HAL wrapper's `TextureMemory::External` mode is the ownership path to evaluate.
 
 The current compositor selects its adapter through the high-level `wgpu::Instance` API. The Android-only bootstrap now opens a HAL device from that selected adapter and adopts it back through `Adapter::create_device_from_hal()`; the ordinary `request_device()` path remains the fallback. This is source-audited against wgpu 30.0.1 but still requires Android cross-compilation and a physical-device smoke test before it is considered validated.
