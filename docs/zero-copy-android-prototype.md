@@ -538,10 +538,12 @@ Confirmed compositor integration points:
   image. For AHB memory, the wrapper must use external-memory ownership
   semantics and must not destroy an image or allocation still used by the
   decoder or GPU.
-- `wgpu::Device::create_texture_from_hal()` in 30.0.1 takes the HAL texture,
-  descriptor, `TextureUses` initial state, and a `cleared` flag. The
-  initial state must match the real Vulkan image layout at wrap time;
-  `cleared=true` is valid only if the decoder has produced defined content.
+- `wgpu::Device::create_texture_from_hal()` in upstream wgpu 30.0.1 takes
+  exactly three arguments after `self`: the HAL texture, descriptor, and
+  `TextureUses` initial state. There is no `cleared` argument in this
+  release. The initial state must match the real Vulkan image layout at
+  wrap time; the caller must separately guarantee that the decoder has
+  produced defined content before the texture is sampled.
 
 Consequent integration direction: for Android Vulkan only, construct the
 wgpu HAL device with the AHB extension enabled, adopt that exact HAL device
