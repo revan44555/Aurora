@@ -10,6 +10,88 @@ use std::ffi::CStr;
 
 use wgpu::{Adapter, Device, DeviceDescriptor, Queue};
 
+/// The Vulkan allocation and sampling metadata reported for one live AHardwareBuffer.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct AhbProperties {
+    pub allocation_size: ash::vk::DeviceSize,
+    pub memory_type_bits: u32,
+    pub format: ash::vk::Format,
+    pub external_format: u64,
+    pub format_features: ash::vk::FormatFeatureFlags,
+    pub components: ash::vk::ComponentMapping,
+    pub ycbcr_model: ash::vk::SamplerYcbcrModelConversion,
+    pub ycbcr_range: ash::vk::SamplerYcbcrRange,
+    pub x_chroma_offset: ash::vk::ChromaLocation,
+    pub y_chroma_offset: ash::vk::ChromaLocation,
+}
+
+/// Failure to query AHardwareBuffer metadata on the compositor's Vulkan device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AhbQueryError {
+    NotVulkan,
+    ExtensionNotEnabled,
+    Vulkan(ash::vk::Result),
+}
+
+/// Queries the allocation and format properties for an Android hardware buffer.
+///
+/// # Safety
+///
+/// `buffer` must point to a live AHardwareBuffer reference for the entire call.
+/// The caller must keep the producer's AImage (or an independently acquired
+/// AHardwareBuffer reference) alive while this function runs. This function
+/// borrows the buffer only; it does not acquire or release an AHardwareBuffer
+/// reference and does not transfer queue ownership or establish GPU
+/// synchronization.
+pub(super) unsafe fn query_ahb_properties(
+    device: &Device,
+    buffer: *const ash::vk::AHardwareBuffer,
+) -> Result<AhbProperties, AhbQueryError> {
+    // SAFETY: The caller provides a live WGPU device. The HAL guard keeps the
+    // exact Vulkan device alive for the duration of the query.
+    let Some(hal_device) = (unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }) else {
+        return Err(AhbQueryError::NotVulkan);
+    };
+    let ahb_extension = ash::android::external_memory_android_hardware_buffer::NAME;
+    if !hal_device
+        .device
+        .enabled_device_extensions()
+        .contains(&ahb_extension)
+    {
+        return Err(AhbQueryError::ExtensionNotEnabled);
+    }
+
+    let extension = ash::android::external_memory_android_hardware_buffer::Device::load(
+        hal_device.device.shared_instance().raw_instance(),
+        hal_device.device.raw_device(),
+    );
+    let mut format_properties =
+        ash::vk::AndroidHardwareBufferFormatPropertiesANDROID::default();
+    let mut properties = ash::vk::AndroidHardwareBufferPropertiesANDROID::default()
+        .push_next(&mut format_properties);
+
+    // SAFETY: The caller guarantees the AHardwareBuffer pointer remains valid;
+    // the extension is enabled on this exact Vulkan device and the output
+    // structures are initialized with their Vulkan structure type tags.
+    unsafe {
+        extension.get_android_hardware_buffer_properties(buffer, &mut properties)
+    }
+    .map_err(AhbQueryError::Vulkan)?;
+
+    Ok(AhbProperties {
+        allocation_size: properties.allocation_size,
+        memory_type_bits: properties.memory_type_bits,
+        format: format_properties.format,
+        external_format: format_properties.external_format,
+        format_features: format_properties.format_features,
+        components: format_properties.sampler_ycbcr_conversion_components,
+        ycbcr_model: format_properties.suggested_ycbcr_model,
+        ycbcr_range: format_properties.suggested_ycbcr_range,
+        x_chroma_offset: format_properties.suggested_x_chroma_offset,
+        y_chroma_offset: format_properties.suggested_y_chroma_offset,
+    })
+}
+
 /// Opens the selected Vulkan adapter through HAL with the AHB extensions.
 ///
 /// Returns None when the device is not eligible or HAL opening/adoption
