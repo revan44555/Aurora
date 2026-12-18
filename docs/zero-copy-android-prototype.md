@@ -54,7 +54,8 @@ FFmpeg exposes a surface for its MediaCodec decoder:
 
 References:
 - https://ffmpeg.org/doxygen/trunk/mediacodec_8h.html
-- https://ffmpeg.org/doxygen/trunk/structAVMediaCodecDeviceContext.html\n- https://www.ffmpeg.org/doxygen/8.1/mediacodecdec__common_8c_source.html
+- https://ffmpeg.org/doxygen/trunk/structAVMediaCodecDeviceContext.html
+- https://www.ffmpeg.org/doxygen/8.1/mediacodecdec__common_8c_source.html
 
 Aurora's current MediaCodec decoder selection does not supply an output Surface. The first code change must introduce an explicit surface-output decode mode while preserving the current CPU-frame mode. `av_mediacodec_default_init()` itself creates a JNI global reference to the supplied Surface. Pair it with exactly one `av_mediacodec_default_free()` before the owning `AVCodecContext` is freed; do not add a second global reference unless a separate owner genuinely needs one. Decoder flush, seek, close, and fallback must release or recreate the FFmpeg-owned reference safely. The Rust decoder wrapper must retain a stable pointer to the owning `AVCodecContext` only for this cleanup, and its drop order must call the FFmpeg cleanup before freeing the codec context.
 
@@ -67,7 +68,11 @@ FFmpeg's MediaCodec decoder obtains its Java VM through libavcodec's own
 substitute: it maintains a separate Android context for native Rust
 dependencies. Android's `JNI_OnLoad` now registers the process VM through
 the public `av_jni_set_java_vm()` API before the library returns from load.
-The call is idempotent for the same VM and rejects a different VM. Kotlin now calls\n`NativeContext.start()` before the UniFFI engine initializer, ensuring\n`System.loadLibrary()` triggers this registration before engine workers can\nopen a decoder.\n
+The call is idempotent for the same VM and rejects a different VM. Kotlin now calls
+`NativeContext.start()` before the UniFFI engine initializer, ensuring
+`System.loadLibrary()` triggers this registration before engine workers can
+open a decoder.
+
 This is a prerequisite for the existing named MediaCodec decoder path as
 well as the future Surface-backed path. It does not itself create or attach
 a Surface, and it does not prove that a device's MediaCodec decoder works.
