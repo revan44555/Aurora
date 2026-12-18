@@ -56,7 +56,7 @@ References:
 - https://ffmpeg.org/doxygen/trunk/mediacodec_8h.html
 - https://ffmpeg.org/doxygen/trunk/structAVMediaCodecDeviceContext.html
 
-Aurora's current MediaCodec decoder selection does not supply an output Surface. The first code change must introduce an explicit surface-output decode mode while preserving the current CPU-frame mode. The surface object must be held by a JNI global reference for the complete decoder lifetime. Decoder flush, seek, close, and fallback must release or recreate that reference safely.
+Aurora's current MediaCodec decoder selection does not supply an output Surface. The first code change must introduce an explicit surface-output decode mode while preserving the current CPU-frame mode. `av_mediacodec_default_init()` itself creates a JNI global reference to the supplied Surface. Pair it with exactly one `av_mediacodec_default_free()` before the owning `AVCodecContext` is freed; do not add a second global reference unless a separate owner genuinely needs one. Decoder flush, seek, close, and fallback must release or recreate the FFmpeg-owned reference safely. The Rust decoder wrapper must retain a stable pointer to the owning `AVCodecContext` only for this cleanup, and its drop order must call the FFmpeg cleanup before freeing the codec context.
 
 A rendered MediaCodec output buffer is not itself the WGPU texture. Rendering it to the ImageReader Surface is the hand-off that makes the corresponding Image available to the consumer.
 
