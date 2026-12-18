@@ -224,3 +224,66 @@ No milestone is complete based solely on successful compilation. Device tests ar
 - GPU-only export.
 - Removing CPU Frame support.
 - Enabling the path by default on all Android devices.
+
+## Rust decoder integration boundary (source audit)
+
+The repository lockfile resolves both `ffmpeg-the-third` and
+`ffmpeg-sys-the-third` to `6.0.0+ffmpeg-9.0`. This is the Rust wrapper
+crate version and its declared FFmpeg compatibility line; it does **not**
+prove which FFmpeg headers or static archives the Android build actually
+links. The mobile build script selects the native FFmpeg build separately.
+Before adding MediaCodec FFI declarations, validate the Android build's
+actual headers, exported symbols, and ABI against the configured FFmpeg
+8.1 build.
+
+The current `concat-media::feed::Codec` abstraction returns
+`ffmpeg::util::frame::video::Video`, and `feed::next_frame` drives the
+same send/receive contract for CPU video and audio. `Decoder::next_source`
+then treats each video frame as pixel-bearing input to timestamp handling
+and the filtergraph. Its software fallback also reopens the same CPU
+decoder contract. A surface decoder cannot safely be inserted into this
+path: an `AV_PIX_FMT_MEDIACODEC` frame is an opaque output-buffer token,
+not a CPU image, and its explicit render/release must occur before frame
+unref.
+
+**Implementation decision:** do not add an unused FFI declaration or a
+partially functional `SurfaceDecoder` to the existing `Decoder`. Introduce
+a separate opt-in surface-output source with an explicit output type
+(e.g. timestamp plus surface-generation/frame identity, not
+`concat_core::frame::Frame`). Keep packet feeding, seek/flush generation,
+and decoder ownership local to that source. Only a successfully acquired
+ImageReader image may be associated with a rendered output; timestamp
+matching and stale-generation rejection must be explicit. The CPU
+`FrameSource` and `SeekableSource` contracts remain unchanged.
+
+The surface source must own the opened FFmpeg codec context for the full
+lifetime of the MediaCodec helper context. Its cleanup order is:
+stop receiving new packets; release or invalidate outstanding output
+buffers; call `av_mediacodec_default_free()` while the codec context is
+still alive; then drop the opened decoder/context; finally allow the
+Kotlin-owned Surface/ImageReader to close. Every open failure after
+MediaCodec initialization must run the same cleanup path. A seek or
+software fallback must invalidate the prior surface generation so that
+late ImageReader callbacks cannot be mistaken for frames from the new
+position.
+
+The current feed loop is reusable in principle only if its frame type and
+decoder ownership are generalized without changing existing semantics.
+That refactor is not justified for the first proof of concept. Prefer a
+small dedicated packet/receive loop or a narrowly scoped generic adapter,
+with tests for EAGAIN packet retention, EOF draining, one-time render
+release, flush invalidation, and cleanup on every failure edge.
+
+**Current gate:** no Surface decoder code is added in this change. The
+following facts still require an Android-target build/probe before that
+implementation is safe:
+- the exact FFmpeg 8.1 headers and symbols used by the Android link;
+- whether the pinned wrapper exposes the raw frame pointer and codec
+  context access needed without relying on unstable layout assumptions;
+- whether the named MediaCodec decoder accepts the FFmpeg public Surface
+  initialization sequence in the configured build;
+- whether the Kotlin ImageReader Surface can be passed through JNI with
+  the required lifetime and callback-thread guarantees.
+
+This is a deliberate safety boundary, not a claim that Surface decoding
+has been implemented or tested.
