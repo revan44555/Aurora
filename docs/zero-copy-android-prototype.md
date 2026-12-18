@@ -740,6 +740,18 @@ subset of the HAL-opened features. The physical-device extension check is
 performed against the exact adapter used for the HAL open. Never enable the
 extension based only on the Android API level or the presence of Vulkan.
 
+The existing compositor already has the injection seam needed for this probe:
+`WgpuCompositor::on_backends()` owns the selected `wgpu::Adapter`, computes
+`required_features`, and currently calls `adapter.request_device()`. The
+Android Vulkan branch can attempt the HAL open/adoption immediately before
+that call, then fall back to the existing `request_device()` path if the
+extension is absent or HAL adoption fails. After either path, reuse the
+existing `work_format(&adapter)` result and `drawing_in(device, queue, work)`
+constructor. Do not route this through public `with_device()` for this branch:
+that helper unconditionally selects `WORK`, while `drawing_in()` preserves
+the adapter-specific `WORK_FALLBACK` decision. No compositor-wide constructor
+refactor is needed for the bootstrap probe.
+
 Relevant public API contracts:
 
 - `Adapter::as_hal` and `Adapter::create_device_from_hal` are unsafe and
