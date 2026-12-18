@@ -233,6 +233,74 @@ No milestone is complete based solely on successful compilation. Device tests ar
 - Removing CPU Frame support.
 - Enabling the path by default on all Android devices.
 
+## Exact FFmpeg wrapper and MediaCodec helper audit
+
+The current workspace lockfile pins both `ffmpeg-the-third` and
+`ffmpeg-sys-the-third` to `6.0.0+ffmpeg-9.0`. The wrapper's public
+`Context` exposes `as_mut_ptr()` through its pointer trait, and
+`decoder::Video` dereferences to the opened codec context. This is enough
+to reach the existing `AVCodecContext` without copying its structure
+layout. The wrapper's `Context::wrap(ptr, Some(()))` mode disables its
+automatic `avcodec_free_context()`; do not use that mode unless an outer
+owner explicitly frees the raw codec context.
+
+The sys crate's bindgen header list includes `libavcodec/avcodec.h`,
+`bsf.h`, `dv_profile.h`, and version-gated `avfft.h`; it does **not**
+include `libavcodec/mediacodec.h`. The MediaCodec types and functions are
+therefore not generated as Rust bindings by this dependency. An Android-only
+module will need narrow `extern "C"` declarations for the opaque
+`AVMediaCodecContext` and `AVMediaCodecBuffer` types and the public
+functions. It must use the wrapper's existing `AVCodecContext` pointer
+type, not redeclare any FFmpeg structure.
+
+The FFmpeg 8.1 public signatures are:
+
+- `av_mediacodec_alloc_context() -> AVMediaCodecContext *`
+- `av_mediacodec_default_init(AVCodecContext *, AVMediaCodecContext *, void *) -> int`
+- `av_mediacodec_default_free(AVCodecContext *) -> void`
+- `av_mediacodec_release_buffer(AVMediaCodecBuffer *, int) -> int`
+
+The upstream FFmpeg 8.1 implementation establishes the exact helper
+ownership edge:
+
+1. `av_mediacodec_alloc_context()` allocates the helper with
+   `av_mallocz()`.
+2. `av_mediacodec_default_init()` obtains a JNI environment and creates a
+   global reference to the Surface. It assigns the helper to
+   `avctx->hwaccel_context` only after that global reference succeeds.
+3. If environment lookup or global-reference creation fails, the helper
+   has not been attached to the codec context. The caller must free that
+   unattached allocation with `av_free()`; calling
+   `av_mediacodec_default_free()` cannot find it.
+4. After successful initialization,
+   `av_mediacodec_default_free()` reads
+   `avctx->hwaccel_context`, deletes the global Surface reference, and
+   frees that helper with `av_freep()`.
+5. The successful cleanup function returns early if it cannot obtain a
+   valid JNI environment. The surface owner must therefore arrange teardown
+   on a thread where FFmpeg can obtain a valid JNI environment; otherwise
+   the helper/global reference can remain allocated.
+
+The surface decoder owner should retain the opened decoder and record
+whether helper initialization succeeded. Its explicit `Drop` must call
+`av_mediacodec_default_free()` while the decoder's codec context is still
+alive; normal wrapper drop can then free the codec context. On an
+initialization failure, free only the unattached helper allocation. On
+every path, do not call both deallocators for the same helper.
+
+The FFmpeg documentation also specifies that
+`av_mediacodec_release_buffer()` consumes the opaque output-buffer token
+exactly once. It must not be interpreted as pixel storage, and its pointer
+must not outlive the frame/session generation that produced it. The
+surface-output path must explicitly render or discard each token before
+unreferencing its AVFrame; flush invalidates outstanding tokens.
+
+References:
+- https://www.ffmpeg.org/doxygen/8.1/mediacodec_8h.html
+- https://www.ffmpeg.org/doxygen/8.1/mediacodec_8c_source.html
+- https://docs.rs/crate/ffmpeg-sys-the-third/6.0.0+ffmpeg-9.0/source/build.rs
+- https://docs.rs/crate/ffmpeg-the-third/6.0.0+ffmpeg-9.0/source/src/codec/context.rs
+
 ## Rust decoder integration boundary (source audit)
 
 The repository lockfile resolves both `ffmpeg-the-third` and
