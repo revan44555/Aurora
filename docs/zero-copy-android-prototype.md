@@ -340,3 +340,42 @@ References for the wrapper API:
 existing `Decoder::open_codec()` until the owning-context design has been
 implemented and tested on Android. A failure-path leak or use-after-free
 here would be a native crash, not a recoverable software-decoder fallback.
+
+## FFmpeg 8.1 MediaCodec helper failure semantics (source-level audit)
+
+The FFmpeg 8.1 implementation adds two cleanup requirements beyond the
+header-level contract:
+
+- `av_mediacodec_alloc_context()` allocates the helper with
+  `av_mallocz()`.
+- `av_mediacodec_default_init()` sets
+  `avctx->hwaccel_context = ctx` only after it obtains a valid JNI
+  environment and successfully creates the Surface global reference.
+  If either operation fails, the caller's allocated helper is not attached
+  to `hwaccel_context`; calling `av_mediacodec_default_free(avctx)`
+  therefore cannot reclaim that allocation. The failed-init path must
+  release the uninstalled helper with FFmpeg's matching allocator
+  (`av_free()`), and must not call `default_free()` as if initialization
+  had succeeded.
+- `av_mediacodec_default_free()` obtains a JNI environment before deleting
+  the Surface global reference and freeing `hwaccel_context`. If it cannot
+  obtain that environment, the implementation returns without releasing
+  either. The owner must therefore execute cleanup on a thread for which
+  FFmpeg can obtain/attach a JNI environment and treat cleanup failure as a
+  native-resource leak/fatal lifecycle error, not as successful teardown.
+- `av_mediacodec_release_buffer()` returns an error for a buffer already
+  released or invalidated by codec flush. A flush can invalidate a token
+  before the consumer attempts to render it; the caller must handle that
+  error and must never retry the same token as though it were still owned.
+
+Consequently, the ownership state must distinguish at least
+`Allocated`, `Initialized`, and `Freed`. Only `Initialized` calls
+`av_mediacodec_default_free()`; `Allocated` on init failure is released
+with `av_free()`. A boolean that is set before checking the init return
+value is insufficient.
+
+This behaviour was checked against FFmpeg 8.1's implementation, not inferred
+only from the public header:
+- https://ffmpeg.org/doxygen/8.1/mediacodec_8c_source.html
+- https://ffmpeg.org/doxygen/8.1/mediacodec_8h_source.html
+- https://ffmpeg.org/doxygen/8.1/mediacodecdec_common_8c_source.html
