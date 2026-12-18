@@ -288,3 +288,55 @@ implementation is safe:
 
 This is a deliberate safety boundary, not a claim that Surface decoding
 has been implemented or tested.
+
+## Pinned Rust wrapper raw-pointer and failure-path audit
+
+The pinned wrapper exposes the raw access needed for a narrowly scoped
+implementation without recreating FFmpeg structure layouts:
+
+- `codec::Context::as_mut_ptr()` exposes its `AVCodecContext *` before
+  opening the decoder.
+- `util::frame::video::Video` dereferences to `Frame`, whose
+  `as_mut_ptr()` exposes the received `AVFrame *`.
+- The sys binding's `AVFrame` definition can be used to read
+  `data[3]`; do not use `Video::data(3)` for this token, because that
+  method represents a byte-plane slice and the MediaCodec buffer is not a
+  byte plane.
+
+The wrapper's ownership behaviour creates a non-obvious failure edge:
+`Context::decoder().open_as(...)` consumes the context. If opening fails,
+the consumed wrapper is dropped inside the call. A MediaCodec helper
+initialized on that context must therefore be freed before that context is
+freed, including on the open-error path. A guard created only after
+`open_as()` returns cannot meet this requirement.
+
+The wrapper source exposes an unsafe `Context::wrap(raw, owner)`
+constructor, and its `owner` value controls whether the wrapper itself
+frees the raw codec context. One possible ownership design is a dedicated
+owner that retains the raw `AVCodecContext *`, wraps it with the wrapper's
+non-freeing owner mode, and is responsible for both
+`av_mediacodec_default_free()` and `avcodec_free_context()`. The owner
+must outlive the opened decoder, run helper cleanup before freeing the
+codec context, and also cover every error between allocation, helper init,
+and decoder open. This design still needs an Android compile and
+failure-injection tests before it is accepted; do not implement it by
+copying or transmuting wrapper-private fields.
+
+For each received surface frame, obtain the `AVFrame *` through the
+wrapper's raw accessor, validate that the format is the expected
+MediaCodec format, read the opaque `data[3]` token only while the frame
+is alive, and invoke FFmpeg's release function exactly once. Never use
+the wrapper's CPU-plane slice APIs on this frame. After render submission,
+the ImageReader callback must identify the matching presentation timestamp
+and decoder generation; the MediaCodec token itself is not a stable image
+identifier.
+
+References for the wrapper API:
+- https://docs.rs/ffmpeg-the-third/latest/ffmpeg_the_third/codec/context/struct.Context.html
+- https://docs.rs/ffmpeg-the-third/latest/ffmpeg_the_third/util/frame/video/struct.Video.html
+- https://docs.rs/ffmpeg-the-third/latest/ffmpeg_the_third/util/frame/struct.Frame.html
+
+**Implementation gate:** do not initialize the MediaCodec helper in the
+existing `Decoder::open_codec()` until the owning-context design has been
+implemented and tested on Android. A failure-path leak or use-after-free
+here would be a native crash, not a recoverable software-decoder fallback.
