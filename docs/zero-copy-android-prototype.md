@@ -971,3 +971,26 @@ change the CPU decode path. HAL adoption has not yet been exercised on a
 physical Android device. The next gate is a device smoke test of HAL opening
 and fallback behavior; only after that passes should image import and YCbCr
 conversion be added.
+
+#### Latest Android cross-compile validation
+
+The AHB metadata-query and sampling-classifier prototype was checked again
+after replacing the unavailable Ash 0.38
+`ComponentMapping::IDENTITY` constant with an explicit four-channel
+`ComponentMapping` whose swizzles are all `IDENTITY`.
+
+- Workflow run: `50354358610`
+- Commit: `d25625d270965774df0d8d86c018bca49b7963d6`
+- Target: `aarch64-linux-android`, NDK `29.0.14206865`
+- `rustfmt --check`: passed
+- `cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-render`: passed
+
+The compile reports expected dead-code warnings for the metadata-query
+surface, because no producer currently calls it. The warnings are not
+suppressed: the query and metadata fields remain deliberately staged until
+the ImageReader lease and GPU synchronization owners are implemented. The
+Android-target test code is compiled, not executed on an Android device.
+
+This result validates Rust/API compatibility for the current Android target;
+it does not validate Vulkan device creation, AHB import, queue-family
+transitions, fences, YCbCr sampling, or WGPU wrapping on physical hardware.
