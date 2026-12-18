@@ -785,8 +785,23 @@ Relevant public API contracts:
 - The AHB extension constant is in ash 0.38's
   `ash::android::external_memory_android_hardware_buffer` module.
 
-Do not implement AHB import yet. The next code milestone should be a small
-Android-only device-bootstrap probe that reports adapter identity, extension
-advertisement, and successful HAL adoption, then exits without creating
-decoder surfaces or importing buffers. Only after that compiles and runs
-on Android should image import and YCbCr conversion be added.
+The Android-only HAL bootstrap probe is now implemented in
+`src/crates/concat-render/src/android_vulkan.rs` and is called from
+`WgpuCompositor::on_backends()` in `gpu.rs`. It:
+
+- Inspects the exact WGPU-selected Vulkan adapter and its physical-device API
+  version and extension list.
+- Requires Vulkan 1.1 plus both AHB external-memory and foreign queue-family
+  extensions for this initial probe.
+- Opens the HAL device with those supported extensions, preserving the
+  descriptor's required features, limits, and memory hints.
+- Adopts the HAL device back into the same WGPU adapter.
+- Falls back to the existing high-level `request_device()` path if any
+  eligibility check, HAL open, or adoption step fails.
+
+The direct Android-target `ash = "0.38"` dependency is declared in
+`concat-render/Cargo.toml`; the existing lockfile's ash 0.38.0 package is
+reused. This probe does not create decoder surfaces, import AHardwareBuffers,
+or change the CPU decode path. It has not yet been Android-cross-compiled or
+run on a device. The next gate is compile + device smoke test of HAL adoption;
+only after that passes should image import and YCbCr conversion be added.
