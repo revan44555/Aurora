@@ -1023,7 +1023,9 @@ passed targeted Rust formatting and the Android ARM64 cross-compile with
 it does not turn the test-only model into runtime enforcement or replace
 the physical-device producer/fence validation.
 
-The reference model now has ten CPU-only tests: six lease lifecycle tests and four generation-gate tests. The CPU-only reference model also includes a monotonic decoder-generation
+The reference model now has fourteen CPU-only tests: seven lease-state tests (including the exhaustive transition matrix), four generation-gate tests, and three MediaCodec helper-ownership tests. The helper model distinguishes `Allocated`, `Initialized`, and `Freed`: failed initialization selects the unattached-allocation deallocator, successful initialization selects the FFmpeg helper cleanup, and repeated cleanup is rejected. These remain contract tests; no FFmpeg helper is allocated by this model.
+
+The CPU-only reference model also includes a monotonic decoder-generation
 gate. Advancing the generation models seek, flush, or fallback: callbacks
 tagged with any prior generation are rejected, while callbacks from the
 current generation remain eligible. Generation overflow fails closed rather
