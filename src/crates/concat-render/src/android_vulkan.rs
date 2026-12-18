@@ -262,7 +262,12 @@ mod tests {
             format,
             external_format,
             format_features: ash::vk::FormatFeatureFlags::SAMPLED_IMAGE,
-            components: ash::vk::ComponentMapping::IDENTITY,
+            components: ash::vk::ComponentMapping {
+                r: ash::vk::ComponentSwizzle::IDENTITY,
+                g: ash::vk::ComponentSwizzle::IDENTITY,
+                b: ash::vk::ComponentSwizzle::IDENTITY,
+                a: ash::vk::ComponentSwizzle::IDENTITY,
+            },
             ycbcr_model: ash::vk::SamplerYcbcrModelConversion::RGB_IDENTITY,
             ycbcr_range: ash::vk::SamplerYcbcrRange::ITU_FULL,
             x_chroma_offset: ash::vk::ChromaLocation::COSITED_EVEN,
