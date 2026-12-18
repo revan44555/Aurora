@@ -67,8 +67,7 @@ FFmpeg's MediaCodec decoder obtains its Java VM through libavcodec's own
 substitute: it maintains a separate Android context for native Rust
 dependencies. Android's `JNI_OnLoad` now registers the process VM through
 the public `av_jni_set_java_vm()` API before the library returns from load.
-The call is idempotent for the same VM and rejects a different VM.
-
+The call is idempotent for the same VM and rejects a different VM. Kotlin now calls\n`NativeContext.start()` before the UniFFI engine initializer, ensuring\n`System.loadLibrary()` triggers this registration before engine workers can\nopen a decoder.\n
 This is a prerequisite for the existing named MediaCodec decoder path as
 well as the future Surface-backed path. It does not itself create or attach
 a Surface, and it does not prove that a device's MediaCodec decoder works.
