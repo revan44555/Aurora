@@ -104,6 +104,15 @@ pub(super) fn try_open_ahb_device(
         }
     };
 
+    let enabled = hal_device.device.enabled_device_extensions();
+    if !enabled.contains(&ahb) || !enabled.contains(&foreign) {
+        log::warn!(
+            "compositor: {} Vulkan HAL device did not retain the requested Android external-memory extensions; using standard wgpu device",
+            info.name
+        );
+        return None;
+    }
+
     // SAFETY: hal_device was opened from this exact adapter and the descriptor
     // requests the same feature set passed to open_with_callback above.
     match unsafe { adapter.create_device_from_hal(hal_device, descriptor) } {
