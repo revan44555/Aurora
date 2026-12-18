@@ -344,11 +344,10 @@ The repository lockfile resolves both `ffmpeg-the-third` and
 `ffmpeg-sys-the-third` to `6.0.0+ffmpeg-9.0`. The suffix denotes the
 maximum supported FFmpeg version, not a requirement to link FFmpeg 9.0;
 the crate release supports FFmpeg 5.1 through 9.0, including the project's
-FFmpeg 8.1 build. The Android build still selects the actual native headers
-and archives separately, so the lockfile alone does **not** prove which
-headers or symbols are used by the Android link. Before adding MediaCodec
-FFI declarations, validate the Android build's actual headers, exported
-symbols, and ABI against the configured FFmpeg 8.1 build.
+FFmpeg 8.1 build. The Android build selects the actual native headers and archives separately.
+The Android HAL workflow now builds FFmpeg 8.1 with JNI and MediaCodec enabled,
+then compiles concat-media against that exact prefix. The new Surface source
+uses narrow declarations matching the FFmpeg 8.1 public mediacodec.h ABI.
 
 The current `concat-media::feed::Codec` abstraction returns
 `ffmpeg::util::frame::video::Video`, and `feed::next_frame` drives the
@@ -360,15 +359,13 @@ path: an `AV_PIX_FMT_MEDIACODEC` frame is an opaque output-buffer token,
 not a CPU image, and its explicit render/release must occur before frame
 unref.
 
-**Implementation decision:** do not add an unused FFI declaration or a
-partially functional `SurfaceDecoder` to the existing `Decoder`. Introduce
-a separate opt-in surface-output source with an explicit output type
-(e.g. timestamp plus surface-generation/frame identity, not
-`concat_core::frame::Frame`). Keep packet feeding, seek/flush generation,
-and decoder ownership local to that source. Only a successfully acquired
-ImageReader image may be associated with a rendered output; timestamp
-matching and stale-generation rejection must be explicit. The CPU
-`FrameSource` and `SeekableSource` contracts remain unchanged.
+**Implementation decision:** the separate opt-in source is implemented in
+`decode::surface::SurfaceDecoder`; it returns a timestamp and generation,
+not `concat_core::frame::Frame`. It reuses the existing tested packet feed
+loop without changing CPU decoder semantics. ImageReader timestamp pairing
+and stale-generation rejection remain the responsibility of the Kotlin
+owner, which is not implemented yet. The CPU `FrameSource` and
+`SeekableSource` contracts remain unchanged.
 
 The surface source must own the opened FFmpeg codec context for the full
 lifetime of the MediaCodec helper context. Its cleanup order is:
@@ -381,26 +378,26 @@ software fallback must invalidate the prior surface generation so that
 late ImageReader callbacks cannot be mistaken for frames from the new
 position.
 
-The current feed loop is reusable in principle only if its frame type and
-decoder ownership are generalized without changing existing semantics.
-That refactor is not justified for the first proof of concept. Prefer a
-small dedicated packet/receive loop or a narrowly scoped generic adapter,
-with tests for EAGAIN packet retention, EOF draining, one-time render
-release, flush invalidation, and cleanup on every failure edge.
+The existing generic `feed::next_frame` loop can drive the surface decoder
+without changing its CPU implementations: its codec trait already abstracts
+the output frame type, and the MediaCodec wrapper is still a
+`decoder::Video`. Existing tests cover packet retention on EAGAIN and EOF
+draining. The Surface source adds explicit render release and generation
+invalidation; dedicated failure-injection tests for those new paths remain
+outstanding.
 
-**Current gate:** no Surface decoder code is added in this change. The
-following facts still require an Android-target build/probe before that
-implementation is safe:
-- the exact FFmpeg 8.1 headers and symbols used by the Android link;
-- whether the pinned wrapper exposes the raw frame pointer and codec
-  context access needed without relying on unstable layout assumptions;
-- whether the named MediaCodec decoder accepts the FFmpeg public Surface
-  initialization sequence in the configured build;
-- whether the Kotlin ImageReader Surface can be passed through JNI with
-  the required lifetime and callback-thread guarantees.
+**Current gate:** the native P0 Surface decoder source is present, but its
+Android cross-compile is still pending and it has not been run on a device.
+Remaining work:
+- confirm the new module compiles against the actual Android FFmpeg 8.1
+  archives and the pinned wrapper;
+- add failure-injection tests for helper init/open cleanup and exactly-once
+  output release;
+- implement the Kotlin ImageReader owner and JNI session bridge;
+- pair rendered output timestamps with ImageReader callbacks by generation;
+- verify start/stop/seek and decoder teardown on physical Android hardware.
 
-This is a deliberate safety boundary, not a claim that Surface decoding
-has been implemented or tested.
+This is not yet a complete Surface playback path or a zero-copy compositor.
 
 ## Pinned Rust wrapper raw-pointer and failure-path audit
 
@@ -427,19 +424,16 @@ The pinned wrapper's `Context::wrap(raw, owner)` API needs a precise
 interpretation: in the resolved source, `owner` is `Option<()>`, not a
 user-defined owner object. `None` makes `Context::drop` call
 `avcodec_free_context()`; `Some(())` suppresses that automatic free.
-It therefore cannot itself hold a custom RAII owner. A viable design to
-evaluate is an outer `SurfaceCodecOwner` that owns the raw
-`AVCodecContext *` and MediaCodec helper state, while the wrapper is
-constructed around the same pointer with `Context::wrap(raw, Some(()))`.
-The outer owner must outlive the opened decoder and explicitly drop that
-decoder wrapper before calling helper cleanup and then
-`avcodec_free_context()`. On an open error, the consumed wrapper drops
-without freeing the raw context, leaving the outer owner able to perform
-the same cleanup sequence. This requires careful single-owner construction:
-extract the raw pointer from the initial Context, prevent that original
-wrapper from freeing it, and create exactly one non-freeing wrapper.
-The design still needs an Android compile and failure-injection tests;
-do not copy or transmute wrapper-private fields.
+It therefore cannot itself hold a custom RAII owner. The implemented design uses an outer `SurfaceCodecContext` guard that owns
+the raw `AVCodecContext *`, while the wrapper is constructed around the
+same pointer with `Context::wrap(raw, Some(()))`. The decoder wrapper is
+declared before the guard so it drops first; the guard then calls helper
+cleanup and `avcodec_free_context()`. On an open error, the consumed
+non-owning wrapper drops without freeing the raw context, leaving the guard
+able to perform the same cleanup sequence. Construction extracts the raw
+pointer from the initial Context, forgets that owning wrapper, and creates
+exactly one non-freeing wrapper. The Android compile and failure-injection
+tests are still pending; no wrapper-private fields are copied or transmuted.
 
 For each received surface frame, obtain the `AVFrame *` through the
 wrapper's raw accessor, validate that the format is the expected
