@@ -96,3 +96,152 @@ pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeCont
         log::info!("android: context handed to the engine");
     });
 }
+
+ 
+// The opt-in Surface decoder is exposed as a small JNI session API rather
+// than through UniFFI: Android Surface is a framework object and must be
+// passed as a live JNI reference. Kotlin serializes every operation for a
+// handle on one dedicated executor; the opaque pointer never crosses threads
+// and is closed before its ImageReader Surface is released.
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeContext_surfaceOpen(
+    env: *mut JNIEnv,
+    _class: jclass,
+    path: jni_sys::jstring,
+    surface: jobject,
+) -> jni_sys::jlong {
+    use std::ffi::CStr;
+    use std::path::Path;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    if env.is_null() || path.is_null() || surface.is_null() {
+        return 0;
+    }
+    let get_chars = unsafe { (**env).GetStringUTFChars };
+    let release_chars = unsafe { (**env).ReleaseStringUTFChars };
+    let (Some(get_chars), Some(release_chars)) = (get_chars, release_chars) else {
+        return 0;
+    };
+    let chars = unsafe { get_chars(env, path, std::ptr::null_mut()) };
+    if chars.is_null() {
+        return 0;
+    }
+    let path_text = unsafe { CStr::from_ptr(chars) }.to_string_lossy().into_owned();
+    unsafe { release_chars(env, path, chars) };
+
+    let opened = catch_unwind(AssertUnwindSafe(|| {
+        // FFmpeg takes its own global reference during successful init.
+        unsafe {
+            concat_media::decode::surface::SurfaceDecoder::open(
+                Path::new(&path_text),
+                surface.cast(),
+            )
+        }
+    }));
+    match opened {
+        Ok(Ok(decoder)) => Box::into_raw(Box::new(decoder)) as jni_sys::jlong,
+        Ok(Err(_)) | Err(_) => {
+            log::warn!("surface decoder: open failed");
+            0
+        }
+    }
+}
+
+/// Result layout: [1, generation, editor_pts_num, editor_pts_den,
+/// surface_pts_num, surface_pts_den]. [0] means end of stream; [-1] means
+/// error. A zero denominator means the timestamp was absent and must not be
+/// FIFO-matched.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeContext_surfaceNext(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jni_sys::jlong,
+) -> jni_sys::jlongArray {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    if env.is_null() || handle == 0 {
+        return std::ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        // Kotlin's session owns this Box and serializes all calls.
+        let decoder = unsafe { &mut *(handle as *mut concat_media::decode::surface::SurfaceDecoder) };
+        match decoder.next_frame() {
+            Ok(None) => vec![0],
+            Ok(Some(frame)) => {
+                let Ok(generation) = i64::try_from(frame.generation) else {
+                    return vec![-1];
+                };
+                let (editor_num, editor_den) = frame
+                    .timestamp
+                    .map(|time| (time.numerator(), time.denominator()))
+                    .unwrap_or((0, 0));
+                let (surface_num, surface_den) = frame
+                    .surface_timestamp
+                    .map(|time| (time.numerator(), time.denominator()))
+                    .unwrap_or((0, 0));
+                vec![1, generation, editor_num, editor_den, surface_num, surface_den]
+            }
+            Err(_) => {
+                log::warn!("surface decoder: next frame failed");
+                vec![-1]
+            }
+        }
+    }))
+    .unwrap_or_else(|_| vec![-1]);
+
+    let new_array = unsafe { (**env).NewLongArray };
+    let set_region = unsafe { (**env).SetLongArrayRegion };
+    let (Some(new_array), Some(set_region)) = (new_array, set_region) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(length) = jni_sys::jsize::try_from(result.len()) else {
+        return std::ptr::null_mut();
+    };
+    let array = unsafe { new_array(env, length) };
+    if array.is_null() {
+        return std::ptr::null_mut();
+    }
+    unsafe { set_region(env, array, 0, length, result.as_ptr()) };
+    array
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeContext_surfaceSeek(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    handle: jni_sys::jlong,
+    position_us: jni_sys::jlong,
+) -> jni_sys::jboolean {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    if handle == 0 {
+        return jni_sys::JNI_FALSE;
+    }
+    let sought = catch_unwind(AssertUnwindSafe(|| {
+        let decoder = unsafe { &mut *(handle as *mut concat_media::decode::surface::SurfaceDecoder) };
+        decoder
+            .seek(concat_core::time::Rational::new(position_us, 1_000_000))
+            .is_ok()
+    }))
+    .unwrap_or(false);
+    if sought { jni_sys::JNI_TRUE } else { jni_sys::JNI_FALSE }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_artcraftandroid_capcraft_NativeContext_surfaceClose(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    handle: jni_sys::jlong,
+) {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    if handle == 0 {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        drop(unsafe {
+            Box::from_raw(handle as *mut concat_media::decode::surface::SurfaceDecoder)
+        });
+    }));
+}
