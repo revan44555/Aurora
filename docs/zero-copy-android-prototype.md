@@ -151,7 +151,7 @@ https://github.com/gfx-rs/wgpu/pull/7829
 
 A wrapped image must be created from the same Vulkan device used by the HAL device. The AHB-backed memory and image must remain alive until the HAL drop callback fires and GPU work has completed. The HAL wrapper's `TextureMemory::External` mode is the ownership path to evaluate.
 
-The current compositor creates its device through the high-level `wgpu::Instance` API. It does not currently use the HAL callback path. The implementation spike must prove that the 30.0.1 HAL instance/adapter/device can be wrapped back into the WGPU device used by the compositor. If this requires direct `wgpu-core` interop or a small pinned wgpu patch, isolate that dependency and document the maintenance cost before changing the compositor.
+The current compositor selects its adapter through the high-level `wgpu::Instance` API. The Android-only bootstrap now opens a HAL device from that selected adapter and adopts it back through `Adapter::create_device_from_hal()`; the ordinary `request_device()` path remains the fallback. This is source-audited against wgpu 30.0.1 but still requires Android cross-compilation and a physical-device smoke test before it is considered validated.
 
 References:
 - https://docs.rs/wgpu-hal/30.0.1/wgpu_hal/vulkan/struct.Device.html
@@ -701,20 +701,19 @@ shape is therefore:
 ```rust,ignore
 let hal_adapter = unsafe {
     adapter.as_hal::<wgpu::hal::api::Vulkan>()
-}.ok_or(InteropError::NotVulkan)?;
+}?;
 
 let physical_device = hal_adapter.raw_physical_device();
 let raw_instance = hal_adapter.shared_instance().raw_instance();
 let api_version = hal_adapter.physical_device_capabilities().api_version;
-// This probe intentionally supports the Vulkan 1.1 dependency path only.
 if api_version < ash::vk::API_VERSION_1_1 {
-    return Err(InteropError::Vulkan11Required);
+    return None;
 }
 let advertised = unsafe {
     raw_instance.enumerate_device_extension_properties(physical_device)
-}.map_err(InteropError::Vulkan)?;
+}.ok()?;
 
-let has_extension = |wanted: &std::ffi::CStr| {
+let supports = |wanted: &std::ffi::CStr| {
     advertised.iter().any(|property| {
         let name = unsafe { std::ffi::CStr::from_ptr(property.extension_name.as_ptr()) };
         name == wanted
@@ -722,15 +721,15 @@ let has_extension = |wanted: &std::ffi::CStr| {
 };
 let ahb = ash::android::external_memory_android_hardware_buffer::NAME;
 let foreign = ash::ext::queue_family_foreign::NAME;
-if !has_extension(ahb) || !has_extension(foreign) {
-    return Err(InteropError::AhbDependencyUnavailable);
+if !supports(ahb) || !supports(foreign) {
+    return None;
 }
 
 let hal_device = unsafe {
     hal_adapter.open_with_callback(
-        requested_features,
-        &adapter.limits(),
-        &wgpu::MemoryHints::Performance,
+        descriptor.required_features,
+        &descriptor.required_limits,
+        &descriptor.memory_hints,
         Some(Box::new(|args| {
             for extension in [
                 ash::android::external_memory_android_hardware_buffer::NAME,
@@ -742,7 +741,10 @@ let hal_device = unsafe {
             }
         })),
     )
-}.map_err(InteropError::OpenHalDevice)?;
+}.ok()?;
+let (device, queue) = unsafe {
+    adapter.create_device_from_hal(hal_device, descriptor)
+}.ok()?;
 
 let (device, queue) = unsafe {
     adapter.create_device_from_hal(hal_device, &device_descriptor)
