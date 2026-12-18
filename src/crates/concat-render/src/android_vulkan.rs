@@ -37,6 +37,7 @@ pub(super) enum AhbSamplingPath {
 /// Why the queried AHardwareBuffer cannot be sampled by the compositor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AhbFormatError {
+    ExternalFormatWithConcreteVkFormat,
     MissingSampledImageFeature,
     UndefinedConcreteFormat,
 }
