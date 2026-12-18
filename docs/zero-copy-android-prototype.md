@@ -572,3 +572,49 @@ References: wgpu 30.0.1 `Adapter::create_device_from_hal` and
 `Device::create_texture_from_hal` API documentation; wgpu-hal Vulkan
 `Adapter::open_with_callback` and `Device::texture_from_raw` API
 documentation. These are API/source audits, not a compiled integration.
+### wgpu 30.0.1 API and ownership details
+
+The `wgpu` crate's `wgpu_core` feature alias is enabled when at least one
+native backend is compiled. The Android Vulkan build therefore has the
+feature-gated HAL interop surface available, subject to the project's
+actual target feature selection at compile time. Keep a compile-time
+probe in the implementation rather than assuming host-target availability.
+
+`wgpu_hal::vulkan::Device::texture_from_raw()` ownership rules are precise:
+
+- `TextureMemory::External` means wgpu-hal does not take ownership of the
+  backing Vulkan memory. The imported `VkDeviceMemory` must stay valid until
+  the supplied drop callback runs.
+- The Vulkan `VkImage` is a separate lifetime: with `drop_callback=None`,
+  wgpu-hal owns/destroys the image; with a callback, the image must remain
+  valid until that callback. AHB release, image destruction, and memory
+  freeing therefore cannot be collapsed into one generic `Drop` without
+  recording which resource each callback owns.
+- A Vulkan allocation imported from an AHardwareBuffer obtains the Android
+  buffer reference on successful `vkAllocateMemory`; freeing that Vulkan
+  memory releases that import reference. The acquired Java `Image` still
+  must not be closed while the decoder/GPU ownership contract requires it.
+
+Recommended proof-of-concept sequence, before adding the path to playback:
+
+1. Build an Android-only module with direct, exact-version `wgpu-hal`
+   dependency (30.0.1) and the minimum Vulkan bindings required for AHB
+   import. Keep the module behind `cfg(target_os = "android")`.
+2. Create the wgpu Vulkan instance/adapter through the same wgpu instance
+   that will own the compositor device; use HAL adapter `open_with_callback`
+   to enable the AHB external-memory extension only when advertised.
+3. Adopt that HAL device through wgpu's `create_device_from_hal`, and
+   construct `WgpuCompositor::with_device` from the resulting device/queue.
+4. Import one AHardwareBuffer into a Vulkan image on that exact device;
+   wrap it with `texture_from_raw` and then `create_texture_from_hal`.
+5. First prove a known RGBA-compatible AHB can be sampled and copied into a
+   normal wgpu texture. Only then test `PRIVATE` decoder output and its
+   external-format / YCbCr requirements.
+6. Validate image layout transitions, queue-family ownership, producer
+   completion fence, wgpu submission completion, Image close, and teardown
+   under repeated seek/flush/decoder reopen cycles.
+
+Do not make the normal compositor use this custom device until the
+proof-of-concept can pass on a physical Android Vulkan device and still
+falls back to the current GLES/Vulkan request-device paths when the AHB
+extension or format support is absent.
