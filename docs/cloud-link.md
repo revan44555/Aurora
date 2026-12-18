@@ -1,8 +1,8 @@
 # Cloud link (optional)
 
-**Status: beta.** The relay is tested (18 automated tests). The Android side is written but has not
-yet been built in CI or tried on a phone, and nothing here has been tried against a real Claude
-connector yet. See [Verification status](#verification-status).
+**Status: beta.** The relay is tested (18 automated tests). The Android side compiles and passes its unit tests in
+CI, but its release (R8) build is still being confirmed and nothing here has been tried on a phone
+or against a real Claude connector yet. See [Verification status](#verification-status).
 
 Aurora is a local app: editing, projects, export and everything else stay on the phone. The cloud
 link is the one **optional** feature that needs the internet. It is **off by default**, it only
@@ -73,6 +73,6 @@ Aurora talks to no server but the relay address you typed in, and sends no analy
 |---|---|
 | Relay: 18 tests (handshake, forwarding, timeouts, keys, limits) | Passing locally |
 | Relay tests in CI (`Verify` → `Relay tests`) | Runs on pushes that touch `src/relay` |
-| Kotlin compiles; Android unit tests | Not run locally (no Android SDK here); depends on CI |
-| R8 release build with Ktor, the MCP SDK and OkHttp | Unverified |
+| Kotlin compiles; Android unit tests | Compiled and passed in the Release workflow (run on `4d32da1`) |
+| R8 release build with Ktor, the MCP SDK and OkHttp | First run stopped on one missing class, `com.sun.nio.file.SensitivityWatchEventModifier` (Ktor's dev-mode file watcher); fixed with a `-dontwarn` rule, needs another Release run to confirm |
 | On a real phone, and against a real Claude custom connector | Not tried |

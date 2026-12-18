@@ -17,6 +17,8 @@
 -dontwarn io.netty.**
 -dontwarn reactor.blockhound.**
 -dontwarn javax.naming.**
+# Ktor's development-mode file watcher names a JDK-only class; it is never reached on Android.
+-dontwarn com.sun.nio.file.**
 # Cloud link: OkHttp names optional TLS providers that are not on Android.
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**
