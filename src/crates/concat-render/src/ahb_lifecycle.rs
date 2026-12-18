@@ -37,6 +37,42 @@ impl LeaseState {
     }
 }
 
+/// CPU-only reference model for FFmpeg's MediaCodec helper ownership.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HelperState {
+    /// Allocated, but not attached to AVCodecContext by successful init.
+    Allocated,
+    /// Successfully initialized and attached to AVCodecContext.
+    Initialized,
+    /// The matching deallocator has already been selected and applied.
+    Freed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HelperCleanup {
+    /// Failed initialization left an unattached allocation.
+    FreeUnattachedAllocation,
+    /// Successful initialization attached the helper to AVCodecContext.
+    FreeInitializedHelper,
+    /// Cleanup was already performed; never deallocate twice.
+    AlreadyFreed,
+}
+
+impl HelperState {
+    fn initialized(self) -> Option<Self> {
+        matches!(self, Self::Allocated).then_some(Self::Initialized)
+    }
+
+    fn cleanup(self) -> (Self, HelperCleanup) {
+        let action = match self {
+            Self::Allocated => HelperCleanup::FreeUnattachedAllocation,
+            Self::Initialized => HelperCleanup::FreeInitializedHelper,
+            Self::Freed => HelperCleanup::AlreadyFreed,
+        };
+        (Self::Freed, action)
+    }
+}
+
 /// Monotonic identity for one decoder/surface session. A seek, flush, or
 /// software fallback advances the generation so delayed producer callbacks
 /// from the previous session cannot be paired with newly decoded frames.
@@ -72,6 +108,42 @@ impl GenerationGate {
 #[cfg(test)]
 mod tests {
     use super::{GenerationGate, LeaseState};
+
+    #[test]
+    fn successful_helper_initialization_uses_matching_cleanup() {
+        let initialized = HelperState::Allocated
+            .initialized()
+            .expect("allocated helper can initialize");
+        assert_eq!(initialized, HelperState::Initialized);
+        assert_eq!(
+            initialized.cleanup(),
+            (
+                HelperState::Freed,
+                HelperCleanup::FreeInitializedHelper
+            )
+        );
+    }
+
+    #[test]
+    fn failed_helper_initialization_frees_unattached_allocation() {
+        assert_eq!(
+            HelperState::Allocated.cleanup(),
+            (
+                HelperState::Freed,
+                HelperCleanup::FreeUnattachedAllocation
+            )
+        );
+    }
+
+    #[test]
+    fn helper_cleanup_is_idempotent_and_cannot_initialize_twice() {
+        let freed = HelperState::Freed;
+        assert_eq!(freed.initialized(), None);
+        assert_eq!(
+            freed.cleanup(),
+            (HelperState::Freed, HelperCleanup::AlreadyFreed)
+        );
+    }
 
     #[test]
     fn current_generation_accepts_its_own_callbacks() {
