@@ -65,18 +65,15 @@ pub(super) unsafe fn query_ahb_properties(
         hal_device.device.shared_instance().raw_instance(),
         hal_device.device.raw_device(),
     );
-    let mut format_properties =
-        ash::vk::AndroidHardwareBufferFormatPropertiesANDROID::default();
+    let mut format_properties = ash::vk::AndroidHardwareBufferFormatPropertiesANDROID::default();
     let mut properties = ash::vk::AndroidHardwareBufferPropertiesANDROID::default()
         .push_next(&mut format_properties);
 
     // SAFETY: The caller guarantees the AHardwareBuffer pointer remains valid;
     // the extension is enabled on this exact Vulkan device and the output
     // structures are initialized with their Vulkan structure type tags.
-    unsafe {
-        extension.get_android_hardware_buffer_properties(buffer, &mut properties)
-    }
-    .map_err(AhbQueryError::Vulkan)?;
+    unsafe { extension.get_android_hardware_buffer_properties(buffer, &mut properties) }
+        .map_err(AhbQueryError::Vulkan)?;
 
     Ok(AhbProperties {
         allocation_size: properties.allocation_size,
