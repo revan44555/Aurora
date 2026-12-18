@@ -1073,13 +1073,29 @@ impl WgpuCompositor {
             } else {
                 wgpu::Features::empty()
             };
-            let (device, queue) =
-                match pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-                    label: Some("concat compositor"),
-                    required_features,
-                    required_limits: limits_for(&adapter.limits()),
-                    ..Default::default()
-                })) {
+            let device_descriptor = wgpu::DeviceDescriptor {
+                label: Some("concat compositor"),
+                required_features,
+                required_limits: limits_for(&adapter.limits()),
+                ..Default::default()
+            };
+            // Android Vulkan first tries the AHB-capable HAL bootstrap. If
+            // the driver lacks either extension or HAL adoption fails, retain
+            // the established high-level wgpu device path unchanged.
+            #[cfg(all(target_os = "android", feature = "android-ahb-prototype"))]
+            let hal_opened = if info.backend == wgpu::Backend::Vulkan
+                && info.device_type != wgpu::DeviceType::Cpu
+            {
+                crate::android_vulkan::try_open_ahb_device(&adapter, &device_descriptor)
+            } else {
+                None
+            };
+            #[cfg(not(all(target_os = "android", feature = "android-ahb-prototype")))]
+            let hal_opened: Option<(wgpu::Device, wgpu::Queue)> = None;
+
+            let (device, queue) = match hal_opened {
+                Some(opened) => opened,
+                None => match pollster::block_on(adapter.request_device(&device_descriptor)) {
                     Ok(opened) => opened,
                     // Said, since the person sees only that nothing could draw:
                     // which adapter refused, on which API, and why (#312).
@@ -1092,7 +1108,8 @@ impl WgpuCompositor {
                         );
                         return None;
                     }
-                };
+                },
+            };
             let work = work_format(&adapter);
             if work != WORK {
                 log::warn!(

@@ -24,6 +24,9 @@
 //! threading setting the wrapper has no accessor for. What this module
 //! owns is the order things happen in.
 
+#[cfg(target_os = "android")]
+pub mod surface;
+
 mod options;
 pub use options::{ColorRange, ColorSignal, DecodeOptions};
 

@@ -712,6 +712,7 @@ dependencies = [
 name = "concat-render"
 version = "0.2.8"
 dependencies = [
+ "ash",
  "concat-core",
  "concat-effects",
  "concat-vision",

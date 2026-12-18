@@ -1,0 +1,100 @@
+name: Android Vulkan HAL compile probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/zero-copy-layer-2-android-ahb-prototype
+    paths:
+      - 'src/Cargo.toml'
+      - 'src/Cargo.lock'
+      - 'src/rust-toolchain.toml'
+      - 'src/crates/concat-render/**'
+      - 'src/crates/concat-media/**'
+      - 'src/scripts/ffmpeg-mobile.sh'
+      - '.github/workflows/android-hal-probe.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-hal-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  NDK_VERSION: 29.0.14206865
+
+jobs:
+  android-arm64-check:
+    name: cargo check (aarch64-linux-android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Android NDK
+        shell: bash
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" --licenses < <(yes) >/dev/null
+          "$sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+          {
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION"
+            echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION"
+            echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache Android FFmpeg 8.1 static libraries
+        uses: actions/cache@v4
+        with:
+          path: src/vendor/ffmpeg/aarch64-linux-android
+          key: ${{ runner.os }}-ffmpeg-8.1-android-arm64-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
+
+      - name: Build Android FFmpeg with MediaCodec enabled
+        working-directory: src
+        shell: bash
+        run: |
+          prefix="$GITHUB_WORKSPACE/src/vendor/ffmpeg/aarch64-linux-android"
+          if [ ! -f "$prefix/lib/libavcodec.a" ]; then
+            scripts/ffmpeg-mobile.sh aarch64-linux-android "$prefix"
+          fi
+          echo "FFMPEG_DIR=$prefix" >> "$GITHUB_ENV"
+
+      - name: Install Rust target and cargo-ndk
+        working-directory: src
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+          rustup component add rustfmt
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Test CPU-only AHB lease lifecycle model
+        working-directory: src
+        run: cargo test --locked -p concat-render --lib ahb_lifecycle
+
+      - name: Cross-compile concat-media against Android FFmpeg 8.1
+        working-directory: src
+        env:
+          FFMPEG_DIR: ${{ github.workspace }}/src/vendor/ffmpeg/aarch64-linux-android
+        run: cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-media
+
+      - name: Check Rust formatting
+        working-directory: src
+        run: rustfmt --check crates/concat-render/src/android_vulkan.rs
+
+      - name: Cross-compile default concat-render for Android arm64 (AHB disabled)
+        working-directory: src
+        run: cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-render
+
+      - name: Cross-compile experimental AHB feature for Android arm64
+        working-directory: src
+        run: cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-render --features concat-render/android-ahb-prototype
+
+      - name: Record validation identity
+        if: always()
+        run: |
+          {
+            printf '%s\n' '### Android HAL compile probe' "- Commit: $GITHUB_SHA" "- Ref: $GITHUB_REF"
+          } >> "$GITHUB_STEP_SUMMARY"

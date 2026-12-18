@@ -2,7 +2,7 @@ name: Verify
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/zero-copy-layer-2-android-ahb-prototype]
     paths:
       - "src/**"
       - ".github/workflows/verify.yml"
@@ -13,7 +13,7 @@ permissions:
 
 # Only the newest main commit needs a push verification.
 concurrency:
-  group: verify-main
+  group: verify-${{ github.ref }}
   cancel-in-progress: true
 
 env:

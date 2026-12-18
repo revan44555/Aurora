@@ -19,12 +19,16 @@
 //! the oracle the GPU's parity suite checks it against.
 
 pub mod compositor;
+#[cfg(all(target_os = "android", feature = "android-ahb-prototype"))]
+mod android_vulkan;
 pub mod gpu;
 pub mod metrics;
 pub mod plan;
 mod pipeline_cache;
 pub mod upscale;
 pub mod yuv;
+#[cfg(test)]
+mod ahb_lifecycle;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]
