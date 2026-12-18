@@ -1015,7 +1015,7 @@ CPU-only contract test to be used when the Kotlin ImageReader owner and
 native frame-session implementation are introduced; it does not itself
 provide runtime synchronization or prove a Vulkan fence has signalled.
 
-The six lifecycle tests ran successfully in Android HAL workflow
+The original six lease lifecycle tests ran successfully in Android HAL workflow
 `50355540785` for commit
 `7a7a20767e0743a59a5ee5e81bcd22069b5804dd`. The same workflow also
 passed targeted Rust formatting and the Android ARM64 cross-compile with
@@ -1023,7 +1023,7 @@ passed targeted Rust formatting and the Android ARM64 cross-compile with
 it does not turn the test-only model into runtime enforcement or replace
 the physical-device producer/fence validation.
 
-The CPU-only reference model now also includes a monotonic decoder-generation
+The reference model now has ten CPU-only tests: six lease lifecycle tests and four generation-gate tests. The CPU-only reference model also includes a monotonic decoder-generation
 gate. Advancing the generation models seek, flush, or fallback: callbacks
 tagged with any prior generation are rejected, while callbacks from the
 current generation remain eligible. Generation overflow fails closed rather
