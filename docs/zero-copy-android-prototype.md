@@ -228,13 +228,14 @@ No milestone is complete based solely on successful compilation. Device tests ar
 ## Rust decoder integration boundary (source audit)
 
 The repository lockfile resolves both `ffmpeg-the-third` and
-`ffmpeg-sys-the-third` to `6.0.0+ffmpeg-9.0`. This is the Rust wrapper
-crate version and its declared FFmpeg compatibility line; it does **not**
-prove which FFmpeg headers or static archives the Android build actually
-links. The mobile build script selects the native FFmpeg build separately.
-Before adding MediaCodec FFI declarations, validate the Android build's
-actual headers, exported symbols, and ABI against the configured FFmpeg
-8.1 build.
+`ffmpeg-sys-the-third` to `6.0.0+ffmpeg-9.0`. The suffix denotes the
+maximum supported FFmpeg version, not a requirement to link FFmpeg 9.0;
+the crate release supports FFmpeg 5.1 through 9.0, including the project's
+FFmpeg 8.1 build. The Android build still selects the actual native headers
+and archives separately, so the lockfile alone does **not** prove which
+headers or symbols are used by the Android link. Before adding MediaCodec
+FFI declarations, validate the Android build's actual headers, exported
+symbols, and ABI against the configured FFmpeg 8.1 build.
 
 The current `concat-media::feed::Codec` abstraction returns
 `ffmpeg::util::frame::video::Video`, and `feed::next_frame` drives the
