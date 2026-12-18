@@ -435,3 +435,36 @@ failure-injection tests for allocation, helper initialization, codec
 open, frame receive, flush, and normal teardown. JNI cleanup must also
 run on a thread where FFmpeg can obtain a valid JNI environment. No
 Android build or runtime test has yet established that condition.
+
+## FFmpeg 8.1 named decoder Surface acceptance (source audit)
+
+The FFmpeg 8.1 MediaCodec decoder's output-format setup explicitly reads
+`AVCodecContext.hwaccel_context` as an `AVMediaCodecContext *`. When
+`ff_get_format()` selects `AV_PIX_FMT_MEDIACODEC`, the decoder first
+checks for an `AVHWDeviceContext` of type MediaCodec and its device
+Surface; if none is available, it falls back to the caller-supplied
+`hwaccel_context->surface`. It then takes its own MediaCodec Surface
+reference. This confirms that the public
+`av_mediacodec_default_init(avctx, helper, surface)` route is consumed
+by the named MediaCodec decoder path; it is not merely an API intended for
+a different decoder class.
+
+The FFmpeg 8.1 source audit supports this sequence:
+
+1. Allocate the `AVCodecContext` and copy stream parameters.
+2. Allocate `AVMediaCodecContext`.
+3. Call `av_mediacodec_default_init()` before `avcodec_open2()`.
+4. Open the named decoder (e.g. `h264_mediacodec`).
+5. During decoder format negotiation, MediaCodec sees the caller-provided
+   Surface through `hwaccel_context` and selects
+   `AV_PIX_FMT_MEDIACODEC`.
+
+This establishes source-level compatibility, not device-level success.
+The exact FFmpeg 8.1 decoder build must still include the required
+MediaCodec decoder and JNI support, and Android runtime tests must verify
+that the chosen codec accepts the Surface and emits frames.
+
+Source references:
+- https://www.ffmpeg.org/doxygen/8.1/mediacodecdec__common_8c_source.html
+- https://ffmpeg.org/doxygen/8.1/mediacodecdec_8c_source.html
+- https://ffmpeg.org/doxygen/8.1/mediacodec_8c_source.html
