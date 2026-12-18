@@ -320,6 +320,7 @@ class SurfaceDecodeSession(
     }
 
     override fun close() {
+        if (decoderExecutor.isShutdown) return
         onDecoderThread {
             if (!closed) {
                 lock.withLock {
