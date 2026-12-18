@@ -32,7 +32,10 @@ pub(super) fn try_open_ahb_device(
 
     let physical_device = hal_adapter.raw_physical_device();
     let raw_instance = hal_adapter.shared_instance().raw_instance();
-    let api_version = hal_adapter.physical_device_capabilities().properties().api_version;
+    let api_version = hal_adapter
+        .physical_device_capabilities()
+        .properties()
+        .api_version;
     if api_version < ash::vk::API_VERSION_1_1 {
         log::info!(
             "compositor: {} Vulkan API is below the AHB bootstrap minimum 1.1; using standard wgpu device",
