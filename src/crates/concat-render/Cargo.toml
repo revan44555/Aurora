@@ -10,6 +10,8 @@ description = "Turning a timeline plus a timestamp into one finished frame."
 # The wgpu compositor is the only one now, so it is always built; the
 # feature is kept so the crates that name it need not change.
 gpu = []
+# Experimental Android AHardwareBuffer/Vulkan bootstrap. Disabled by default.
+android-ahb-prototype = ["dep:ash"]
 
 [dependencies]
 concat-core.workspace = true
@@ -31,4 +33,4 @@ concat-vision.workspace = true
 workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
-ash = "0.38"
+ash = { version = "0.38", optional = true }
