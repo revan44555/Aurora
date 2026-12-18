@@ -48,6 +48,7 @@ struct DecoderGeneration(u64);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct GenerationGate {
     current: u64,
+    exhausted: bool,
 }
 
 impl GenerationGate {
@@ -56,12 +57,16 @@ impl GenerationGate {
     }
 
     fn advance(&mut self) -> Option<DecoderGeneration> {
-        self.current = self.current.checked_add(1)?;
+        let Some(next) = self.current.checked_add(1) else {
+            self.exhausted = true;
+            return None;
+        };
+        self.current = next;
         Some(self.current())
     }
 
     fn accepts(self, generation: DecoderGeneration) -> bool {
-        generation == self.current()
+        !self.exhausted && generation == self.current()
     }
 }
 
@@ -100,11 +105,14 @@ mod tests {
 
     #[test]
     fn generation_overflow_fails_closed() {
-        let mut gate = GenerationGate { current: u64::MAX };
+        let mut gate = GenerationGate {
+            current: u64::MAX,
+            exhausted: false,
+        };
         let last = gate.current();
 
         assert_eq!(gate.advance(), None);
-        assert!(gate.accepts(last));
+        assert!(!gate.accepts(last));
     }
 
     #[test]
