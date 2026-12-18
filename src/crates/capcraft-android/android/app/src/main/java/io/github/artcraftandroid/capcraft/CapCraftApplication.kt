@@ -46,8 +46,10 @@ class CapCraftApplication : Application() {
                 File(cacheDir, "pipelines").mkdirs()
                 Os.setenv("AURORA_PIPELINE_CACHE_DIR", File(cacheDir, "pipelines").absolutePath, true)
                 File(cacheDir, "exports").mkdirs()
-                init(filesDir.absolutePath, cacheDir.absolutePath)
+                // Load the JNI library first: JNI_OnLoad registers the Java VM with
+                // FFmpeg before UniFFI starts the engine or any worker can open a decoder.
                 NativeContext.start(this@CapCraftApplication)
+                init(filesDir.absolutePath, cacheDir.absolutePath)
                 engineLoaded = true
             }
         }
