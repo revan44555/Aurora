@@ -57,7 +57,7 @@ jobs:
 
       - name: Cross-compile concat-render for Android arm64
         working-directory: src
-        run: cargo ndk -t arm64-v8a --platform 29 check --locked -p concat-render
+        run: cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-render
 
       - name: Record validation identity
         if: always()
