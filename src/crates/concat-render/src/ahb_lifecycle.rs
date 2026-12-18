@@ -67,7 +67,7 @@ impl GenerationGate {
 
 #[cfg(test)]
 mod tests {
-    use super::LeaseState;
+    use super::{GenerationGate, LeaseState};
 
 
     #[test]
