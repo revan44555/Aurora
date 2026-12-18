@@ -28,6 +28,8 @@ mod pipeline_cache;
 pub mod upscale;
 pub mod yuv;
 #[cfg(test)]
+mod ahb_lifecycle;
+#[cfg(test)]
 mod reference;
 #[cfg(test)]
 mod transitions;
