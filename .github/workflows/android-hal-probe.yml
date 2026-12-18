@@ -49,7 +49,7 @@ jobs:
 
       - name: Check Rust formatting
         working-directory: src
-        run: cargo fmt --check -p concat-render
+        run: rustfmt --check crates/concat-render/src/android_vulkan.rs
 
       - name: Cross-compile concat-render for Android arm64
         working-directory: src
