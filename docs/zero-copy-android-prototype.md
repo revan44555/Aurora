@@ -1,0 +1,192 @@
+# Android zero-copy video prototype
+
+## Status
+
+Design note for Layer 2. This branch is intentionally based on `main`; it does not change the existing CPU decode or preview path. The physical-device Layer 1 baseline remains pending, so any prototype result must be treated as functional validation, not a measured performance improvement.
+
+## Existing Aurora path
+
+- Android MediaCodec is currently selected through FFmpeg's named decoders (for example, `h264_mediacodec`).
+- Those decoders currently produce CPU-addressable frames for the FFmpeg filtergraph.
+- The Android preview path ultimately builds a `Bitmap`; the WGPU compositor also has CPU upload/readback boundaries.
+- The existing MediaCodec reader cap and software fallback must remain intact.
+
+The Android-specific prototype must be opt-in and must not alter exports, thumbnails, still-image decoding, or unsupported filter paths.
+
+## Proposed proof-of-concept data flow
+
+```text
+FFmpeg demux / packet feed
+        |
+        v
+FFmpeg MediaCodec decoder (surface output)
+        |
+        | AVMediaCodecBuffer released with render=true
+        v
+Android Surface supplied by ImageReader
+        |
+        v
+ImageReader Image (PRIVATE, bounded queue)
+        |
+        v
+HardwareBuffer / AHardwareBuffer reference
+        |
+        v
+Vulkan import on the compositor's Vulkan device
+        |
+        v
+WGPU HAL external texture wrapper
+        |
+        v
+GPU compositor
+```
+
+The first prototype should stop at each boundary and validate it independently. Do not combine decoder, Vulkan import, WGPU wrapping, and editor integration into one change.
+
+## Decoder surface output
+
+FFmpeg exposes a surface for its MediaCodec decoder:
+
+- `AVMediaCodecContext.surface` is an Android `Surface` object reference.
+- `av_mediacodec_default_init()` configures that context for an `AVCodecContext`.
+- Surface-backed output uses `AV_PIX_FMT_MEDIACODEC`.
+- `av_mediacodec_release_buffer()` returns a decoded output buffer to MediaCodec and can render it to the configured Surface.
+
+References:
+- https://ffmpeg.org/doxygen/trunk/mediacodec_8h.html
+- https://ffmpeg.org/doxygen/trunk/structAVMediaCodecDeviceContext.html
+
+Aurora's current MediaCodec decoder selection does not supply an output Surface. The first code change must introduce an explicit surface-output decode mode while preserving the current CPU-frame mode. The surface object must be held by a JNI global reference for the complete decoder lifetime. Decoder flush, seek, close, and fallback must release or recreate that reference safely.
+
+A rendered MediaCodec output buffer is not itself the WGPU texture. Rendering it to the ImageReader Surface is the hand-off that makes the corresponding Image available to the consumer.
+
+## ImageReader / HardwareBuffer
+
+The app's current Android minimum API is 29. The prototype can therefore use Android's public ImageReader and HardwareBuffer APIs without lowering compatibility:
+
+- Create an ImageReader with `ImageFormat.PRIVATE` and GPU sampled usage.
+- Pass its Surface to the MediaCodec decoder.
+- Acquire images on a dedicated consumer thread.
+- Obtain the image's HardwareBuffer and retain the image/buffer until GPU use has completed.
+- Bound the outstanding image count. Never block the decoder indefinitely because the consumer stopped acquiring images.
+- On seek, decoder flush, or surface replacement, drain and close stale images before accepting frames from the new generation.
+
+The native NDK alternative is `AImageReader_newWithUsage()`, `AImage_getHardwareBuffer()`, and explicit `AHardwareBuffer_acquire/release()`.
+
+References:
+- https://developer.android.com/ndk/reference/group/media
+- https://developer.android.com/ndk/reference/group/a-hardware-buffer
+- https://developer.android.com/reference/android/media/ImageReader
+- https://developer.android.com/reference/android/media/Image
+
+Important ownership rule: `AImage_getHardwareBuffer()` does not acquire a new AHardwareBuffer reference. The returned handle becomes invalid when its AImage or parent reader is deleted unless the buffer is separately acquired. Vulkan import also takes its own reference on successful memory allocation; the Rust wrapper must still keep the image/buffer alive until all queue work using it has completed.
+
+## Vulkan import requirements
+
+The import must use the exact Vulkan physical/logical device that WGPU uses. A second independent Vulkan device is not acceptable for the zero-copy path because a WGPU HAL texture must be created from the WGPU device's internal handle.
+
+Required sequence:
+
+1. Check that `VK_ANDROID_external_memory_android_hardware_buffer` is supported and enabled on the WGPU Vulkan device.
+2. Query `VkAndroidHardwareBufferPropertiesANDROID` with `vkGetAndroidHardwareBufferPropertiesANDROID()`.
+3. Query image-format support with `vkGetPhysicalDeviceImageFormatProperties2()` for the actual AHB format/usage.
+4. Create an image matching the AHB dimensions, format or external-format metadata, tiling, usage, and sample count.
+5. Import the AHB with `VkImportAndroidHardwareBufferInfoANDROID` in the `VkMemoryAllocateInfo` pNext chain and use the required dedicated allocation.
+6. Bind the imported memory to the image.
+7. Handle external/foreign queue-family ownership and acquire/release synchronization before sampling.
+8. Use a YCbCr conversion sampler for external-format decoder buffers where required. Do not assume every decoder buffer is a regular RGBA or NV12 Vulkan image.
+
+References:
+- https://docs.vulkan.org/spec/latest/chapters/memory.html
+- https://docs.vulkan.org/refpages/latest/refpages/source/vkGetAndroidHardwareBufferPropertiesANDROID.html
+- https://docs.vulkan.org/refpages/latest/refpages/source/VK_ANDROID_external_memory_android_hardware_buffer.html
+
+## WGPU 30 integration
+
+Aurora pins `wgpu = 30` and its lockfile resolves `wgpu-hal = 30.0.1`.
+
+The Vulkan HAL exposes:
+
+- `Instance::init_with_callback()` to add instance extensions at creation.
+- `Adapter::open_with_callback()` to add device extensions at creation.
+- `Device::texture_from_raw()` to wrap a Vulkan image as a HAL texture.
+- `Device::enabled_device_extensions()` to verify the extension actually enabled.
+
+The callback API was added by upstream wgpu PR #7829:
+https://github.com/gfx-rs/wgpu/pull/7829
+
+A wrapped image must be created from the same Vulkan device used by the HAL device. The AHB-backed memory and image must remain alive until the HAL drop callback fires and GPU work has completed. The HAL wrapper's `TextureMemory::External` mode is the ownership path to evaluate.
+
+The current compositor creates its device through the high-level `wgpu::Instance` API. It does not currently use the HAL callback path. The implementation spike must prove that the 30.0.1 HAL instance/adapter/device can be wrapped back into the WGPU device used by the compositor. If this requires direct `wgpu-core` interop or a small pinned wgpu patch, isolate that dependency and document the maintenance cost before changing the compositor.
+
+References:
+- https://docs.rs/wgpu-hal/30.0.1/wgpu_hal/vulkan/struct.Device.html
+- https://docs.rs/wgpu/30.0.1/wgpu/struct.Instance.html
+- https://docs.rs/wgpu/30.0.1/wgpu/struct.Device.html
+
+## Synchronization and lifecycle invariants
+
+- Do not call `AImage_delete()` or close the Java Image while the GPU can still sample its AHardwareBuffer.
+- Keep the AHB reference alive through Vulkan memory allocation and all queued submissions.
+- Do not reuse an ImageReader slot until the GPU completion primitive signals.
+- Use explicit acquire/release barriers for the producer/consumer queue-family ownership model supported by the device.
+- Never assume MediaCodec output, ImageReader callback, and GPU completion happen on the same thread.
+- Tag each decoded image with a decoder generation and presentation timestamp. Discard late callbacks from an old generation after seek/reconfigure.
+- On decoder failure, ImageReader failure, unsupported AHB format, Vulkan import failure, or device loss, close the surface path and resume through the existing CPU decoder path.
+- Keep a strict cap on in-flight images and decoder sessions.
+
+## Prototype milestones and acceptance criteria
+
+### P0 — Surface decoder only
+
+- Feed an ImageReader Surface to FFmpeg MediaCodec.
+- Render one output buffer and acquire the corresponding Image.
+- Verify dimensions, timestamp progression, format, and lifecycle through repeated start/stop/seek.
+- CPU decode path remains unchanged and is still selected by default.
+
+### P1 — AHardwareBuffer inspection
+
+- Obtain the AHardwareBuffer from each Image.
+- Log descriptor format, dimensions, layers, and usage.
+- Verify reference ownership and that closing the Image does not invalidate a separately acquired AHB reference.
+- Test bounded queue behavior and decoder back-pressure.
+
+### P2 — Vulkan import
+
+- Import one buffer on the compositor's Vulkan device.
+- Sample it with a minimal Vulkan shader and validate the output.
+- Test both ordinary Vulkan formats and external-format YCbCr if the device reports them.
+- Confirm barriers, queue-family ownership, and teardown under validation layers where available.
+
+### P3 — WGPU HAL wrapper
+
+- Wrap the imported image with `texture_from_raw()`.
+- Sample it in a minimal WGPU render pass on the same device.
+- Verify no CPU readback or `queue.write_texture()` is involved in the input path.
+- Confirm drop callback, image lifetime, and synchronization under repeated playback.
+
+### P4 — Aurora integration
+
+- Add a GPU-backed frame variant without replacing the existing CPU Frame.
+- Route only compatible preview clips through the GPU path.
+- Keep CPU fallback for FFmpeg filters, thumbnails, export, unsupported formats, and all failure cases.
+
+No milestone is complete based solely on successful compilation. Device tests are required for the Android vendor/driver combinations Aurora supports.
+
+## Known risks
+
+- Decoder surface output may alter output ordering, buffering, and timestamp behavior relative to CPU output.
+- Surface-backed frames may complicate exact frame selection during scrubbing and single-frame extraction.
+- PRIVATE AHB formats can be implementation-specific and may require external-format YCbCr sampling.
+- The WGPU HAL extension callback route is low-level and requires careful version pinning.
+- AHB import support and usable decoder output formats vary by device/vendor.
+- The ImageReader queue can stall or drop frames if the editor does not consume images at the correct rate.
+- The existing FFmpeg filtergraph cannot consume a GPU-only frame without a CPU fallback or GPU filter implementation.
+
+## Explicit non-goals for the first prototype
+
+- HDR/P010 support.
+- Replacing the entire FFmpeg filtergraph.
+- GPU-only export.
+- Removing CPU Frame support.
+- Enabling the path by default on all Android devices.
