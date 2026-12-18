@@ -22,7 +22,15 @@ pub(super) fn try_open_ahb_device(
     // SAFETY: We only inspect the HAL adapter and open a device on the exact
     // WGPU adapter passed by the caller. The resulting device is immediately
     // adopted back into that same adapter below.
-    let hal_adapter = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
+    let Some(hal_adapter) = (unsafe {
+        adapter.as_hal::<wgpu::hal::api::Vulkan>()
+    }) else {
+        log::info!(
+            "compositor: {} did not expose a Vulkan HAL adapter; using standard wgpu device",
+            info.name
+        );
+        return None;
+    };
 
     let physical_device = hal_adapter.raw_physical_device();
     let raw_instance = hal_adapter.shared_instance().raw_instance();
