@@ -114,6 +114,36 @@ mod tests {
     }
 
     #[test]
+    fn lease_transition_matrix_rejects_every_undeclared_edge() {
+        let states = [
+            LeaseState::Acquired,
+            LeaseState::Imported,
+            LeaseState::InFlight,
+            LeaseState::GpuComplete,
+            LeaseState::Released,
+        ];
+        let valid = [
+            (LeaseState::Acquired, LeaseState::Imported),
+            (LeaseState::Acquired, LeaseState::Released),
+            (LeaseState::Imported, LeaseState::InFlight),
+            (LeaseState::Imported, LeaseState::Released),
+            (LeaseState::InFlight, LeaseState::GpuComplete),
+            (LeaseState::GpuComplete, LeaseState::Released),
+        ];
+
+        for from in states {
+            for to in states {
+                let expected = valid.contains(&(from, to)).then_some(to);
+                assert_eq!(
+                    from.transition(to),
+                    expected,
+                    "unexpected lease transition: {from:?} -> {to:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn normal_frame_lease_releases_only_after_gpu_completion() {
         let state = LeaseState::Acquired
             .transition(LeaseState::Imported)
