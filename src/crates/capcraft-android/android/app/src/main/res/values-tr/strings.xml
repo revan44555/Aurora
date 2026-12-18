@@ -582,4 +582,8 @@
     <string name="settings_agent_access">Yapay zekâ asistanı erişimi</string>
     <string name="settings_agent_access_desc">Sistem yapay zekâ asistanlarının proje adlarınızı ve sürelerini listelemesine izin verir. Varsayılan olarak kapalı.</string>
     <string name="app_function_app_display_description">Aurora projelerinizi görün</string>
+    <string name="settings_mcp_server">MCP sunucusu (USB)</string>
+    <string name="settings_mcp_server_desc">Bilgisayarınızdaki bir yapay zekâ uygulamasının projelerinizi USB (adb) üzerinden %1$s adresinde listelemesine izin verir. Aşağıdaki erişim anahtarı gerekir. Varsayılan olarak kapalı; Aurora’yı açık tutun.</string>
+    <string name="settings_mcp_token">MCP erişim anahtarını kopyala</string>
+    <string name="settings_mcp_token_copied">Anahtar kopyalandı</string>
 </resources>

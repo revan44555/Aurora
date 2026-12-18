@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.appfunctions.AgentAccess
+import io.github.artcraftandroid.capcraft.mcp.McpAccess
 import io.github.artcraftandroid.capcraft.core.ProjectSummary
 import io.github.artcraftandroid.capcraft.core.createProject
 import io.github.artcraftandroid.capcraft.core.deleteProject
@@ -1256,6 +1257,7 @@ private fun SettingsScreen(
     var clearing by remember { mutableStateOf(false) }
     var agentSupported by remember { mutableStateOf(false) }
     var agentOn by remember { mutableStateOf(AgentAccess.isOn(context)) }
+    var mcpOn by remember { mutableStateOf(McpAccess.isOn(context)) }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
     LaunchedEffect(Unit) {
         agentSupported = AgentAccess.supported(context)
@@ -1273,6 +1275,10 @@ private fun SettingsScreen(
                     scope.launch { if (AgentAccess.set(context, want)) agentOn = want }
                 }
             }
+            SettingSwitchRow(stringResource(R.string.settings_mcp_server), stringResource(R.string.settings_mcp_server_desc, McpAccess.URL), mcpOn) { want ->
+                scope.launch { if (McpAccess.set(context, want)) mcpOn = want }
+            }
+            if (mcpOn) SettingRow(stringResource(R.string.settings_mcp_token), null) { copyMcpToken(context) }
             SettingRow(stringResource(R.string.settings_logs), stringResource(R.string.settings_logs_desc), onLogs)
             SettingRow(stringResource(R.string.settings_licences), null, onLicences)
             SettingRow(stringResource(R.string.settings_about), null, onAbout)
@@ -1735,6 +1741,18 @@ private fun SettingRow(label: String, value: String?, onClick: (() -> Unit)?) {
             if (onClick != null) Glyph(LucideIcons.ChevronRight, Home.Muted, size = 20.dp)
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
+    }
+}
+
+/** Puts the MCP access token on the clipboard, flagged so keyboards and previews do not show it. */
+private fun copyMcpToken(context: android.content.Context) {
+    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
+    val clip = android.content.ClipData.newPlainText("Aurora MCP token", McpAccess.token(context))
+    clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    clipboard.setPrimaryClip(clip)
+    // Android 13 and later confirm a copy themselves
+    if (android.os.Build.VERSION.SDK_INT < 33) {
+        android.widget.Toast.makeText(context, R.string.settings_mcp_token_copied, android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

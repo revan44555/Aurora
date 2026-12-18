@@ -460,6 +460,15 @@ android {
     packaging {
         // the native libraries stay uncompressed and page-aligned, so they load in place
         jniLibs { useLegacyPackaging = false }
+        // Ktor's jars each carry the same bookkeeping files; none is needed at run time
+        resources {
+            excludes += setOf(
+                "META-INF/INDEX.LIST",
+                "META-INF/DEPENDENCIES",
+                "META-INF/io.netty.versions.properties",
+                "META-INF/{AL2.0,LGPL2.1}",
+            )
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -595,5 +604,10 @@ dependencies {
     // AI agent access (Me > Settings): the app's functions for system assistants
     implementation(libs.androidx.appfunctions)
     ksp(libs.androidx.appfunctions.compiler)
+    // AI assistant access over adb (Me > Settings): an MCP server bound to 127.0.0.1 only
+    implementation(platform(libs.ktor.bom))
+    implementation(libs.mcp.kotlin.sdk.server)
+    implementation(libs.ktor.server.cio)
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
 }

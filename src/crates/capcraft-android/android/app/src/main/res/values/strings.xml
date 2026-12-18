@@ -585,4 +585,8 @@
     <string name="settings_agent_access">AI assistant access</string>
     <string name="settings_agent_access_desc">Lets system AI assistants list your project names and lengths. Off by default.</string>
     <string name="app_function_app_display_description">See your Aurora projects</string>
+    <string name="settings_mcp_server">MCP server (USB)</string>
+    <string name="settings_mcp_server_desc">Lets an AI app on your computer list your projects over USB (adb) at %1$s. It needs the access token below. Off by default; keep Aurora open.</string>
+    <string name="settings_mcp_token">Copy MCP access token</string>
+    <string name="settings_mcp_token_copied">Token copied</string>
 </resources>

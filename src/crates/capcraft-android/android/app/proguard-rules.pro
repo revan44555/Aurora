@@ -6,3 +6,14 @@
 # The JNI entry point the native library names: Java_io_github_artcraftandroid_capcraft_NativeContext_init
 -keep class io.github.artcraftandroid.capcraft.NativeContext { native <methods>; }
 -dontwarn java.awt.**
+# The MCP server (Me > Settings): Ktor's CIO engine, the MCP Kotlin SDK and its JSON types are
+# found by name and by reflection, and they name JVM-only classes Android does not have.
+-keep class io.ktor.** { *; }
+-keep class io.modelcontextprotocol.** { *; }
+-keep class io.github.oshai.kotlinlogging.** { *; }
+-keepattributes *Annotation*, InnerClasses, Signature, EnclosingMethod
+-dontwarn java.lang.management.**
+-dontwarn org.slf4j.**
+-dontwarn io.netty.**
+-dontwarn reactor.blockhound.**
+-dontwarn javax.naming.**
