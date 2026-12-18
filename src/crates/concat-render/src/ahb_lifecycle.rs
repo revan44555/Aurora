@@ -107,7 +107,7 @@ impl GenerationGate {
 
 #[cfg(test)]
 mod tests {
-    use super::{GenerationGate, LeaseState};
+    use super::{GenerationGate, HelperCleanup, HelperState, LeaseState};
 
     #[test]
     fn successful_helper_initialization_uses_matching_cleanup() {
