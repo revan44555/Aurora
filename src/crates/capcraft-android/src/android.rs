@@ -9,8 +9,12 @@
 //! The Kotlin bindings load this library through JNA, which never calls
 //! `JNI_OnLoad`; so the app also loads it once with `System.loadLibrary`
 //! (which does) and then hands its context over through
-//! `NativeContext.init`. The only unsafe code in the crate is here: two
-//! pointers kept for the life of the process.
+//! `NativeContext.init`. FFmpeg's MediaCodec decoder has its own Java VM
+//! registry, separate from `ndk-context`: register the VM here before any
+//! decoder can be opened. The process keeps both pointers for its lifetime.
+//!
+//! The only unsafe code in the crate is here: the JNI entry points that hand
+//! the Java VM and the app's context to the native libraries.
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
@@ -20,8 +24,16 @@ use jni_sys::{JNI_VERSION_1_6, JNIEnv, JavaVM, jclass, jint, jobject};
 
 static VM: AtomicPtr<JavaVM> = AtomicPtr::new(std::ptr::null_mut());
 
+// FFmpeg's public libavcodec/jni.h API. The ffmpeg-sys-the-third bindings
+// include avcodec.h but not jni.h, so declare this stable C ABI explicitly.
+// Android's FFmpeg build enables JNI in src/scripts/ffmpeg-mobile.sh.
+unsafe extern "C" {
+    fn av_jni_set_java_vm(vm: *mut c_void, log_ctx: *mut c_void) -> i32;
+}
+
 /// Called by the system when `System.loadLibrary` loads this library: the
-/// Java VM, kept for [`Java_io_github_artcraftandroid_capcraft_NativeContext_init`].
+/// Java VM, registered both with FFmpeg and for
+/// [`Java_io_github_artcraftandroid_capcraft_NativeContext_init`].
 ///
 /// # Safety
 ///
@@ -29,6 +41,19 @@ static VM: AtomicPtr<JavaVM> = AtomicPtr::new(std::ptr::null_mut());
 /// process.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _reserved: *mut c_void) -> jint {
+    if vm.is_null() {
+        return -1;
+    }
+    // FFmpeg's MediaCodec JNI helpers call av_jni_get_java_vm() to attach
+    // decoder threads. ndk-context initialization below does not populate
+    // that separate FFmpeg registry. Register before returning from
+    // JNI_OnLoad, before any decoder can be opened.
+    // SAFETY: the VM is the live process VM supplied by Android; a null
+    // log context is valid for this registration API.
+    let registered = unsafe { av_jni_set_java_vm(vm.cast(), std::ptr::null_mut()) };
+    if registered < 0 {
+        return -1;
+    }
     VM.store(vm, Ordering::Release);
     JNI_VERSION_1_6
 }
