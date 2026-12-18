@@ -669,3 +669,89 @@ represent Android `AImage` ownership, decoder release, or acquire/release
 fences. Those remain explicit session-level owners and synchronization
 objects. Never release the decoder image solely because the WGPU texture
 wrapper was created.
+### Exact dependency and HAL-device bootstrap audit (wgpu 30.0.1)
+
+Workspace facts checked against `src/Cargo.toml`, `src/Cargo.lock`, and
+the crate manifests:
+
+- `wgpu` resolves to exactly 30.0.1; `wgpu-hal`, `wgpu-core`, and
+  `wgpu-types` also resolve to 30.0.1.
+- `ash` already resolves transitively to `0.38.0+1.3.281` through
+  `wgpu-hal`, but `concat-render` does not declare it as a direct
+  dependency. Rust code must not rely on a transitive dependency; if the
+  Android bridge calls Vulkan APIs or uses the extension constant, add
+  an Android-target dependency on `ash = "0.38"`.
+- `concat-render` re-exports `wgpu` as `concat_render::wgpu`.
+- The workspace declares `wgpu = "30"` without disabling default
+  features. On native targets wgpu includes `wgpu-core` and `wgpu-hal`;
+  wgpu re-exports HAL as `wgpu::hal` behind `cfg(wgpu_core)`. Vulkan is
+  enabled by the default `vulkan` backend feature. This must still be
+  checked by the Android cross-target compile, not inferred solely from
+  the host build.
+- A direct `wgpu-hal` dependency is not needed just to name the re-exported
+  HAL types. `ash` is the direct dependency required for raw Vulkan
+  extension enumeration and AHB import calls.
+
+The 30.0.1 `open_with_callback` signature includes all four arguments:
+`features`, `limits`, `memory_hints`, and `callback`. The public bridge
+shape is therefore:
+
+```rust,ignore
+let hal_adapter = unsafe {
+    adapter.as_hal::<wgpu::hal::api::Vulkan>()
+}.ok_or(InteropError::NotVulkan)?;
+
+let physical_device = hal_adapter.raw_physical_device();
+let raw_instance = hal_adapter.shared_instance().raw_instance();
+let advertised = unsafe {
+    raw_instance.enumerate_device_extension_properties(physical_device)
+}.map_err(InteropError::Vulkan)?;
+
+let has_ahb = advertised.iter().any(|property| {
+    let name = unsafe { std::ffi::CStr::from_ptr(property.extension_name.as_ptr()) };
+    name == ash::android::external_memory_android_hardware_buffer::NAME
+});
+if !has_ahb { return Err(InteropError::AhbExtensionUnavailable); }
+
+let hal_device = unsafe {
+    hal_adapter.open_with_callback(
+        requested_features,
+        &adapter.limits(),
+        &wgpu::MemoryHints::Performance,
+        Some(Box::new(|args| {
+            args.extensions.push(
+                ash::android::external_memory_android_hardware_buffer::NAME
+            );
+        })),
+    )
+}.map_err(InteropError::OpenHalDevice)?;
+
+let (device, queue) = unsafe {
+    adapter.create_device_from_hal(hal_device, &device_descriptor)
+}.map_err(InteropError::AdoptHalDevice)?;
+```
+
+This is a shape-level reference, not compiled code. The actual implementation
+must deduplicate the extension if already present, preserve all wgpu-required
+extensions/features, and ensure `device_descriptor.required_features` is a
+subset of the HAL-opened features. The physical-device extension check is
+performed against the exact adapter used for the HAL open. Never enable the
+extension based only on the Android API level or the presence of Vulkan.
+
+Relevant public API contracts:
+
+- `Adapter::as_hal` and `Adapter::create_device_from_hal` are unsafe and
+  available only with `wgpu_core`; the adopted HAL device must originate
+  from that adapter and its requested features must be supported.
+- `open_with_callback` may add supported extensions but must not remove
+  wgpu's extensions/features or request unsupported capabilities.
+- `InstanceShared::raw_instance()` and `Adapter::raw_physical_device()`
+  expose the exact Vulkan handles needed for the extension query.
+- The extension constant is in ash 0.38's
+  `ash::android::external_memory_android_hardware_buffer` module.
+
+Do not implement AHB import yet. The next code milestone should be a small
+Android-only device-bootstrap probe that reports adapter identity, extension
+advertisement, and successful HAL adoption, then exits without creating
+decoder surfaces or importing buffers. Only after that compiles and runs
+on Android should image import and YCbCr conversion be added.
