@@ -994,3 +994,20 @@ Android-target test code is compiled, not executed on an Android device.
 This result validates Rust/API compatibility for the current Android target;
 it does not validate Vulkan device creation, AHB import, queue-family
 transitions, fences, YCbCr sampling, or WGPU wrapping on physical hardware.
+
+#### CPU-testable producer-image lease model
+
+A platform-independent, test-only reference state machine now describes the
+minimum producer-image lifetime:
+
+`Acquired -> Imported -> InFlight -> GpuComplete -> Released`
+
+It permits early release only before GPU submission (for example, metadata
+query or import failure). Once a GPU operation is in flight, release is
+rejected until completion is observed. The model also rejects skipped stages
+and reuse of an already released lease.
+
+The model is intentionally not wired into a decoder session yet. It is a
+CPU-only contract test to be used when the Kotlin ImageReader owner and
+native frame-session implementation are introduced; it does not itself
+provide runtime synchronization or prove a Vulkan fence has signalled.
