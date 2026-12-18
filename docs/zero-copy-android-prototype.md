@@ -1011,3 +1011,11 @@ The model is intentionally not wired into a decoder session yet. It is a
 CPU-only contract test to be used when the Kotlin ImageReader owner and
 native frame-session implementation are introduced; it does not itself
 provide runtime synchronization or prove a Vulkan fence has signalled.
+
+The six lifecycle tests ran successfully in Android HAL workflow
+`50355540785` for commit
+`7a7a20767e0743a59a5ee5e81bcd22069b5804dd`. The same workflow also
+passed targeted Rust formatting and the Android ARM64 cross-compile with
+`--tests`. This validates the reference model and compile compatibility;
+it does not turn the test-only model into runtime enforcement or replace
+the physical-device producer/fence validation.
