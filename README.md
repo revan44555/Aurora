@@ -119,6 +119,16 @@
 
 <br>
 
+## Optional: AI assistant access
+
+Aurora is a local app, and everything above works with no internet. Two optional features, both
+**off by default** and read-only, let an AI assistant list your projects:
+
+- **USB (MCP server):** a server on the phone's `127.0.0.1`, reached from a computer with `adb`. See [docs/ai-assistant-mcp.md](docs/ai-assistant-mcp.md).
+- **Cloud link:** the phone connects out to a small relay you host yourself, so Claude's custom connectors can reach it. This is the one feature that needs the internet. See [docs/cloud-link.md](docs/cloud-link.md) and [src/relay](src/relay/README.md).
+
+<br>
+
 ## Planned features
 
 Aurora for Android is in beta.
@@ -139,6 +149,7 @@ Aurora for Android is in beta.
 | Export at 480p to 4K, 24 to 60 fps, GIF and photo, saved to the gallery and shared | ✅ |
 | A music library, downloadable effects and templates | ⬜ |
 | Generative AI, cloud storage, accounts | 🚫 Aurora is a local app |
+| Optional AI assistant access: USB server, and a cloud link through a relay you host | 🚧 beta, off by default |
 
 <sub>✅ works today · 🚧 in progress · ⬜ not started · 🚫 not planned</sub>
 

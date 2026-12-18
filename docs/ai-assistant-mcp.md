@@ -25,3 +25,5 @@ Any other client works the same way: URL `http://127.0.0.1:8765/mcp`, header `Au
 - The token is kept in Aurora's private storage and copied to the clipboard marked as sensitive. Anyone
   holding it can list your project names while the switch is on, so treat it like a password.
 - Turning the switch off stops the server at once.
+
+No computer? The optional [cloud link](cloud-link.md) lets Claude's custom connectors reach Aurora through a relay you host.

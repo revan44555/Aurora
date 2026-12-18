@@ -17,3 +17,8 @@
 -dontwarn io.netty.**
 -dontwarn reactor.blockhound.**
 -dontwarn javax.naming.**
+# Cloud link: OkHttp names optional TLS providers that are not on Android.
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

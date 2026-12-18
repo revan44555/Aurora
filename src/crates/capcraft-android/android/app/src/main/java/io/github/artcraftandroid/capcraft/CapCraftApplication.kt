@@ -60,6 +60,7 @@ class CapCraftApplication : Application() {
         super.onCreate()
         installCrashLog()
         io.github.artcraftandroid.capcraft.mcp.McpAccess.restore(this)
+        io.github.artcraftandroid.capcraft.cloud.CloudLink.restore(this)
         // Thermal observation only: do not throttle decoding/export until measurements
         // establish a device-safe policy. Android 10+ is guaranteed by minSdk 29.
         getSystemService(PowerManager::class.java)?.addThermalStatusListener(mainExecutor) { status ->

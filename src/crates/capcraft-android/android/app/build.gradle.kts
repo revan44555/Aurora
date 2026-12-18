@@ -609,5 +609,7 @@ dependencies {
     implementation(libs.mcp.kotlin.sdk.server)
     implementation(libs.ktor.server.cio)
     implementation(libs.kotlinx.serialization.json)
+    // Cloud link (Me > Settings, optional): the phone's outgoing WebSocket to the user's own relay
+    implementation(libs.okhttp)
     testImplementation(libs.junit)
 }

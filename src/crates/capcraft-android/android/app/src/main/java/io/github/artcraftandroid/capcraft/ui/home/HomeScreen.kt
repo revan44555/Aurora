@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -89,6 +90,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.artcraftandroid.capcraft.R
 import io.github.artcraftandroid.capcraft.appfunctions.AgentAccess
+import io.github.artcraftandroid.capcraft.cloud.CloudLink
+import io.github.artcraftandroid.capcraft.cloud.CloudStatus
 import io.github.artcraftandroid.capcraft.mcp.McpAccess
 import io.github.artcraftandroid.capcraft.core.ProjectSummary
 import io.github.artcraftandroid.capcraft.core.createProject
@@ -1258,6 +1261,11 @@ private fun SettingsScreen(
     var agentSupported by remember { mutableStateOf(false) }
     var agentOn by remember { mutableStateOf(AgentAccess.isOn(context)) }
     var mcpOn by remember { mutableStateOf(McpAccess.isOn(context)) }
+    var cloudOn by remember { mutableStateOf(CloudLink.isOn(context)) }
+    var relayAddress by remember { mutableStateOf(CloudLink.relayUrl(context).orEmpty()) }
+    var showRelayDialog by remember { mutableStateOf(false) }
+    var enableAfterSave by remember { mutableStateOf(false) }
+    val cloudStatus by CloudLink.status.collectAsState()
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
     LaunchedEffect(Unit) {
         agentSupported = AgentAccess.supported(context)
@@ -1279,6 +1287,29 @@ private fun SettingsScreen(
                 scope.launch { if (McpAccess.set(context, want)) mcpOn = want }
             }
             if (mcpOn) SettingRow(stringResource(R.string.settings_mcp_token), null) { copyMcpToken(context) }
+            SettingSwitchRow(stringResource(R.string.settings_cloud_link), stringResource(R.string.settings_cloud_link_desc), cloudOn) { want ->
+                // no relay address yet: ask for it first, then switch on
+                if (want && relayAddress.isEmpty()) {
+                    enableAfterSave = true
+                    showRelayDialog = true
+                } else if (CloudLink.set(context, want)) {
+                    cloudOn = want
+                }
+            }
+            SettingRow(
+                stringResource(R.string.settings_cloud_relay),
+                relayAddress.removePrefix("https://").ifEmpty { stringResource(R.string.settings_cloud_relay_unset) },
+            ) {
+                enableAfterSave = false
+                showRelayDialog = true
+            }
+            if (cloudOn) {
+                SettingRow(stringResource(R.string.settings_cloud_status), stringResource(cloudStatusLabel(cloudStatus)), null)
+                SettingRow(stringResource(R.string.settings_cloud_copy_url), null) {
+                    CloudLink.connectorUrl(context)?.let { copySensitive(context, "Aurora connector address", it, R.string.settings_cloud_url_copied) }
+                }
+                SettingRow(stringResource(R.string.settings_cloud_reset), null) { CloudLink.resetPairing(context) }
+            }
             SettingRow(stringResource(R.string.settings_logs), stringResource(R.string.settings_logs_desc), onLogs)
             SettingRow(stringResource(R.string.settings_licences), null, onLicences)
             SettingRow(stringResource(R.string.settings_about), null, onAbout)
@@ -1296,6 +1327,15 @@ private fun SettingsScreen(
                 val freed = withContext(Threads.commands) { clearCaches(context) }
                 cache = withContext(Threads.commands) { cacheSize(context) }
                 onCleared(context.getString(R.string.settings_cleared, size(freed)))
+            }
+        }
+    }
+    if (showRelayDialog) {
+        RelayAddressDialog(initial = relayAddress, onDismiss = { showRelayDialog = false }) { typed ->
+            if (CloudLink.setRelayUrl(context, typed)) {
+                relayAddress = CloudLink.relayUrl(context).orEmpty()
+                showRelayDialog = false
+                if (enableAfterSave && CloudLink.set(context, true)) cloudOn = true
             }
         }
     }
@@ -1745,15 +1785,55 @@ private fun SettingRow(label: String, value: String?, onClick: (() -> Unit)?) {
 }
 
 /** Puts the MCP access token on the clipboard, flagged so keyboards and previews do not show it. */
-private fun copyMcpToken(context: android.content.Context) {
+private fun copyMcpToken(context: android.content.Context) =
+    copySensitive(context, "Aurora MCP token", McpAccess.token(context), R.string.settings_mcp_token_copied)
+
+/** Copies a secret to the clipboard, flagged sensitive so keyboards and previews do not show it. */
+private fun copySensitive(context: android.content.Context, label: String, value: String, @androidx.annotation.StringRes copied: Int) {
     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
-    val clip = android.content.ClipData.newPlainText("Aurora MCP token", McpAccess.token(context))
+    val clip = android.content.ClipData.newPlainText(label, value)
     clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     clipboard.setPrimaryClip(clip)
     // Android 13 and later confirm a copy themselves
     if (android.os.Build.VERSION.SDK_INT < 33) {
-        android.widget.Toast.makeText(context, R.string.settings_mcp_token_copied, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_SHORT).show()
     }
+}
+
+private fun cloudStatusLabel(status: CloudStatus): Int = when (status) {
+    CloudStatus.Connected -> R.string.settings_cloud_status_connected
+    CloudStatus.Off, CloudStatus.Connecting -> R.string.settings_cloud_status_connecting
+}
+
+@Composable
+private fun RelayAddressDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial.removePrefix("https://")) }
+    val valid = CloudLink.normalizeRelay(text) != null
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_cloud_relay)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.settings_cloud_relay_dialog_desc))
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    isError = text.isNotEmpty() && !valid,
+                    placeholder = { Text(stringResource(R.string.settings_cloud_relay_hint)) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onSave(text) }, enabled = valid) {
+                Text(stringResource(R.string.settings_cloud_save))
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
 }
 
 @Composable

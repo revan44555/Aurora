@@ -124,6 +124,11 @@ object McpAccess {
     }
 }
 
+/** The words an assistant sees for the one tool, shared by the USB server and the cloud link. */
+internal const val LIST_PROJECTS_DESCRIPTION = "Lists the video projects saved in Aurora, most recently edited first. " +
+    "Each has a name, a length in seconds and the time it last changed. Read-only."
+internal const val LIMIT_DESCRIPTION = "How many projects to return, 1 to 50. Omit or pass 0 for 10."
+
 private class TokenGuardConfig {
     var token: String = ""
 }
@@ -154,13 +159,12 @@ private fun createServer(app: Context): Server {
     )
     server.addTool(
         name = "list_projects",
-        description = "Lists the video projects saved in Aurora, most recently edited first. " +
-            "Each has a name, a length in seconds and the time it last changed. Read-only.",
+        description = LIST_PROJECTS_DESCRIPTION,
         inputSchema = ToolSchema(
             properties = buildJsonObject {
                 putJsonObject("limit") {
                     put("type", "integer")
-                    put("description", "How many projects to return, 1 to 50. Omit or pass 0 for 10.")
+                    put("description", LIMIT_DESCRIPTION)
                 }
             },
         ),
@@ -172,7 +176,7 @@ private fun createServer(app: Context): Server {
     return server
 }
 
-private suspend fun projectsJson(app: Context, limit: Int): String {
+internal suspend fun projectsJson(app: Context, limit: Int): String {
     val application = app.applicationContext as CapCraftApplication
     application.engine.await().getOrElse { throw IllegalStateException("Aurora could not start its editing engine") }
     val count = if (limit <= 0) 10 else limit.coerceAtMost(50)

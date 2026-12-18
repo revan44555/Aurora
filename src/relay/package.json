@@ -1,0 +1,16 @@
+{
+  "name": "aurora-relay",
+  "version": "1.0.0",
+  "description": "Optional relay that lets a Claude custom connector reach Aurora on a phone. Aurora connects out to it; nothing is stored.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -586,4 +586,17 @@
     <string name="settings_mcp_server_desc">Bilgisayarınızdaki bir yapay zekâ uygulamasının projelerinizi USB (adb) üzerinden %1$s adresinde listelemesine izin verir. Aşağıdaki erişim anahtarı gerekir. Varsayılan olarak kapalı; Aurora’yı açık tutun.</string>
     <string name="settings_mcp_token">MCP erişim anahtarını kopyala</string>
     <string name="settings_mcp_token_copied">Anahtar kopyalandı</string>
+    <string name="settings_cloud_link">Bulut bağlantısı (isteğe bağlı, internet gerekir)</string>
+    <string name="settings_cloud_link_desc">Claude’un Aurora’yı, sizin kendi barındırdığınız bir relay sunucusu üzerinden kullanmasını sağlar (bkz. docs/cloud-link.md). Proje adlarınız bu relay’den geçer. Geri kalan her şey bu telefonda kalır. Varsayılan olarak kapalı.</string>
+    <string name="settings_cloud_relay">Relay adresi</string>
+    <string name="settings_cloud_relay_unset">Ayarlanmadı</string>
+    <string name="settings_cloud_relay_hint">relayiniz.onrender.com</string>
+    <string name="settings_cloud_relay_dialog_desc">Kendi relay’inizin adresi, örneğin https://aurora-relay.onrender.com</string>
+    <string name="settings_cloud_save">Kaydet</string>
+    <string name="settings_cloud_status">Durum</string>
+    <string name="settings_cloud_status_connecting">Bağlanıyor…</string>
+    <string name="settings_cloud_status_connected">Bağlı</string>
+    <string name="settings_cloud_copy_url">Claude için bağlayıcı adresini kopyala</string>
+    <string name="settings_cloud_url_copied">Bağlayıcı adresi kopyalandı</string>
+    <string name="settings_cloud_reset">Eşleşmeyi sıfırla (yeni adres)</string>
 </resources>

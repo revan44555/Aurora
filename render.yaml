@@ -1,0 +1,15 @@
+# Optional: the relay for Aurora's cloud link (docs/cloud-link.md). Deploy it from your own fork or
+# copy of this repository with a Render Blueprint. Nothing else in Aurora needs it.
+services:
+  - type: web
+    name: aurora-relay
+    runtime: node
+    rootDir: src/relay
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    # Deploy by hand when the relay changes: a redeploy drops the phone's connection for a moment.
+    autoDeploy: false
+    # "free" sleeps after 15 minutes without traffic (the phone's keep-alive stops that while Aurora
+    # is connected). "starter" never sleeps. See src/relay/README.md.
+    plan: free

@@ -589,4 +589,17 @@
     <string name="settings_mcp_server_desc">Lets an AI app on your computer list your projects over USB (adb) at %1$s. It needs the access token below. Off by default; keep Aurora open.</string>
     <string name="settings_mcp_token">Copy MCP access token</string>
     <string name="settings_mcp_token_copied">Token copied</string>
+    <string name="settings_cloud_link">Cloud link (optional, needs internet)</string>
+    <string name="settings_cloud_link_desc">Lets Claude use Aurora through a relay server you host yourself (see docs/cloud-link.md). Your project names pass through that relay. Everything else stays on this phone. Off by default.</string>
+    <string name="settings_cloud_relay">Relay address</string>
+    <string name="settings_cloud_relay_unset">Not set</string>
+    <string name="settings_cloud_relay_hint">your-relay.onrender.com</string>
+    <string name="settings_cloud_relay_dialog_desc">The address of your own relay, for example https://aurora-relay.onrender.com</string>
+    <string name="settings_cloud_save">Save</string>
+    <string name="settings_cloud_status">Status</string>
+    <string name="settings_cloud_status_connecting">Connecting…</string>
+    <string name="settings_cloud_status_connected">Connected</string>
+    <string name="settings_cloud_copy_url">Copy connector address for Claude</string>
+    <string name="settings_cloud_url_copied">Connector address copied</string>
+    <string name="settings_cloud_reset">Reset pairing (new address)</string>
 </resources>
