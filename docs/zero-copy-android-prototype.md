@@ -281,12 +281,13 @@ ownership edge:
    on a thread where FFmpeg can obtain a valid JNI environment; otherwise
    the helper/global reference can remain allocated.
 
-The surface decoder owner should retain the opened decoder and record
-whether helper initialization succeeded. Its explicit `Drop` must call
-`av_mediacodec_default_free()` while the decoder's codec context is still
-alive; normal wrapper drop can then free the codec context. On an
-initialization failure, free only the unattached helper allocation. On
-every path, do not call both deallocators for the same helper.
+The surface decoder owner retains the opened decoder and its raw codec
+context. Teardown first closes the codec so the decoder releases its own
+MediaCodec state and Surface reference; it then calls
+`av_mediacodec_default_free()` while the codec context is still alive, and
+finally calls `avcodec_free_context()`. On an initialization failure,
+free only the unattached helper allocation. On every path, do not call
+both deallocators for the same helper.
 
 The FFmpeg documentation also specifies that
 `av_mediacodec_release_buffer()` consumes the opaque output-buffer token
@@ -427,8 +428,9 @@ user-defined owner object. `None` makes `Context::drop` call
 It therefore cannot itself hold a custom RAII owner. The implemented design uses an outer `SurfaceCodecContext` guard that owns
 the raw `AVCodecContext *`, while the wrapper is constructed around the
 same pointer with `Context::wrap(raw, Some(()))`. The decoder wrapper is
-declared before the guard so it drops first; the guard then calls helper
-cleanup and `avcodec_free_context()`. On an open error, the consumed
+declared before the guard so it drops first; the guard then calls
+`avcodec_close()`, helper cleanup, and `avcodec_free_context()` in that
+order. On an open error, the consumed
 non-owning wrapper drops without freeing the raw context, leaving the guard
 able to perform the same cleanup sequence. Construction extracts the raw
 pointer from the initial Context, forgets that owning wrapper, and creates
