@@ -57,9 +57,7 @@ pub(super) fn classify_ahb_sampling_path(
         return Err(AhbFormatError::MissingSampledImageFeature);
     }
     if properties.external_format != 0 {
-        return Ok(AhbSamplingPath::ExternalYcbcr(
-            properties.external_format,
-        ));
+        return Ok(AhbSamplingPath::ExternalYcbcr(properties.external_format));
     }
     if properties.format == ash::vk::Format::UNDEFINED {
         return Err(AhbFormatError::UndefinedConcreteFormat);
