@@ -1,6 +1,7 @@
 name: Android Vulkan HAL compile probe
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/zero-copy-layer-2-android-ahb-prototype
