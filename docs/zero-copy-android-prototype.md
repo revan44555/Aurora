@@ -310,17 +310,23 @@ initialized on that context must therefore be freed before that context is
 freed, including on the open-error path. A guard created only after
 `open_as()` returns cannot meet this requirement.
 
-The wrapper source exposes an unsafe `Context::wrap(raw, owner)`
-constructor, and its `owner` value controls whether the wrapper itself
-frees the raw codec context. One possible ownership design is a dedicated
-owner that retains the raw `AVCodecContext *`, wraps it with the wrapper's
-non-freeing owner mode, and is responsible for both
-`av_mediacodec_default_free()` and `avcodec_free_context()`. The owner
-must outlive the opened decoder, run helper cleanup before freeing the
-codec context, and also cover every error between allocation, helper init,
-and decoder open. This design still needs an Android compile and
-failure-injection tests before it is accepted; do not implement it by
-copying or transmuting wrapper-private fields.
+The pinned wrapper's `Context::wrap(raw, owner)` API needs a precise
+interpretation: in the resolved source, `owner` is `Option<()>`, not a
+user-defined owner object. `None` makes `Context::drop` call
+`avcodec_free_context()`; `Some(())` suppresses that automatic free.
+It therefore cannot itself hold a custom RAII owner. A viable design to
+evaluate is an outer `SurfaceCodecOwner` that owns the raw
+`AVCodecContext *` and MediaCodec helper state, while the wrapper is
+constructed around the same pointer with `Context::wrap(raw, Some(()))`.
+The outer owner must outlive the opened decoder and explicitly drop that
+decoder wrapper before calling helper cleanup and then
+`avcodec_free_context()`. On an open error, the consumed wrapper drops
+without freeing the raw context, leaving the outer owner able to perform
+the same cleanup sequence. This requires careful single-owner construction:
+extract the raw pointer from the initial Context, prevent that original
+wrapper from freeing it, and create exactly one non-freeing wrapper.
+The design still needs an Android compile and failure-injection tests;
+do not copy or transmute wrapper-private fields.
 
 For each received surface frame, obtain the `AVFrame *` through the
 wrapper's raw accessor, validate that the format is the expected
@@ -379,3 +385,53 @@ only from the public header:
 - https://ffmpeg.org/doxygen/8.1/mediacodec_8c_source.html
 - https://ffmpeg.org/doxygen/8.1/mediacodec_8h_source.html
 - https://ffmpeg.org/doxygen/8.1/mediacodecdec_common_8c_source.html
+
+
+## Wrapper ownership decision — clarified
+
+A follow-up inspection of the pinned wrapper's current source clarified
+that `Context::wrap` does not accept an arbitrary owner object. Its
+internal owner marker is `Option<()>`; the only supported ownership
+switch is whether the wrapper frees the codec context on drop:
+
+- `Context::wrap(raw, None)`: wrapper frees the raw context.
+- `Context::wrap(raw, Some(()))`: wrapper does not free the raw context.
+
+This is still sufficient to design a separate outer owner, but not to
+embed that owner inside the wrapper. The intended ownership graph for a
+future isolated Surface decoder is:
+
+```text
+SurfaceCodecOwner
+  ├── raw AVCodecContext*
+  ├── MediaCodec helper state: Allocated / Initialized / Freed
+  └── Option<decoder::Video> (non-freeing Context wrapper)
+```
+
+Its explicit teardown order must be:
+
+1. Stop packet submission and drain or invalidate outstanding MediaCodec
+   output tokens.
+2. Drop the opened `decoder::Video` wrapper. Its internal Context uses
+   `Some(())`, so this must not free the raw codec context.
+3. If helper state is `Initialized`, call
+   `av_mediacodec_default_free(raw_context)` while the context is alive.
+   If initialization failed while state is only `Allocated`, release the
+   unattached helper with `av_free()` instead.
+4. Call `avcodec_free_context()` exactly once.
+5. Mark the owner as `Freed`.
+
+The same outer owner remains alive across `open_as()`. Since that call
+consumes the non-freeing wrapper, both success and failure leave raw
+context destruction under the outer owner's control. On failure, the
+temporary decoder wrapper can be dropped safely before the outer owner
+cleans up. On success, the owner stores the opened decoder and controls
+its drop order.
+
+This remains a design candidate, not implemented code. Before accepting
+it, prove the pointer transfer cannot double-free or leak, verify the
+exact `Context::wrap` signature in the locked crate source, and add
+failure-injection tests for allocation, helper initialization, codec
+open, frame receive, flush, and normal teardown. JNI cleanup must also
+run on a thread where FFmpeg can obtain a valid JNI environment. No
+Android build or runtime test has yet established that condition.
