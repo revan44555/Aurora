@@ -468,3 +468,47 @@ Source references:
 - https://www.ffmpeg.org/doxygen/8.1/mediacodecdec__common_8c_source.html
 - https://ffmpeg.org/doxygen/8.1/mediacodecdec_8c_source.html
 - https://ffmpeg.org/doxygen/8.1/mediacodec_8c_source.html
+
+## Kotlin ImageReader and JNI Surface bridge contract
+
+The current Android bridge does not accept a `Surface`: `NativeContext.init(Context)`
+only stores the application context for `ndk-context`. `JNI_OnLoad` registers
+the Java VM with FFmpeg, but that is not a Surface transport mechanism.
+Do not overload the application-context initializer with decoder state.
+
+The first Surface prototype needs a separate, explicit bridge whose contract
+is tied to one decoder generation:
+
+- Kotlin creates and strongly retains an `ImageReader` for the complete
+  decoder session. Retaining only `ImageReader.surface` is insufficient:
+  Android documents the returned Surface as a weak reference to its parent
+  reader.
+- Create the reader with `ImageFormat.PRIVATE`,
+  `HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE`, and a small bounded `maxImages`.
+  The five-argument `ImageReader.newInstance(width, height, format,
+  maxImages, usage)` overload is API 29, matching this app's minSdk.
+- `PRIVATE` images intentionally expose no CPU planes. The consumer must
+  use `Image.hardwareBuffer` / the NDK HardwareBuffer path, not `getPlanes()`.
+- `acquireLatestImage()` needs `maxImages >= 2` to discard stale queued
+  frames effectively. The total acquired-but-not-closed images must remain
+  below the reader limit; the GPU consumer owns each acquired Image until
+  its completion fence signals.
+- A native open call must receive the Surface while its JNI reference is
+  valid. `av_mediacodec_default_init()` creates FFmpeg's own global Surface
+  reference; avoid an unnecessary second long-lived global reference.
+- Teardown order is strict: stop packet submission; stop/drain the decoder
+  and release FFmpeg's Surface reference; wait for GPU use of outstanding
+  Images/AHardwareBuffers to finish; close acquired Images; then close the
+  ImageReader and its Surface.
+- Each acquired Image must be associated with a decoder generation and
+  presentation timestamp. A late callback from a closed generation is
+  discarded, never matched to a new seek position by timestamp alone.
+
+Implementation boundary: add the Kotlin ImageReader owner and native Surface
+open/close bridge together with the dedicated Surface decoder owner. Do not
+add a standalone ImageReader class that no decoder can consume, or a
+JNI-global-reference registry with no deterministic release path. The
+Surface bridge should remain opt-in and leave the existing UniFFI CPU-frame
+API untouched.
+
+Android reference: https://developer.android.com/reference/android/media/ImageReader
