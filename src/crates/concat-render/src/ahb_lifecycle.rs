@@ -37,7 +37,6 @@ impl LeaseState {
     }
 }
 
-
 /// Monotonic identity for one decoder/surface session. A seek, flush, or
 /// software fallback advances the generation so delayed producer callbacks
 /// from the previous session cannot be paired with newly decoded frames.
@@ -73,7 +72,6 @@ impl GenerationGate {
 #[cfg(test)]
 mod tests {
     use super::{GenerationGate, LeaseState};
-
 
     #[test]
     fn current_generation_accepts_its_own_callbacks() {
