@@ -1,6 +1,7 @@
 package io.github.artcraftandroid.capcraft
 
 import android.content.Context
+import android.hardware.HardwareBuffer
 import android.view.Surface
 
 /**
@@ -25,6 +26,12 @@ object NativeContext {
 
     @JvmStatic
     external fun surfaceClose(handle: Long)
+
+    @JvmStatic
+    external fun surfaceHardwareBufferAcquire(buffer: HardwareBuffer): Long
+
+    @JvmStatic
+    external fun surfaceHardwareBufferRelease(handle: Long)
 
     fun start(context: Context) {
         System.loadLibrary("capcraft_android")
