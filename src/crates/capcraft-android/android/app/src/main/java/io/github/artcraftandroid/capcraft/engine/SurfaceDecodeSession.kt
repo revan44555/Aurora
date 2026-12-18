@@ -43,6 +43,19 @@ class SurfaceDecodeSession(
 ) : Closeable {
     private data class ImageKey(val epoch: Long, val timestampNs: Long)
 
+    class HardwareBufferLease internal constructor(
+        private val nativeHandle: Long,
+    ) : Closeable {
+        private val released = AtomicBoolean(false)
+
+        /** The native AHardwareBuffer reference is independent of its Image. */
+        override fun close() {
+            if (released.compareAndSet(false, true)) {
+                NativeContext.surfaceHardwareBufferRelease(nativeHandle)
+            }
+        }
+    }
+
     class FrameLease internal constructor(
         val image: Image,
         /** Monotonic ImageReader/decoder session generation. */
@@ -54,11 +67,34 @@ class SurfaceDecodeSession(
         val surfaceTimestampNs: Long,
         private val release: () -> Unit,
     ) : Closeable {
-        private val released = AtomicBoolean(false)
+        private val leaseLock = Any()
+        private var released = false
+
+        /**
+         * Takes an independent native AHardwareBuffer reference. The returned
+         * lease must be closed after Vulkan has finished using the allocation;
+         * closing this frame lease will not invalidate that native reference.
+         */
+        fun acquireHardwareBuffer(): HardwareBufferLease = synchronized(leaseLock) {
+            check(!released) { "The frame lease is already closed." }
+            val buffer = image.hardwareBuffer
+                ?: throw IllegalStateException("The Image has no HardwareBuffer.")
+            val handle = NativeContext.surfaceHardwareBufferAcquire(buffer)
+            check(handle != 0L) { "The native AHardwareBuffer reference could not be acquired." }
+            HardwareBufferLease(handle)
+        }
 
         /** The caller must close this lease only after GPU use has completed. */
         override fun close() {
-            if (released.compareAndSet(false, true)) {
+            val shouldRelease = synchronized(leaseLock) {
+                if (released) {
+                    false
+                } else {
+                    released = true
+                    true
+                }
+            }
+            if (shouldRelease) {
                 try {
                     image.close()
                 } finally {
