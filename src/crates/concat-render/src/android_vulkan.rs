@@ -42,6 +42,10 @@ struct NativeAhbDescriptor {
     reserved1: u64,
 }
 
+// Keep the FFI layout pinned to the 40-byte NDK AHardwareBuffer_Desc ABI.
+const _: () = assert!(std::mem::size_of::<NativeAhbDescriptor>() == 40);
+const _: () = assert!(std::mem::align_of::<NativeAhbDescriptor>() == 8);
+
 #[link(name = "android")]
 unsafe extern "C" {
     fn AHardwareBuffer_describe(
