@@ -50,6 +50,12 @@ pub(super) enum AhbFormatError {
 pub(super) fn classify_ahb_sampling_path(
     properties: &AhbProperties,
 ) -> Result<AhbSamplingPath, AhbFormatError> {
+    // Vulkan requires format == UNDEFINED whenever externalFormat is non-zero.
+    // Reject inconsistent metadata rather than creating an image with an
+    // ambiguous VkFormat / VkExternalFormatANDROID pair.
+    if properties.external_format != 0 && properties.format != ash::vk::Format::UNDEFINED {
+        return Err(AhbFormatError::ExternalFormatWithConcreteVkFormat);
+    }
     if !properties
         .format_features
         .contains(ash::vk::FormatFeatureFlags::SAMPLED_IMAGE)
@@ -290,6 +296,14 @@ mod tests {
     fn external_format_requires_ycbcr_path() {
         let result = classify_ahb_sampling_path(&properties(ash::vk::Format::UNDEFINED, 42));
         assert_eq!(result, Ok(AhbSamplingPath::ExternalYcbcr(42)));
+    }
+
+    #[test]
+    fn external_format_with_concrete_vk_format_is_rejected() {
+        assert_eq!(
+            classify_ahb_sampling_path(&properties(ash::vk::Format::R8G8B8A8_UNORM, 42)),
+            Err(AhbFormatError::ExternalFormatWithConcreteVkFormat)
+        );
     }
 
     #[test]
