@@ -732,7 +732,10 @@ let hal_device = unsafe {
         &adapter.limits(),
         &wgpu::MemoryHints::Performance,
         Some(Box::new(|args| {
-            for extension in [ahb, foreign] {
+            for extension in [
+                ash::android::external_memory_android_hardware_buffer::NAME,
+                ash::ext::queue_family_foreign::NAME,
+            ] {
                 if !args.extensions.contains(&extension) {
                     args.extensions.push(extension);
                 }
