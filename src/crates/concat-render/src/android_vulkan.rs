@@ -111,6 +111,45 @@ pub(super) struct AhbProperties {
     pub y_chroma_offset: ash::vk::ChromaLocation,
 }
 
+/// Allocation parameters validated against the importing physical device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct AhbImportRequirements {
+    pub allocation_size: ash::vk::DeviceSize,
+    pub memory_type_index: u32,
+}
+
+/// Why Vulkan's queried allocation metadata cannot be used for an import.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AhbImportRequirementsError {
+    EmptyAllocation,
+    NoCompatibleMemoryType,
+    MemoryTypeIndexOutOfRange,
+}
+
+/// Selects one memory type permitted by the AHB query and physical device.
+///
+/// Vulkan's AHB query returns the authoritative memory type bitmask. No
+/// additional memory property flags are required for an imported AHB.
+fn prepare_ahb_import(
+    properties: &AhbProperties,
+    physical_device_memory_type_count: u32,
+) -> Result<AhbImportRequirements, AhbImportRequirementsError> {
+    if properties.allocation_size == 0 {
+        return Err(AhbImportRequirementsError::EmptyAllocation);
+    }
+    if properties.memory_type_bits == 0 {
+        return Err(AhbImportRequirementsError::NoCompatibleMemoryType);
+    }
+    let memory_type_index = properties.memory_type_bits.trailing_zeros();
+    if memory_type_index >= physical_device_memory_type_count {
+        return Err(AhbImportRequirementsError::MemoryTypeIndexOutOfRange);
+    }
+    Ok(AhbImportRequirements {
+        allocation_size: properties.allocation_size,
+        memory_type_index,
+    })
+}
+
 /// Sampling route selected from the format metadata returned by Vulkan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AhbSamplingPath {
@@ -434,6 +473,50 @@ mod tests {
         };
         assert_eq!(validate_ahb_descriptor(descriptor), Ok(descriptor));
         assert_eq!(descriptor.stride, 2048);
+    }
+
+
+    #[test]
+    fn ahb_import_uses_first_compatible_memory_type() {
+        let properties = properties(ash::vk::Format::R8G8B8A8_UNORM, 0);
+        let requirements = prepare_ahb_import(&properties, 8).expect("compatible memory type");
+        assert_eq!(
+            requirements,
+            AhbImportRequirements {
+                allocation_size: 4096,
+                memory_type_index: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn ahb_import_rejects_zero_allocation_size() {
+        let mut properties = properties(ash::vk::Format::R8G8B8A8_UNORM, 0);
+        properties.allocation_size = 0;
+        assert_eq!(
+            prepare_ahb_import(&properties, 8),
+            Err(AhbImportRequirementsError::EmptyAllocation)
+        );
+    }
+
+    #[test]
+    fn ahb_import_rejects_empty_memory_type_mask() {
+        let mut properties = properties(ash::vk::Format::R8G8B8A8_UNORM, 0);
+        properties.memory_type_bits = 0;
+        assert_eq!(
+            prepare_ahb_import(&properties, 8),
+            Err(AhbImportRequirementsError::NoCompatibleMemoryType)
+        );
+    }
+
+    #[test]
+    fn ahb_import_rejects_memory_type_outside_device_limit() {
+        let mut properties = properties(ash::vk::Format::R8G8B8A8_UNORM, 0);
+        properties.memory_type_bits = 1 << 7;
+        assert_eq!(
+            prepare_ahb_import(&properties, 7),
+            Err(AhbImportRequirementsError::MemoryTypeIndexOutOfRange)
+        );
     }
 
     #[test]
