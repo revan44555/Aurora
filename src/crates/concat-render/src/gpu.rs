@@ -1082,7 +1082,7 @@ impl WgpuCompositor {
             // Android Vulkan first tries the AHB-capable HAL bootstrap. If
             // the driver lacks either extension or HAL adoption fails, retain
             // the established high-level wgpu device path unchanged.
-            #[cfg(target_os = "android")]
+            #[cfg(all(target_os = "android", feature = "android-ahb-prototype"))]
             let hal_opened = if info.backend == wgpu::Backend::Vulkan
                 && info.device_type != wgpu::DeviceType::Cpu
             {
@@ -1090,7 +1090,7 @@ impl WgpuCompositor {
             } else {
                 None
             };
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(all(target_os = "android", feature = "android-ahb-prototype")))]
             let hal_opened: Option<(wgpu::Device, wgpu::Queue)> = None;
 
             let (device, queue) = match hal_opened {
