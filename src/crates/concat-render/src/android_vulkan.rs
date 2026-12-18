@@ -54,16 +54,15 @@ pub(super) unsafe fn query_ahb_properties(
     };
     let ahb_extension = ash::android::external_memory_android_hardware_buffer::NAME;
     if !hal_device
-        .device
         .enabled_device_extensions()
         .contains(&ahb_extension)
     {
         return Err(AhbQueryError::ExtensionNotEnabled);
     }
 
-    let extension = ash::android::external_memory_android_hardware_buffer::Device::load(
-        hal_device.device.shared_instance().raw_instance(),
-        hal_device.device.raw_device(),
+    let extension = ash::android::external_memory_android_hardware_buffer::Device::new(
+        hal_device.shared_instance().raw_instance(),
+        hal_device.raw_device(),
     );
     let mut format_properties = ash::vk::AndroidHardwareBufferFormatPropertiesANDROID::default();
     let mut properties = ash::vk::AndroidHardwareBufferPropertiesANDROID::default()
