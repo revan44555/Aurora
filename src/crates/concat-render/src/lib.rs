@@ -19,6 +19,8 @@
 //! the oracle the GPU's parity suite checks it against.
 
 pub mod compositor;
+#[cfg(target_os = "android")]
+mod android_vulkan;
 pub mod gpu;
 pub mod metrics;
 pub mod plan;
