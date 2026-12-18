@@ -59,9 +59,13 @@ jobs:
         working-directory: src
         run: rustfmt --check crates/concat-render/src/android_vulkan.rs
 
-      - name: Cross-compile concat-render for Android arm64
+      - name: Cross-compile default concat-render for Android arm64 (AHB disabled)
         working-directory: src
         run: cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-render
+
+      - name: Cross-compile experimental AHB feature for Android arm64
+        working-directory: src
+        run: cargo ndk -t arm64-v8a --platform 29 check --locked --tests -p concat-render --features concat-render/android-ahb-prototype
 
       - name: Record validation identity
         if: always()
