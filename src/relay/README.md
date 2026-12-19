@@ -60,7 +60,9 @@ Both keys are 64 lowercase hex characters made by the phone. Anything else is a 
   memory, so after a restart the first phone to reconnect claims it again.
 - Requests over 64 KB, phone frames over 256 KB, and more than 60 requests in 10 seconds per
   connector key are refused. A call the phone does not answer in 30 seconds fails.
-- The phone's tool list and answers are checked for shape and size before Claude sees them.
+- The phone's tool list and answers are checked for shape and size before Claude sees them: up to 32
+  tools, 8,000 characters of schema each, text answers of up to 100,000 characters, and JPEG or PNG
+  pictures of up to 200,000 base64 characters.
 - Logs hold a short, one-way tag of the connector key, never the key, the address or any content.
 - Whoever has the connector address can call the phone's tools while it is connected. In Aurora,
   **Reset pairing** makes a new address and the old one stops working at once.
@@ -70,7 +72,7 @@ Both keys are 64 lowercase hex characters made by the phone. Anything else is a 
 ```
 cd src/relay
 npm ci
-npm test            # 18 tests, no network needed
+npm test            # 20 tests, no network needed
 PORT=8080 npm start
 ```
 

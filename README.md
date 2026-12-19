@@ -122,7 +122,7 @@
 ## Optional: AI assistant access
 
 Aurora is a local app, and everything above works with no internet. Two optional features, both
-**off by default** and read-only, let an AI assistant list your projects:
+**off by default**, let an AI assistant read your projects, look at video frames and read logs, and (behind a separate switch, with backups) edit projects. See [docs/ai-tools.md](docs/ai-tools.md):
 
 - **USB (MCP server):** a server on the phone's `127.0.0.1`, reached from a computer with `adb`. See [docs/ai-assistant-mcp.md](docs/ai-assistant-mcp.md).
 - **Cloud link:** the phone connects out to a small relay you host yourself, so Claude's custom connectors can reach it. This is the one feature that needs the internet. See [docs/cloud-link.md](docs/cloud-link.md) and [src/relay](src/relay/README.md).

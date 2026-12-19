@@ -20,6 +20,10 @@ const MAX_BODY_BYTES = 64 * 1024; // one MCP request from Claude
 const MAX_FRAME_BYTES = 256 * 1024; // one message from the phone
 const MAX_DEVICES = 1000;
 const MAX_TOOLS = 32;
+const MAX_SCHEMA_CHARS = 8_000; // one tool's input schema, as JSON
+const MAX_IMAGE_CHARS = 200_000; // one picture's base64 text
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const HEARTBEAT_MS = 25_000;
 const RATE_WINDOW_MS = 10_000;
 const RATE_LIMIT = 60; // requests per window, per connectorKey
@@ -53,13 +57,15 @@ function sanitizeTools(tools) {
   const clean = [];
   for (const tool of tools) {
     if (!tool || typeof tool.name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(tool.name)) return null;
+    const schema =
+      tool.inputSchema && typeof tool.inputSchema === 'object' && !Array.isArray(tool.inputSchema)
+        ? tool.inputSchema
+        : { type: 'object' };
+    if (JSON.stringify(schema).length > MAX_SCHEMA_CHARS) return null;
     const entry = {
       name: tool.name,
       description: typeof tool.description === 'string' ? tool.description.slice(0, 2000) : '',
-      inputSchema:
-        tool.inputSchema && typeof tool.inputSchema === 'object' && !Array.isArray(tool.inputSchema)
-          ? tool.inputSchema
-          : { type: 'object' },
+      inputSchema: schema,
     };
     if (tool.annotations && typeof tool.annotations === 'object' && !Array.isArray(tool.annotations)) {
       entry.annotations = tool.annotations;
@@ -73,8 +79,20 @@ function sanitizeContent(content) {
   if (!Array.isArray(content) || content.length === 0 || content.length > 20) return null;
   const clean = [];
   for (const item of content) {
-    if (!item || item.type !== 'text' || typeof item.text !== 'string' || item.text.length > 100_000) return null;
-    clean.push({ type: 'text', text: item.text });
+    if (item?.type === 'text' && typeof item.text === 'string' && item.text.length <= 100_000) {
+      clean.push({ type: 'text', text: item.text });
+    } else if (
+      item?.type === 'image' &&
+      IMAGE_TYPES.has(item.mimeType) &&
+      typeof item.data === 'string' &&
+      item.data.length > 0 &&
+      item.data.length <= MAX_IMAGE_CHARS &&
+      BASE64.test(item.data)
+    ) {
+      clean.push({ type: 'image', data: item.data, mimeType: item.mimeType });
+    } else {
+      return null;
+    }
   }
   return clean;
 }

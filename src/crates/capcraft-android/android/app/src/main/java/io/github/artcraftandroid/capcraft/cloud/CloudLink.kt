@@ -2,9 +2,9 @@ package io.github.artcraftandroid.capcraft.cloud
 
 import android.content.Context
 import android.util.Log
-import io.github.artcraftandroid.capcraft.mcp.LIMIT_DESCRIPTION
-import io.github.artcraftandroid.capcraft.mcp.LIST_PROJECTS_DESCRIPTION
-import io.github.artcraftandroid.capcraft.mcp.projectsJson
+import io.github.artcraftandroid.capcraft.agent.AgentTools
+import io.github.artcraftandroid.capcraft.agent.ToolPart
+import io.github.artcraftandroid.capcraft.agent.ToolResult
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -21,11 +21,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -46,7 +44,8 @@ enum class CloudStatus { Off, Connecting, Connected }
  *
  * While on, the phone keeps one WebSocket open to `<relay>/device/<connectorKey>`, proving itself
  * with `deviceKey`. The relay forwards Claude's tool calls down that socket and the answers come
- * back up it. Read-only, and only the tools in [TOOLS]. It runs inside the app's process, so keep
+ * back up it. It offers the tools in AgentTools: reading ones always, and editing ones only once
+ * the user has switched on "Let AI edit projects". It runs inside the app's process, so keep
  * Aurora open while it is in use.
  */
 object CloudLink {
@@ -57,12 +56,10 @@ object CloudLink {
     private const val KEY_DEVICE = "cloud_device_key"
     private const val KEY_CONNECTOR = "cloud_connector_key"
     private const val MAX_FRAME_CHARS = 256 * 1024
+    private const val MAX_REPLY_CHARS = 240_000
     private const val KEEP_ALIVE_MS = 5 * 60 * 1000L
     private const val FIRST_RETRY_MS = 2_000L
     private const val LAST_RETRY_MS = 60_000L
-
-    /** The only tools the relay may ask for, whatever it sends. */
-    private val TOOLS = setOf("list_projects")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
@@ -214,42 +211,7 @@ object CloudLink {
     private fun helloMessage(): String = buildJsonObject {
         put("type", "hello")
         put("version", 1)
-        put(
-            "tools",
-            buildJsonArray {
-                add(
-                    buildJsonObject {
-                        put("name", "list_projects")
-                        put("description", LIST_PROJECTS_DESCRIPTION)
-                        put(
-                            "inputSchema",
-                            buildJsonObject {
-                                put("type", "object")
-                                put(
-                                    "properties",
-                                    buildJsonObject {
-                                        put(
-                                            "limit",
-                                            buildJsonObject {
-                                                put("type", "integer")
-                                                put("description", LIMIT_DESCRIPTION)
-                                            },
-                                        )
-                                    },
-                                )
-                            },
-                        )
-                        put(
-                            "annotations",
-                            buildJsonObject {
-                                put("readOnlyHint", true)
-                                put("openWorldHint", false)
-                            },
-                        )
-                    },
-                )
-            },
-        )
+        put("tools", buildJsonArray { AgentTools.all.forEach { add(it.listing()) } })
     }.toString()
 
     /** Runs one call the relay forwarded and sends the answer back on the same socket. */
@@ -261,41 +223,39 @@ object CloudLink {
         }
         if (message["type"]?.jsonPrimitive?.contentOrNull != "call") return
         val id = message["id"]?.jsonPrimitive?.contentOrNull ?: return
-        val tool = message["tool"]?.jsonPrimitive?.contentOrNull
-        val arguments = message["arguments"] as? JsonObject
+        val tool = message["tool"]?.jsonPrimitive?.contentOrNull ?: ""
+        val arguments = message["arguments"] as? JsonObject ?: JsonObject(emptyMap())
 
-        var failed = false
-        val text = when {
-            tool !in TOOLS -> {
-                failed = true
-                "Aurora has no tool by that name."
-            }
-            else -> try {
-                projectsJson(app, (arguments?.get("limit") as? JsonPrimitive)?.intOrNull ?: 0)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failed = true
-                "Aurora could not read its projects."
-            }
-        }
-        socket.send(
-            buildJsonObject {
-                put("type", "result")
-                put("id", id)
-                put("isError", failed)
-                put(
-                    "content",
-                    buildJsonArray {
-                        add(
-                            buildJsonObject {
-                                put("type", "text")
-                                put("text", text)
-                            },
-                        )
-                    },
-                )
-            }.toString(),
-        )
+        var reply = resultMessage(id, AgentTools.call(app, tool, arguments))
+        if (reply.length > MAX_REPLY_CHARS) reply = resultMessage(id, ToolResult.error("The answer was too large to send."))
+        socket.send(reply)
     }
+
+    private fun resultMessage(id: String, result: ToolResult): String = buildJsonObject {
+        put("type", "result")
+        put("id", id)
+        put("isError", result.isError)
+        put(
+            "content",
+            buildJsonArray {
+                for (part in result.parts) {
+                    add(
+                        buildJsonObject {
+                            when (part) {
+                                is ToolPart.Text -> {
+                                    put("type", "text")
+                                    put("text", part.text)
+                                }
+                                is ToolPart.Image -> {
+                                    put("type", "image")
+                                    put("data", part.base64)
+                                    put("mimeType", part.mimeType)
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    }.toString()
 }

@@ -187,7 +187,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun open(incoming: List<Uri>, then: String? = null) {
         if (session != null) return
         viewModelScope.launch {
-            val opened = withContext(Threads.commands) { runCatching { MobileSession.open(path) } }
+            val opened = withContext(Threads.commands) {
+                io.github.artcraftandroid.capcraft.agent.HeadlessEditor.editorOpening(path)
+                runCatching { MobileSession.open(path) }.onFailure {
+                    io.github.artcraftandroid.capcraft.agent.HeadlessEditor.editorClosed(path)
+                }
+            }
             opened.onFailure { fail(it); return@launch }
             val s = opened.getOrThrow()
             session = s
@@ -1133,6 +1138,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 }
                 runCatching { clearPlayback() }
                 s.destroy()
+                io.github.artcraftandroid.capcraft.agent.HeadlessEditor.editorClosed(path)
             }
         }
         return result.fold(
@@ -1180,6 +1186,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 cleanupStep("save") { s.save() }
                 cleanupStep("clear_playback") { clearPlayback() }
                 cleanupStep("destroy") { s.destroy() }
+                io.github.artcraftandroid.capcraft.agent.HeadlessEditor.editorClosed(path)
                 io.github.artcraftandroid.capcraft.ui.common.LastSession.closed(getApplication())
                 diagnosticEvent("editor.cleanup_finished", "session_present=true")
             }

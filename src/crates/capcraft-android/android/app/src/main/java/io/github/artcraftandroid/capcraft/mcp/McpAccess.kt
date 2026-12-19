@@ -2,9 +2,9 @@ package io.github.artcraftandroid.capcraft.mcp
 
 import android.content.Context
 import android.util.Log
-import io.github.artcraftandroid.capcraft.CapCraftApplication
-import io.github.artcraftandroid.capcraft.core.listProjects as listSavedProjects
-import io.github.artcraftandroid.capcraft.engine.Threads
+import io.github.artcraftandroid.capcraft.agent.AgentTools
+import io.github.artcraftandroid.capcraft.agent.ToolPart
+import io.github.artcraftandroid.capcraft.agent.ToolResult
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -21,6 +21,8 @@ import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
 import io.modelcontextprotocol.kotlin.sdk.server.mcpStreamableHttp
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
+import io.modelcontextprotocol.kotlin.sdk.types.ContentBlock
+import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
@@ -37,12 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The Me > Settings switch for the MCP server. Off until the user turns it on. While on, an MCP
@@ -124,11 +121,6 @@ object McpAccess {
     }
 }
 
-/** The words an assistant sees for the one tool, shared by the USB server and the cloud link. */
-internal const val LIST_PROJECTS_DESCRIPTION = "Lists the video projects saved in Aurora, most recently edited first. " +
-    "Each has a name, a length in seconds and the time it last changed. Read-only."
-internal const val LIMIT_DESCRIPTION = "How many projects to return, 1 to 50. Omit or pass 0 for 10."
-
 private class TokenGuardConfig {
     var token: String = ""
 }
@@ -157,39 +149,25 @@ private fun createServer(app: Context): Server {
         Implementation(name = "aurora", version = "1"),
         ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
     )
-    server.addTool(
-        name = "list_projects",
-        description = LIST_PROJECTS_DESCRIPTION,
-        inputSchema = ToolSchema(
-            properties = buildJsonObject {
-                putJsonObject("limit") {
-                    put("type", "integer")
-                    put("description", LIMIT_DESCRIPTION)
-                }
-            },
-        ),
-        toolAnnotations = ToolAnnotations(readOnlyHint = true, openWorldHint = false),
-    ) { request ->
-        val limit = (request.arguments?.get("limit") as? JsonPrimitive)?.intOrNull ?: 0
-        CallToolResult(content = listOf(TextContent(projectsJson(app, limit))))
+    for (tool in AgentTools.all) {
+        server.addTool(
+            name = tool.name,
+            description = tool.description,
+            inputSchema = ToolSchema(properties = tool.properties, required = tool.required.ifEmpty { null }),
+            toolAnnotations = ToolAnnotations(readOnlyHint = !tool.edits, openWorldHint = false),
+        ) { request ->
+            AgentTools.call(app, tool.name, request.arguments ?: JsonObject(emptyMap())).toSdk()
+        }
     }
     return server
 }
 
-internal suspend fun projectsJson(app: Context, limit: Int): String {
-    val application = app.applicationContext as CapCraftApplication
-    application.engine.await().getOrElse { throw IllegalStateException("Aurora could not start its editing engine") }
-    val count = if (limit <= 0) 10 else limit.coerceAtMost(50)
-    val projects = withContext(Threads.commands) { runCatching { listSavedProjects() }.getOrDefault(emptyList()) }
-    return buildJsonArray {
-        for (project in projects.take(count)) {
-            add(
-                buildJsonObject {
-                    put("name", project.name)
-                    put("durationSeconds", project.durationUs / 1_000_000.0)
-                    put("modifiedMs", project.modifiedMs)
-                },
-            )
+private fun ToolResult.toSdk(): CallToolResult = CallToolResult(
+    content = parts.map<ToolPart, ContentBlock> { part ->
+        when (part) {
+            is ToolPart.Text -> TextContent(part.text)
+            is ToolPart.Image -> ImageContent(part.base64, part.mimeType)
         }
-    }.toString()
-}
+    },
+    isError = isError,
+)

@@ -65,10 +65,11 @@
 
 ### P4 — Optional AI assistant access
 
-- [x] USB MCP server (Me > Settings), read-only `list_projects`, bearer token, `127.0.0.1` only. Not yet verified on a device.
-- [x] Cloud link: relay (`src/relay`, 18 passing tests) and phone client, off by default, read-only. Compiles and passes unit tests in the Release workflow; R8 release build (one missing-class rule added), a phone and a real Claude custom connector still to verify.
+- [x] USB MCP server (Me > Settings), bearer token, `127.0.0.1` only. Not yet verified on a device.
+- [x] Cloud link: relay (`src/relay`, 20 passing tests, pictures included) and phone client, off by default, read-only. Compiles and passes unit tests in the Release workflow; R8 release build (one missing-class rule added), a phone and a real Claude custom connector still to verify.
+- [x] One shared tool list for both doors (`docs/ai-tools.md`): timeline, video frames, logs; project and clip editing behind "Let AI edit projects" with backups. Type-checked against stubs and unit-tested on the JVM; each editing tool and `get_frame` still to try on a phone.
 - [ ] Foreground service so the link survives backgrounding.
-- [ ] Tools that act on a project, each with an in-app confirmation. Needs editor state exposed first.
+- [ ] Export, effects, transitions, captions and adding media from the link.
 
 ## Validation gates
 

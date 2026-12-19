@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.artcraftandroid.capcraft.R
+import io.github.artcraftandroid.capcraft.agent.AgentPermissions
 import io.github.artcraftandroid.capcraft.appfunctions.AgentAccess
 import io.github.artcraftandroid.capcraft.cloud.CloudLink
 import io.github.artcraftandroid.capcraft.cloud.CloudStatus
@@ -103,6 +104,7 @@ import io.github.artcraftandroid.capcraft.core.duplicateProject
 import io.github.artcraftandroid.capcraft.core.listProjects
 import io.github.artcraftandroid.capcraft.core.renameProject
 import io.github.artcraftandroid.capcraft.engine.Threads
+import io.github.artcraftandroid.capcraft.engine.redactLog
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -1261,6 +1263,7 @@ private fun SettingsScreen(
     var agentSupported by remember { mutableStateOf(false) }
     var agentOn by remember { mutableStateOf(AgentAccess.isOn(context)) }
     var mcpOn by remember { mutableStateOf(McpAccess.isOn(context)) }
+    var aiEdit by remember { mutableStateOf(AgentPermissions.canEdit(context)) }
     var cloudOn by remember { mutableStateOf(CloudLink.isOn(context)) }
     var relayAddress by remember { mutableStateOf(CloudLink.relayUrl(context).orEmpty()) }
     var showRelayDialog by remember { mutableStateOf(false) }
@@ -1287,6 +1290,10 @@ private fun SettingsScreen(
                 scope.launch { if (McpAccess.set(context, want)) mcpOn = want }
             }
             if (mcpOn) SettingRow(stringResource(R.string.settings_mcp_token), null) { copyMcpToken(context) }
+            SettingSwitchRow(stringResource(R.string.settings_ai_edit), stringResource(R.string.settings_ai_edit_desc), aiEdit) { want ->
+                AgentPermissions.setCanEdit(context, want)
+                aiEdit = want
+            }
             SettingSwitchRow(stringResource(R.string.settings_cloud_link), stringResource(R.string.settings_cloud_link_desc), cloudOn) { want ->
                 // no relay address yet: ask for it first, then switch on
                 if (want && relayAddress.isEmpty()) {
@@ -1540,32 +1547,6 @@ private fun LogsScreen(onBack: () -> Unit) {
         }
     }
     notice?.let { Toast(it) { notice = null } }
-}
-
-private fun redactLog(raw: String): String {
-    var safe = raw
-    val rules = listOf(
-        // Credentials: cover Authorization headers, Bearer/Basic schemes, quoted JSON values
-        // and common secret names without hiding ordinary diagnostic messages.
-        Regex("""(?i)\b(?:authorization|proxy-authorization)\s*[:=]\s*(?:"[^"]*"|'[^']*'|Bearer\s+\S+|Basic\s+\S+|[^\s,;}]+)""") to "authorization: [credential redacted]",
-        Regex("""(?i)\b(?:cookie|set-cookie)\s*[:=]\s*[^\r\n]+""") to "[cookie redacted]",
-        Regex("""(?i)\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|client[_-]?secret|api[_-]?key|secret[_-]?key|private[_-]?key)\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;}]+)""") to "[credential redacted]",
-        // Sensitive URL parameters can appear inside otherwise useful endpoint diagnostics.
-        // JWT-shaped values are credentials even when the log does not label them.
-        Regex("""\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b""") to "[token redacted]",
-        // Content URIs and file URIs often contain provider IDs or private media names.
-        Regex("""(?i)\b(?:content|file)://[^\s"'<>]+""") to "[private URI]",
-        // User media locations are private; keep source/build paths such as /capcraft/... intact.
-        Regex("""(?i)/(?:storage/emulated/\d+|sdcard|mnt/media_rw)/[^\s"'<>),;]+""") to "[private media path]",
-        Regex("""(?i)/(?:data/user/\d+|data/user_de/\d+|data/data)/[^/\s"'<>),;]+(?:/[^\s"'<>),;]*)?""") to "[app-private path]",
-        Regex("""(?:/home/|/Users/)[^/\s"'<>]+""") to "[user home]",
-        // Personal contact information.
-        Regex("""(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b""") to "[email]",
-    )
-    rules.forEach { (pattern, replacement) -> safe = pattern.replace(safe, replacement) }
-    safe = Regex("""(?i)([?&](?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|api[_-]?key|client[_-]?secret)=)[^&#\s]+""")
-        .replace(safe) { match -> match.groupValues[1] + "[redacted]" }
-    return safe
 }
 
 private fun appVersion(context: android.content.Context): String =

@@ -161,6 +161,41 @@ describe('phone side', () => {
     ws.close();
   });
 
+  test('a picture from the phone is passed on, and a bad one is not', async () => {
+    const k = key();
+    const jpeg = Buffer.from('not really a jpeg, but valid base64').toString('base64');
+    const replies = [
+      [{ type: 'image', data: jpeg, mimeType: 'image/jpeg' }, { type: 'text', text: 'frame' }],
+      [{ type: 'image', data: jpeg, mimeType: 'image/svg+xml' }],
+      [{ type: 'image', data: 'not base64 !!', mimeType: 'image/png' }],
+      [{ type: 'image', data: 'A'.repeat(200_001), mimeType: 'image/png' }],
+    ];
+    let next = 0;
+    const ws = await phone(k, key(), {
+      onCall: (socket, message) =>
+        socket.send(JSON.stringify({ type: 'result', id: message.id, content: replies[next++] })),
+    });
+    const good = (await rpc(k, 'tools/call', { name: 'get_frame', arguments: {} })).body.result;
+    assert.equal(good.isError, false);
+    assert.deepEqual(good.content[0], { type: 'image', data: jpeg, mimeType: 'image/jpeg' });
+    assert.equal(good.content[1].text, 'frame');
+    for (let i = 0; i < 3; i += 1) {
+      const bad = (await rpc(k, 'tools/call', { name: 'get_frame', arguments: {} }, 10 + i)).body.result;
+      assert.equal(bad.isError, true, `reply ${i + 1} is refused`);
+      assert.match(bad.content[0].text, /could not read/);
+    }
+    ws.close();
+  });
+
+  test('a tool whose schema is too large is refused and the old list stays', async () => {
+    const k = key();
+    const huge = { type: 'object', properties: { x: { type: 'string', description: 'y'.repeat(9_000) } } };
+    const ws = await phone(k, key(), { tools: [{ name: 'big', description: 'd', inputSchema: huge }] });
+    const { body } = await rpc(k, 'tools/list');
+    assert.deepEqual(body.result.tools.map((t) => t.name), ['list_projects']);
+    ws.close();
+  });
+
   test('when the phone drops mid-call the call fails at once', async () => {
     const k = key();
     const ws = await phone(k, key(), { onCall: (socket) => socket.close() });
