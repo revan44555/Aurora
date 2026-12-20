@@ -44,8 +44,9 @@ import kotlinx.serialization.json.JsonObject
 /**
  * The Me > Settings switch for the MCP server. Off until the user turns it on. While on, an MCP
  * server answers on 127.0.0.1 only (a computer reaches it through `adb forward`), and every
- * request must carry the access token kept here. Read-only: nothing it offers edits, exports or
- * deletes. It runs inside the app's process, so keep Aurora open while it is in use.
+ * request must carry the access token kept here. Reading tools only look at projects. The editing
+ * tools are offered too, but each one refuses unless the separate "edit" switch is on, and it is off
+ * by default. It runs inside the app's process, so keep Aurora open while it is in use.
  */
 object McpAccess {
     const val PORT = 8765

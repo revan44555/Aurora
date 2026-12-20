@@ -70,9 +70,16 @@ pub fn store(cache: &wgpu::PipelineCache, name: &str) {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let temporary = dir.join(format!("{name}.tmp"));
+    // A temporary name unique to this process and call: two writers that
+    // race on one name would otherwise interleave their bytes.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = dir.join(format!("{name}.{}.{unique}.tmp", std::process::id()));
     let file = dir.join(format!("{name}.bin"));
-    if std::fs::write(&temporary, &data).is_ok() && std::fs::rename(&temporary, &file).is_ok() {
+    let written = std::fs::write(&temporary, &data).is_ok();
+    if written && std::fs::rename(&temporary, &file).is_ok() {
         log::info!("pipeline cache {name}: {} bytes written", data.len());
+    } else {
+        let _ = std::fs::remove_file(&temporary);
     }
 }

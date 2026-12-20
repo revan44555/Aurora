@@ -159,7 +159,7 @@ jobs:
 
           echo "CI-WATCH: $UPSTREAM_NAME run $UPSTREAM_RUN_ID concluded $UPSTREAM_CONCLUSION."
           if [ -n "$failed_steps" ]; then
-            while IFS= read -r line; do echo "CI-WATCH/FAILED-STEP: $line"; done < <(printf '%s\\n' "$failed_steps" | sanitize)
+            while IFS= read -r line; do echo "CI-WATCH/FAILED-STEP: $line"; done < <(printf '%s\n' "$failed_steps" | sanitize)
           fi
           if [ -s "$work/annotations.txt" ]; then
             while IFS= read -r line; do echo "CI-WATCH/ANNOTATION: $line"; done < <(sanitize < "$work/annotations.txt")

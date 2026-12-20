@@ -409,6 +409,11 @@ impl Pyramid {
 /// `values` summed over the five by five around each pixel, the edges
 /// held.
 fn box5(values: &[f32], w: usize, h: usize) -> Vec<f32> {
+    // A zero-width or zero-height map has nothing to sum; clamping to an
+    // empty range would otherwise panic.
+    if w == 0 || h == 0 || values.len() < w * h {
+        return vec![0.0; w * h];
+    }
     let mut across = vec![0.0f32; w * h];
     for y in 0..h {
         let row = &values[y * w..(y + 1) * w];
@@ -567,6 +572,14 @@ impl Tracker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn box5_survives_empty_maps() {
+        assert!(box5(&[], 0, 0).is_empty());
+        assert!(box5(&[], 5, 0).is_empty());
+        // edges are held, so a single 1.0 sums to 5 by 5 copies of it
+        assert_eq!(box5(&[1.0], 1, 1), vec![25.0]);
+    }
+
     use super::*;
 
     /// A picture with texture everywhere: a sum of waves of a few

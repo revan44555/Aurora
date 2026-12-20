@@ -41,6 +41,12 @@ if [ ! -f "$src/configure" ]; then
   tar -xf "$work/ffmpeg-$version.tar.xz" -C "$work"
 fi
 
+# Refuse an unknown target before anything under the work folder is removed.
+case "$target" in
+  aarch64-linux-android|x86_64-linux-android|aarch64-apple-ios|aarch64-apple-ios-sim) ;;
+  *) echo "unknown target $target" >&2; exit 1 ;;
+esac
+
 # One build tree per target, so two phones can be built from one source.
 build=$work/build-$target
 rm -rf "$build"

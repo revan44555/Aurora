@@ -88,7 +88,8 @@ pub fn import(dir: &Path, path: &Path) -> Result<String, String> {
         slug = "look".to_owned();
     }
     let id = format!("user.{slug}");
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    // A colour table is a few hundred kilobytes at most; a larger file is refused unread.
+    let text = crate::catalogue::read_bounded(path, 16 * 1024 * 1024)?;
     // A byte-order mark would hide a `TITLE` on the first line from `space_of`.
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     crate::cube::parse(text)?;
@@ -117,7 +118,9 @@ pub fn upgrade(dir: &Path) -> Vec<String> {
     };
     let mut upgraded = Vec::new();
     for folder in folders {
-        let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+        let read = |name: &str| {
+            crate::catalogue::read_bounded(&folder.join(name), crate::catalogue::PACKAGE_FILE_BYTES).ok()
+        };
         let (Some(text), Some(shader)) = (read("effect.toml"), read("effect.wgsl")) else {
             continue;
         };

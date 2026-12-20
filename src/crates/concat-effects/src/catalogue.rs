@@ -177,6 +177,36 @@ struct FixtureFile {
     probes: Vec<Probe>,
 }
 
+/// The largest manifest, fixture or shader file a package may carry. A
+/// package is hand-written text; a file this big is not one.
+pub(crate) const PACKAGE_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Reads a text file of at most `limit` bytes, checked before it is read, so a
+/// huge file cannot fill memory on the way to being refused.
+pub(crate) fn read_bounded(path: &Path, limit: u64) -> Result<String, String> {
+    let size = std::fs::metadata(path).map_err(|error| error.to_string())?.len();
+    if size > limit {
+        return Err(format!("{} bytes is more than the {limit} allowed", size));
+    }
+    std::fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod read_bounded_tests {
+    use super::read_bounded;
+
+    #[test]
+    fn a_file_over_the_limit_is_refused_before_it_is_read() {
+        let dir = std::env::temp_dir().join(format!("read-bounded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let big = dir.join("big.txt");
+        std::fs::write(&big, vec![b'a'; 2048]).expect("writes");
+        assert!(read_bounded(&big, 1024).is_err());
+        assert_eq!(read_bounded(&big, 4096).expect("reads").len(), 2048);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 impl Package {
     /// Compiles a package from the text of its manifest and, if it ships
     /// them, its fixtures file and its shader.
@@ -715,9 +745,9 @@ impl Package {
     /// fixtures, the shader and the table, whichever the manifest names.
     pub fn from_folder(folder: &Path) -> Result<Package, Error> {
         let read = |name: &str| {
-            std::fs::read_to_string(folder.join(name)).map_err(|error| Error::Io {
+            read_bounded(&folder.join(name), PACKAGE_FILE_BYTES).map_err(|error| Error::Io {
                 path: folder.join(name),
-                message: error.to_string(),
+                message: error,
             })
         };
         let manifest_text = read("effect.toml")?;

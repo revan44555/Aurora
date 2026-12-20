@@ -21,6 +21,9 @@ internal fun redactLog(raw: String): String {
         Regex("""(?i)/(?:storage/emulated/\d+|sdcard|mnt/media_rw)/[^\s"'<>),;]+""") to "[private media path]",
         Regex("""(?i)/(?:data/user/\d+|data/user_de/\d+|data/data)/[^/\s"'<>),;]+(?:/[^\s"'<>),;]*)?""") to "[app-private path]",
         Regex("""(?:/home/|/Users/)[^/\s"'<>]+""") to "[user home]",
+        // The relay and the phone's MCP access keys are 64 lowercase hex characters, and a
+        // log that prints one bare has no label to catch it by.
+        Regex("""\b[0-9a-f]{64}\b""") to "[key redacted]",
         // Personal contact information.
         Regex("""(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b""") to "[email]",
     )

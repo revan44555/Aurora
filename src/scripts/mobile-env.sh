@@ -13,12 +13,14 @@
 # Run scripts/ffmpeg-mobile.sh and scripts/sherpa-mobile.sh for the target
 # first.
 set -euo pipefail
+# Quotes a value for the shell: safe even when it holds a single quote.
+shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 
 target=${1:?target triple: aarch64-linux-android, x86_64-linux-android or aarch64-apple-ios}
 workspace=$(cd "$(dirname "$0")/.." && pwd)
 ffmpeg=$workspace/vendor/ffmpeg/$target
 [ -d "$ffmpeg/lib" ] || { echo "no FFmpeg for $target: run scripts/ffmpeg-mobile.sh $target" >&2; exit 1; }
-echo "export FFMPEG_DIR='$ffmpeg'"
+echo "export FFMPEG_DIR=$(shq "$ffmpeg")"
 
 case "$target" in
   aarch64-linux-android|x86_64-linux-android)
@@ -26,13 +28,13 @@ case "$target" in
     [ "$target" = x86_64-linux-android ] && abi=x86_64
     sherpa=$workspace/vendor/sherpa-onnx/jniLibs/$abi
     [ -d "$sherpa" ] || { echo "no sherpa-onnx for $target: run scripts/sherpa-mobile.sh $target" >&2; exit 1; }
-    echo "export SHERPA_ONNX_LIB_DIR='$sherpa'"
+    echo "export SHERPA_ONNX_LIB_DIR=$(shq "$sherpa")"
     # The emulator's x86_64 build: ort publishes no ONNX Runtime for it,
     # and sherpa-onnx's own (1.27, which serves the API ort asks for) is
     # beside it, so ort links that one, and the APK carries it with the
     # rest of the folder.
     if [ "$target" = x86_64-linux-android ]; then
-      echo "export ORT_LIB_LOCATION='$sherpa' ORT_PREFER_DYNAMIC_LINK=1"
+      echo "export ORT_LIB_LOCATION=$(shq "$sherpa") ORT_PREFER_DYNAMIC_LINK=1"
     fi
 
     sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
@@ -41,18 +43,18 @@ case "$target" in
     # Every name the toolchain is asked by: cargo-ndk and cargo-apk read
     # ANDROID_NDK_HOME, CMake's Android platform (whisper.cpp) reads
     # ANDROID_NDK_ROOT, and skia-bindings reads ANDROID_NDK.
-    echo "export ANDROID_HOME='$sdk' ANDROID_NDK_HOME='$ndk' ANDROID_NDK_ROOT='$ndk' ANDROID_NDK='$ndk'"
+    echo "export ANDROID_HOME=$(shq "$sdk") ANDROID_NDK_HOME=$(shq "$ndk") ANDROID_NDK_ROOT=$(shq "$ndk") ANDROID_NDK=$(shq "$ndk")"
     # bindgen reads FFmpeg's headers with its own libclang, which knows
     # nothing of the NDK until told where the sysroot is.
     host_tag=$(ls "$ndk/toolchains/llvm/prebuilt" | head -1)
-    echo "export BINDGEN_EXTRA_CLANG_ARGS_${target//-/_}='--sysroot=$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot'"
+    echo "export BINDGEN_EXTRA_CLANG_ARGS_${target//-/_}=$(shq "--sysroot=$ndk/toolchains/llvm/prebuilt/$host_tag/sysroot")"
     # Slint's backend compiles a Java helper against the SDK platform's
     # android.jar. cargo-ndk names the NDK API level as ANDROID_PLATFORM,
     # which is also the name the lookup reads for the SDK platform, and the
     # two need not be installed together; the jar is named outright.
     platform=$(ls -d "$sdk"/platforms/android-* 2>/dev/null | sort -V | tail -1 || true)
     [ -f "$platform/android.jar" ] || { echo "no SDK platform under $sdk/platforms" >&2; exit 1; }
-    echo "export ANDROID_JAR='$platform/android.jar'"
+    echo "export ANDROID_JAR=$(shq "$platform/android.jar")"
 
     # whisper-rs-sys names ggml-blas on the link line whenever the machine
     # doing the build is a Mac, a fact it reads with cfg!(target_os) in its
@@ -74,13 +76,13 @@ case "$target" in
       printf '!<arch>\n' > "$shim/libggml-blas.a"
       rustflags="$rustflags -L native=$shim"
     fi
-    echo "export RUSTFLAGS='$rustflags'"
+    echo "export RUSTFLAGS=$(shq "$rustflags")"
     ;;
   aarch64-apple-ios)
     sherpa=$workspace/vendor/sherpa-onnx/ios/lib
     [ -d "$sherpa" ] || { echo "no sherpa-onnx for $target: run scripts/sherpa-mobile.sh $target" >&2; exit 1; }
-    echo "export SHERPA_ONNX_LIB_DIR='$sherpa'"
-    echo "export IPHONEOS_DEPLOYMENT_TARGET='${IPHONEOS_DEPLOYMENT_TARGET:-15.0}'"
+    echo "export SHERPA_ONNX_LIB_DIR=$(shq "$sherpa")"
+    echo "export IPHONEOS_DEPLOYMENT_TARGET=$(shq "${IPHONEOS_DEPLOYMENT_TARGET:-15.0}")"
     ;;
   *)
     echo "unknown target $target" >&2; exit 1 ;;

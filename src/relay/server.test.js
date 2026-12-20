@@ -161,6 +161,36 @@ describe('HTTP side', () => {
     assert.ok(statuses.includes(429));
   });
 
+  test('one address cannot open an unbounded number of phone sockets', async () => {
+    const sockets = [];
+    let refused = null;
+    for (let i = 0; i < 25 && !refused; i += 1) {
+      try {
+        sockets.push(await phone(key(), key()));
+      } catch (error) {
+        refused = error.status;
+      }
+    }
+    sockets.forEach((ws) => ws.close());
+    // the relay counts a socket out only when the server sees it close
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(refused, 429);
+  });
+
+  test('a tool list whose schemas add up to too much is refused as a whole', async () => {
+    const k = key();
+    const device = key();
+    const bulky = Array.from({ length: 20 }, (_, i) => ({
+      name: `tool_${i}`,
+      description: 'x',
+      inputSchema: { type: 'object', description: 'y'.repeat(7_000) },
+    }));
+    const ws = await phone(k, device, { tools: bulky });
+    const { result } = (await rpc(k, 'tools/list')).body;
+    ws.close();
+    assert.equal(result.tools[0].name, 'list_projects');
+  });
+
   test('a phone that leaves takes its tool list with it', async () => {
     const k = key();
     const device = key();

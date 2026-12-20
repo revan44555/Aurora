@@ -35,6 +35,7 @@ import kotlinx.serialization.json.put
  * user's "Let AI edit projects" switch, and work only while Aurora's editor is closed.
  */
 object AgentTools {
+    private const val MAX_FADE_SECONDS = 86_400.0
     private const val TAG = "AuroraTools"
     private const val FRAME_BYTES_SOFT = 110_000
     private const val FRAME_BYTES_HARD = 140_000
@@ -542,6 +543,10 @@ object AgentTools {
         }
         if (volume != null && (volume < 0.0 || volume > 4.0)) throw ToolFailure("\"volume\" must be between 0 and 4.")
         if ((fadeIn != null && fadeIn < 0.0) || (fadeOut != null && fadeOut < 0.0)) throw ToolFailure("Fades cannot be negative.")
+        // A fade longer than a day is not a fade; a huge number would also reach the engine unchecked.
+        if ((fadeIn != null && fadeIn > MAX_FADE_SECONDS) || (fadeOut != null && fadeOut > MAX_FADE_SECONDS)) {
+            throw ToolFailure("Fades can be at most $MAX_FADE_SECONDS seconds.")
+        }
         val patch = buildJsonObject {
             if (volume != null) put("volume", volume)
             if (muted != null) put("muted", muted)

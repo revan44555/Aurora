@@ -22,6 +22,8 @@ const MAX_DEVICES = 1000;
 const MAX_BATCH = 20; // messages answered from one JSON-RPC batch
 const MAX_TOOLS = 32;
 const MAX_SCHEMA_CHARS = 8_000; // one tool's input schema, as JSON
+const MAX_TOOL_LIST_CHARS = 128_000; // every schema of one phone's tool list, together
+const MAX_SOCKETS_PER_IP = 20; // phone sockets open at once from one address
 const MAX_IMAGE_CHARS = 200_000; // one picture's base64 text
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -56,6 +58,7 @@ const tag = (connectorKey) => sha256(connectorKey).toString('hex').slice(0, 6); 
 function sanitizeTools(tools) {
   if (!Array.isArray(tools) || tools.length === 0 || tools.length > MAX_TOOLS) return null;
   const clean = [];
+  let listChars = 0;
   for (const tool of tools) {
     if (!tool || typeof tool.name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(tool.name)) return null;
     const schema =
@@ -69,6 +72,8 @@ function sanitizeTools(tools) {
       return null; // too deeply nested to serialize: refuse the whole list
     }
     if (schemaText.length > MAX_SCHEMA_CHARS) return null;
+    listChars += schemaText.length;
+    if (listChars > MAX_TOOL_LIST_CHARS) return null;
     const entry = {
       name: tool.name,
       description: typeof tool.description === 'string' ? tool.description.slice(0, 2000) : '',
@@ -295,6 +300,8 @@ export function createRelay({ callTimeoutMs = 30_000, log = () => {} } = {}) {
   server.headersTimeout = 10_000;
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+  /** remote address -> phone sockets open from it now */
+  const socketsByIp = new Map();
 
   server.on('upgrade', (req, socket, head) => {
     const refuse = (status, text) => {
@@ -313,7 +320,16 @@ export function createRelay({ callTimeoutMs = 30_000, log = () => {} } = {}) {
     if (!entry) entry = rememberDevice(connectorKey, deviceHash);
     if (!entry) return refuse(503, 'Service Unavailable');
 
+    const ip = socket.remoteAddress ?? 'unknown';
+    if ((socketsByIp.get(ip) ?? 0) >= MAX_SOCKETS_PER_IP) return refuse(429, 'Too Many Requests');
+
     wss.handleUpgrade(req, socket, head, (ws) => {
+      socketsByIp.set(ip, (socketsByIp.get(ip) ?? 0) + 1);
+      ws.on('close', () => {
+        const left = (socketsByIp.get(ip) ?? 1) - 1;
+        if (left > 0) socketsByIp.set(ip, left);
+        else socketsByIp.delete(ip);
+      });
       if (entry.ws) entry.ws.terminate(); // the same phone reconnecting: the newest connection wins
       entry.ws = ws;
       ws.isAlive = true;

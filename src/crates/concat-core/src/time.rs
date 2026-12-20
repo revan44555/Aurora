@@ -214,6 +214,29 @@ impl PartialOrd for Rational {
     }
 }
 
+impl Rational {
+    /// `self + rhs`, or `None` when the sum leaves the range of `i64`. For
+    /// numbers that come from a file, where the operator would panic.
+    pub fn checked_add(self, rhs: Self) -> Option<Self> {
+        let num = i128::from(self.num) * i128::from(rhs.den) + i128::from(rhs.num) * i128::from(self.den);
+        Self::checked_reduce(num, i128::from(self.den) * i128::from(rhs.den))
+    }
+
+    /// `self - rhs`, or `None` on overflow.
+    pub fn checked_sub(self, rhs: Self) -> Option<Self> {
+        let negated = Self::checked_reduce(-i128::from(rhs.num), i128::from(rhs.den))?;
+        self.checked_add(negated)
+    }
+
+    /// `self * rhs`, or `None` on overflow.
+    pub fn checked_mul(self, rhs: Self) -> Option<Self> {
+        Self::checked_reduce(
+            i128::from(self.num) * i128::from(rhs.num),
+            i128::from(self.den) * i128::from(rhs.den),
+        )
+    }
+}
+
 impl Add for Rational {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
@@ -621,5 +644,25 @@ mod tests {
         let b = TimeRange::new(Rational::from_int(2), Rational::from_int(2));
         assert!(!a.overlaps(b));
         assert!(a.overlaps(TimeRange::new(Rational::ONE, Rational::from_int(2))));
+    }
+
+    #[test]
+    fn checked_arithmetic_refuses_overflow_instead_of_panicking() {
+        let max = Rational::from_int(i64::MAX);
+        assert_eq!(max.checked_add(Rational::ONE), None);
+        assert_eq!(max.checked_mul(Rational::from_int(2)), None);
+        assert_eq!(Rational::from_int(i64::MIN).checked_sub(Rational::ONE), None);
+        assert_eq!(
+            Rational::new(1, 3).checked_add(Rational::new(1, 6)),
+            Some(Rational::new(1, 2))
+        );
+        assert_eq!(
+            Rational::from_int(5).checked_sub(Rational::from_int(7)),
+            Some(Rational::from_int(-2))
+        );
+        assert_eq!(
+            Rational::new(2, 3).checked_mul(Rational::new(3, 4)),
+            Some(Rational::new(1, 2))
+        );
     }
 }
