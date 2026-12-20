@@ -104,6 +104,8 @@ import io.github.artcraftandroid.capcraft.core.duplicateProject
 import io.github.artcraftandroid.capcraft.core.listProjects
 import io.github.artcraftandroid.capcraft.core.renameProject
 import io.github.artcraftandroid.capcraft.engine.Threads
+import io.github.artcraftandroid.capcraft.engine.LogSection
+import io.github.artcraftandroid.capcraft.engine.LogSections
 import io.github.artcraftandroid.capcraft.engine.redactLog
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.userMessage
@@ -1363,42 +1365,66 @@ private fun SettingsScreen(
     }
 }
 
-/** A bounded, local-only view of engine logs. Potentially identifying values are redacted before display. */
-private data class LocalLogFile(val file: java.io.File, val bytes: Long)
+/** The newest run's log, split into parts the user can save or share one at a time. Values are redacted. */
+private fun latestRunLog(folder: java.io.File): java.io.File? =
+    folder.listFiles().orEmpty()
+        .filter { it.isFile && it.name.startsWith("concat-") && !it.name.startsWith("concat-crash-") && it.name.endsWith(".log") }
+        .maxByOrNull { it.name }
+
+/** The last 2 MB of a log, so a long run never loads whole into memory. */
+private fun readTail(file: java.io.File): String {
+    val length = file.length()
+    val start = (length - 2L * 1024L * 1024L).coerceAtLeast(0L)
+    return java.io.RandomAccessFile(file, "r").use { input ->
+        input.seek(start)
+        val bytes = ByteArray((length - start).toInt())
+        input.readFully(bytes)
+        String(bytes, Charsets.UTF_8)
+    }
+}
+
+private fun sectionFileName(section: LogSection): String = "aurora-" + section.name.lowercase().replace('_', '-') + "-log.txt"
+
+@Composable
+private fun sectionTitle(section: LogSection): String = stringResource(
+    when (section) {
+        LogSection.EDIT -> R.string.logs_section_edit
+        LogSection.CACHE_GPU -> R.string.logs_section_cache
+        LogSection.EXPORT -> R.string.logs_section_export
+        LogSection.OTHER -> R.string.logs_section_other
+    },
+)
 
 @Composable
 private fun LogsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // words the callbacks reach from outside composition, read once here
-    val loadingLog = stringResource(R.string.logs_loading)
     val cannotRead = stringResource(R.string.logs_error_read)
     val cannotPrepare = stringResource(R.string.logs_error_prepare)
     val cannotShare = stringResource(R.string.logs_error_share)
     val logSaved = stringResource(R.string.logs_saved)
     val cannotSave = stringResource(R.string.logs_error_save)
-    val deletedNone = stringResource(R.string.logs_deleted_none)
     val folder = remember { java.io.File(context.filesDir, "engine/logs") }
-    var files by remember { mutableStateOf<List<LocalLogFile>>(emptyList()) }
-    var selected by remember { mutableStateOf<java.io.File?>(null) }
-    var content by remember { mutableStateOf<String?>(null) }
-    var clearing by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf<Map<LogSection, String>>(emptyMap()) }
+    var counts by remember { mutableStateOf<Map<LogSection, Int>>(emptyMap()) }
+    var loaded by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf<LogSection?>(null) }
+    var pending by remember { mutableStateOf<LogSection?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
 
-    var exportSource by remember { mutableStateOf<java.io.File?>(null) }
-    val saveLogLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        val source = exportSource
-        exportSource = null
-        if (uri != null && source != null) {
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val section = pending
+        pending = null
+        if (uri != null && section != null) {
+            val body = text[section].orEmpty()
             busy = true
             scope.launch {
                 val saved = runCatching {
                     withContext(Threads.commands) {
-                        val safeCopy = redactLog(source.readText(Charsets.UTF_8))
-                        context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
-                            it.write(safeCopy)
-                        } ?: error(context.getString(R.string.logs_error_open))
+                        context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(body) }
+                            ?: error(context.getString(R.string.logs_error_open))
                     }
                 }.isSuccess
                 notice = if (saved) logSaved else cannotSave
@@ -1406,42 +1432,34 @@ private fun LogsScreen(onBack: () -> Unit) {
             }
         }
     }
-    fun refresh() {
-        files = folder.listFiles().orEmpty()
-            .filter { it.isFile && it.name.startsWith("concat-") && it.name.endsWith(".log") }
-            .sortedByDescending { it.name }
-            .map { LocalLogFile(it, it.length()) }
-    }
-    fun openLog(file: java.io.File) {
-        selected = file
-        content = loadingLog
+
+    fun load() {
+        loaded = false
         scope.launch {
-            content = withContext(Threads.thumbnails) {
-                runCatching {
-                    // Avoid loading an entire diagnostic file into Compose memory.
-                    val length = file.length()
-                    val start = (length - 2L * 1024L * 1024L).coerceAtLeast(0L)
-                    java.io.RandomAccessFile(file, "r").use { input ->
-                        input.seek(start)
-                        val bytes = ByteArray((length - start).coerceAtMost(2L * 1024L * 1024L).toInt())
-                        input.readFully(bytes)
-                        String(bytes, Charsets.UTF_8)
-                    }.let(::redactLog)
-                }.getOrElse { cannotRead }
+            val built = withContext(Threads.thumbnails) {
+                val file = latestRunLog(folder) ?: return@withContext null
+                runCatching { LogSections.split(readTail(file)) }.getOrNull()
             }
+            if (built == null) {
+                text = emptyMap()
+                counts = emptyMap()
+            } else {
+                text = LogSection.values().associateWith { redactLog(LogSections.render(built.getValue(it))) }
+                counts = built.mapValues { it.value.size }
+            }
+            loaded = true
         }
     }
 
-    fun shareLog(file: java.io.File) {
+    fun share(section: LogSection) {
+        val body = text[section].orEmpty()
         busy = true
         scope.launch {
-            val shared = runCatching {
+            val file = runCatching {
                 withContext(Threads.commands) {
-                    val folder = java.io.File(context.cacheDir, "logs-share")
-                    check(folder.isDirectory || folder.mkdirs()) { "Could not prepare log sharing." }
-                    val output = java.io.File(folder, file.nameWithoutExtension + "-redacted.log")
-                    output.writeText(redactLog(file.readText(Charsets.UTF_8)), Charsets.UTF_8)
-                    output
+                    val dir = java.io.File(context.cacheDir, "logs-share")
+                    check(dir.isDirectory || dir.mkdirs()) { "Could not prepare log sharing." }
+                    java.io.File(dir, sectionFileName(section)).also { it.writeText(body, Charsets.UTF_8) }
                 }
             }.getOrElse {
                 notice = cannotPrepare
@@ -1449,7 +1467,7 @@ private fun LogsScreen(onBack: () -> Unit) {
                 return@launch
             }
             try {
-                val uri = FileProvider.getUriForFile(context, context.packageName + ".files", shared)
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_STREAM, uri)
@@ -1464,95 +1482,90 @@ private fun LogsScreen(onBack: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { refresh() }
-    Page(if (selected == null) stringResource(R.string.logs_title) else stringResource(R.string.log_details_title), onBack = {
-        if (selected != null) { selected = null; content = null } else onBack()
+
+    LaunchedEffect(Unit) { load() }
+    val current = open
+    Page(if (current == null) stringResource(R.string.logs_title) else sectionTitle(current), onBack = {
+        if (current != null) open = null else onBack()
     }) {
         Column(Modifier.fillMaxSize()) {
-            if (selected == null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.logs_count, files.size), style = ink(12f, color = Home.Muted), modifier = Modifier.weight(1f))
-                    Text(stringResource(R.string.common_refresh), style = ink(13f, FontWeight.SemiBold, Palette.Accent), modifier = Modifier.clickable { refresh() }.padding(8.dp))
-                    Text(stringResource(R.string.logs_clear_all), style = ink(13f, FontWeight.SemiBold, if (files.isEmpty()) Home.Muted else Palette.Danger), modifier = Modifier.clickable(enabled = files.isNotEmpty()) { clearing = true }.padding(8.dp))
-                }
-                if (files.isEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.logs_none), style = ink(16f, FontWeight.SemiBold))
-                        Text(stringResource(R.string.logs_none_desc), style = ink(13f, color = Home.Muted))
-                    }
-                } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(files, key = { it.file.name }) { item ->
-                            Column(Modifier.fillMaxWidth().clickable { openLog(item.file) }.padding(horizontal = 20.dp, vertical = 13.dp)) {
-                                Text(item.file.name.removeSuffix(".log"), style = ink(14f, FontWeight.Medium))
-                                Text(size(item.bytes), style = ink(12f, color = Home.Muted))
-                            }
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
+            if (current == null) {
+                Text(
+                    stringResource(R.string.logs_intro),
+                    style = ink(13f, color = Home.Muted),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                )
+                LogSection.values().forEach { section ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).clickable { open = section }) {
+                            Text(sectionTitle(section), style = ink(15f, FontWeight.Medium))
+                            Text(
+                                when {
+                                    !loaded -> stringResource(R.string.logs_loading)
+                                    else -> stringResource(R.string.logs_section_lines, counts[section] ?: 0)
+                                },
+                                style = ink(12f, color = Home.Muted),
+                            )
                         }
+                        Text(
+                            stringResource(R.string.logs_save_short),
+                            style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+                            modifier = Modifier.clickable(enabled = loaded) {
+                                pending = section
+                                saveLauncher.launch(sectionFileName(section))
+                            }.padding(8.dp),
+                        )
                     }
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
                 }
+                Text(
+                    stringResource(R.string.logs_refresh),
+                    style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp).clickable { load() },
+                )
             } else {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(R.string.logs_save_copy),
+                        stringResource(R.string.logs_save_short),
                         style = ink(13f, FontWeight.SemiBold, Palette.Accent),
                         modifier = Modifier.clickable {
-                            selected?.let { file ->
-                                exportSource = file
-                                saveLogLauncher.launch(file.nameWithoutExtension + "-redacted.log")
-                            }
+                            pending = current
+                            saveLauncher.launch(sectionFileName(current))
                         }.padding(8.dp),
                     )
                     Text(
                         stringResource(R.string.logs_share_copy),
                         style = ink(13f, FontWeight.SemiBold, Palette.Accent),
-                        modifier = Modifier.clickable { selected?.let(::shareLog) }.padding(8.dp),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        stringResource(R.string.logs_original_private),
-                        style = ink(11f, color = Home.Muted),
+                        modifier = Modifier.clickable { share(current) }.padding(8.dp),
                     )
                 }
                 Text(
                     stringResource(R.string.logs_privacy_note),
                     style = ink(12f, color = Home.Muted),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
-                SelectionContainer {
+                val body = text[current].orEmpty()
+                if (body.isBlank()) {
                     Text(
-                        content.orEmpty(),
-                        style = ink(11f, color = Home.Ink).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        stringResource(R.string.logs_section_empty),
+                        style = ink(14f, color = Home.Muted),
+                        modifier = Modifier.padding(16.dp),
                     )
+                } else {
+                    SelectionContainer {
+                        Text(
+                            body,
+                            style = ink(11f, color = Home.Ink).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        )
+                    }
                 }
-            }
-        }
-    }
-    if (clearing) {
-        HomeConfirm(
-            text = stringResource(R.string.logs_delete_all_confirm),
-            confirm = stringResource(R.string.logs_delete_action),
-            onDismiss = { clearing = false },
-        ) {
-            clearing = false
-            busy = true
-            scope.launch {
-                val removed = withContext(Threads.commands) {
-                    folder.listFiles().orEmpty().filter { it.isFile && it.name.startsWith("concat-") && it.name.endsWith(".log") }
-                        .count { it.delete() }
-                }
-                refresh()
-                selected = null
-                content = null
-                busy = false
-                notice = if (removed > 0) context.getString(R.string.logs_deleted, removed) else deletedNone
             }
         }
     }

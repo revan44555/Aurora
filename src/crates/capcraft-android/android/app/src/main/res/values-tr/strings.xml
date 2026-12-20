@@ -47,6 +47,15 @@
 
     <!-- Günlükler -->
     <string name="logs_title">Günlükler</string>
+    <string name="logs_section_edit">Düzenleme</string>
+    <string name="logs_section_cache">Önbellek ve GPU</string>
+    <string name="logs_section_export">Dışa aktarma</string>
+    <string name="logs_section_other">Cihaz ve diğer</string>
+    <string name="logs_section_lines">%1$d satır</string>
+    <string name="logs_section_empty">Bu bölümde henüz kayıt yok.</string>
+    <string name="logs_intro">Aurora’nın her bölümünün kendi logu var; son çalıştırmadan. Yalnızca ihtiyacınız olan bölümü kaydedin ya da paylaşın.</string>
+    <string name="logs_save_short">Kaydet</string>
+    <string name="logs_refresh">Yenile</string>
     <string name="log_details_title">Günlük ayrıntıları</string>
 
     <!-- Hakkında -->
