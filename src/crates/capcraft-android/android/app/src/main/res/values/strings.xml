@@ -363,6 +363,7 @@
     <string name="cover_save">Save</string>
     <!-- Undo and redos' news, and a look's file -->
     <string name="msg_undo_prefix">Undo: %1$s</string>
+    <string name="msg_retired_clips">Some clips used settings this version no longer plays, so their reverse or animation was taken off. Saving keeps that: %1$s</string>
     <string name="msg_redo_prefix">Redo: %1$s</string>
     <string name="msg_choose_cube">Choose a .cube file</string>
     <string name="panel_reset">Reset</string>

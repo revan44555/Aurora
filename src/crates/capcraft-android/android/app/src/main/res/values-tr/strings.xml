@@ -360,6 +360,7 @@
     <string name="cover_save">Kaydet</string>
     <!-- Geri alma ve yinelemenin haberleri ve bir görünümün dosyası -->
     <string name="msg_undo_prefix">Geri al: %1$s</string>
+    <string name="msg_retired_clips">Bazı kliplerin bu sürümün artık oynatmadığı ayarları vardı; ters oynatma ya da animasyonları kaldırıldı. Kaydedince bu kalıcı olur: %1$s</string>
     <string name="msg_redo_prefix">Yinele: %1$s</string>
     <string name="msg_choose_cube">Bir .cube dosyası seçin</string>
     <string name="panel_reset">Sıfırla</string>

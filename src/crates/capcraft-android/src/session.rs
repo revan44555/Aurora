@@ -439,6 +439,31 @@ fn parse(command: &str) -> Result<Command, MobileError> {
         .map_err(|error| MobileError::Failed(format!("not a command: {error}")))
 }
 
+/// The clips an open took features off, which an earlier version wrote and
+/// this one no longer plays: reversed clips now play forwards, animated
+/// ones hold still. The editor says so, because the next save keeps it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RetiredClips {
+    /// Clips that played backwards and now play forwards.
+    pub reversed: Vec<String>,
+    /// Clips that moved with a preset animation and now hold still.
+    pub animated: Vec<String>,
+}
+
+#[uniffi::export]
+impl MobileSession {
+    /// What this open took off the document's clips. Empty for most
+    /// documents.
+    pub fn retired_clips(&self) -> RetiredClips {
+        let state = self.lock();
+        let retired = state.session.retired();
+        RetiredClips {
+            reversed: retired.reversed.clone(),
+            animated: retired.animated.clone(),
+        }
+    }
+}
+
 #[uniffi::export]
 impl MobileSession {
     /// Opens the project in `path`.

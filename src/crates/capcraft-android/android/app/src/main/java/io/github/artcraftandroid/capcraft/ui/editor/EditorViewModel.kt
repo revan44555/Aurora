@@ -200,6 +200,11 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             val view = runCatchingCancellable { withContext(Threads.commands) { s.view() } }
             view.onFailure { fail(it); return@launch }
             timeline = view.getOrThrow()
+            // Clips whose reverse or animation this version no longer plays: say so now, since the
+            // next save keeps them that way and nothing else on screen would show it.
+            val gone = runCatchingCancellable { withContext(Threads.commands) { s.retiredClips() } }.getOrNull()
+            val names = gone?.let { (it.reversed + it.animated).distinct() }.orEmpty()
+            if (names.isNotEmpty()) message = text(R.string.msg_retired_clips, names.joinToString(", "))
             io.github.artcraftandroid.capcraft.ui.common.LastSession.opened(getApplication(), path)
             // a photo project opened again exports a picture, as it did when it was made
             if (java.io.File(path, PHOTO_MARK).exists()) {
