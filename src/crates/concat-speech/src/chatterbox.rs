@@ -934,9 +934,20 @@ fn expected_tokens(chunk: &str) -> usize {
     ((chunk.chars().count() as f32 / 15.0) * TOKENS_PER_SECOND) as usize + 10
 }
 
+/// The data length a WAV header can state for `count` 16-bit samples. A
+/// RIFF size is 32 bits, so anything that would wrap is refused rather than
+/// written with a header that says the wrong length.
+fn wav_data_len(count: usize) -> Result<u32, String> {
+    count
+        .checked_mul(2)
+        .and_then(|bytes| u32::try_from(bytes).ok())
+        .filter(|bytes| *bytes <= u32::MAX - 36)
+        .ok_or_else(|| "the speech is too long for one WAV file".to_owned())
+}
+
 /// `samples` as a 16-bit mono WAV file.
-pub fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
-    let data_len = (samples.len() * 2) as u32;
+pub fn wav_bytes(samples: &[f32], rate: u32) -> Result<Vec<u8>, String> {
+    let data_len = wav_data_len(samples.len())?;
     let mut out = Vec::with_capacity(44 + samples.len() * 2);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + data_len).to_le_bytes());
@@ -955,7 +966,7 @@ pub fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
         let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
         out.extend_from_slice(&value.to_le_bytes());
     }
-    out
+    Ok(out)
 }
 
 /// Where the bundle lives under the models folder.
@@ -1178,7 +1189,7 @@ mod tests {
 
     #[test]
     fn a_wav_is_forty_four_bytes_of_header_and_the_samples() {
-        let wav = wav_bytes(&[0.0, 1.0, -1.0, 2.0], 24_000);
+        let wav = wav_bytes(&[0.0, 1.0, -1.0, 2.0], 24_000).unwrap();
         assert_eq!(wav.len(), 44 + 8);
         assert_eq!(&wav[0..4], b"RIFF");
         assert_eq!(&wav[8..12], b"WAVE");
@@ -1193,6 +1204,21 @@ mod tests {
             32767,
             "clamped"
         );
-        assert_eq!(wav_bytes(&[], 8_000).len(), 44);
+        assert_eq!(wav_bytes(&[], 8_000).unwrap().len(), 44);
+    }
+
+    /// A RIFF size is 32 bits: the largest data that fits leaves room for the
+    /// header, and one sample more is refused instead of wrapping the length.
+    /// Checked on the length alone, so no 4 GB buffer is made.
+    #[test]
+    fn a_wav_too_long_for_its_header_is_refused_not_wrapped() {
+        assert_eq!(wav_data_len(10), Ok(20));
+        // 2^31 samples is 2^32 bytes: one past what a u32 holds.
+        assert!(wav_data_len(1 << 31).is_err());
+        // The largest count whose bytes still leave room for the 36-byte
+        // header in the RIFF size.
+        let largest = ((u32::MAX - 36) / 2) as usize;
+        assert_eq!(wav_data_len(largest), Ok((u32::MAX - 36) & !1));
+        assert!(wav_data_len(largest + 1).is_err());
     }
 }

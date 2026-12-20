@@ -945,7 +945,8 @@ impl Speech {
                     return Err("the engine produced no audio for this text".to_owned());
                 }
                 let rate = crate::chatterbox::SAMPLE_RATE;
-                std::fs::write(&file, crate::chatterbox::wav_bytes(&spoken, rate))
+                let wav = crate::chatterbox::wav_bytes(&spoken, rate)?;
+                std::fs::write(&file, wav)
                     .map_err(|error| format!("could not write {}: {error}", file.display()))?;
                 let duration = spoken.len() as f64 / f64::from(rate);
                 log::info!(
