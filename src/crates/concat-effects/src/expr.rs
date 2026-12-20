@@ -60,6 +60,15 @@ impl fmt::Display for EvalError {
 
 impl std::error::Error for EvalError {}
 
+/// The longest source an expression may have, in bytes. A slot is a few
+/// words; a package that needs more is wrong, and parsing stays cheap.
+pub const MAX_SOURCE_BYTES: usize = 4096;
+/// The most tokens one expression may have. Bounds the tree's size, so the
+/// recursion that walks it stays shallow.
+const MAX_TOKENS: usize = 1024;
+/// The deepest parentheses or unary minus one expression may nest.
+const MAX_DEPTH: usize = 64;
+
 /// A parsed expression.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Expr {
@@ -132,10 +141,20 @@ enum Token {
 }
 
 fn tokenize(source: &str) -> Result<Vec<Token>, EvalError> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(EvalError(format!(
+            "expression is longer than {MAX_SOURCE_BYTES} bytes"
+        )));
+    }
     let chars: Vec<char> = source.chars().collect();
     let mut tokens = Vec::new();
     let mut i = 0;
     while i < chars.len() {
+        if tokens.len() >= MAX_TOKENS {
+            return Err(EvalError(format!(
+                "expression has more than {MAX_TOKENS} tokens"
+            )));
+        }
         let c = chars[i];
         match c {
             ' ' | '\t' | '\n' | '\r' => i += 1,
@@ -208,9 +227,21 @@ fn tokenize(source: &str) -> Result<Vec<Token>, EvalError> {
 struct Parser {
     tokens: Vec<Token>,
     at: usize,
+    depth: usize,
 }
 
 impl Parser {
+    /// Enters one level of nesting; every caller leaves it again on success.
+    fn enter(&mut self) -> Result<(), EvalError> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(EvalError(format!(
+                "expression nests deeper than {MAX_DEPTH} levels"
+            )));
+        }
+        Ok(())
+    }
+
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.at)
     }
@@ -230,13 +261,17 @@ impl Parser {
     }
 
     fn comparison(&mut self) -> Result<Expr, EvalError> {
+        self.enter()?;
         let left = self.sum()?;
-        if let Some(Token::Op(op)) = self.peek().cloned() {
+        let result = if let Some(Token::Op(op)) = self.peek().cloned() {
             self.next();
             let right = self.sum()?;
-            return Ok(Expr::Binary(op, Box::new(left), Box::new(right)));
-        }
-        Ok(left)
+            Expr::Binary(op, Box::new(left), Box::new(right))
+        } else {
+            left
+        };
+        self.depth -= 1;
+        Ok(result)
     }
 
     fn sum(&mut self) -> Result<Expr, EvalError> {
@@ -270,7 +305,10 @@ impl Parser {
     fn unary(&mut self) -> Result<Expr, EvalError> {
         if let Some(Token::Minus) = self.peek() {
             self.next();
-            return Ok(Expr::Neg(Box::new(self.unary()?)));
+            self.enter()?;
+            let inner = self.unary()?;
+            self.depth -= 1;
+            return Ok(Expr::Neg(Box::new(inner)));
         }
         self.atom()
     }
@@ -329,6 +367,7 @@ impl Expr {
         let mut parser = Parser {
             tokens: tokenize(source)?,
             at: 0,
+            depth: 0,
         };
         let expr = parser.comparison()?;
         if parser.at != parser.tokens.len() {
@@ -365,7 +404,9 @@ impl Expr {
                 .cloned()
                 .ok_or_else(|| EvalError(format!("unknown name `{name}`"))),
             Expr::Neg(inner) => match inner.eval(env)? {
-                Value::Int(n) => Ok(Value::Int(-n)),
+                Value::Int(n) => Ok(n
+                .checked_neg()
+                .map_or(Value::Float(-(n as f64)), Value::Int)),
                 Value::Float(x) => Ok(Value::Float(-x)),
                 Value::Text(_) => Err(EvalError("cannot negate text".to_owned())),
             },
@@ -388,10 +429,18 @@ impl Expr {
 fn binary(op: Op, left: &Value, right: &Value) -> Result<Value, EvalError> {
     if let (Value::Int(a), Value::Int(b)) = (left, right) {
         let (a, b) = (*a, *b);
+        // Integer arithmetic that would overflow becomes real arithmetic, so
+        // a huge value stays approximately right instead of wrapping.
         return Ok(match op {
-            Op::Add => Value::Int(a + b),
-            Op::Sub => Value::Int(a - b),
-            Op::Mul => Value::Int(a * b),
+            Op::Add => a
+                .checked_add(b)
+                .map_or_else(|| Value::Float(a as f64 + b as f64), Value::Int),
+            Op::Sub => a
+                .checked_sub(b)
+                .map_or_else(|| Value::Float(a as f64 - b as f64), Value::Int),
+            Op::Mul => a
+                .checked_mul(b)
+                .map_or_else(|| Value::Float(a as f64 * b as f64), Value::Int),
             Op::Div => Value::Float(a as f64 / b as f64),
             Op::Lt => Value::Int(i64::from(a < b)),
             Op::Gt => Value::Int(i64::from(a > b)),
@@ -417,8 +466,20 @@ fn binary(op: Op, left: &Value, right: &Value) -> Result<Value, EvalError> {
     })
 }
 
+/// A NaN condition is false: `if` must not take the true branch because a
+/// computation produced nothing.
 fn truthy(value: &Value) -> Result<bool, EvalError> {
-    Ok(value.as_f64("if")? != 0.0)
+    let x = value.as_f64("if")?;
+    Ok(!x.is_nan() && x != 0.0)
+}
+
+/// Whole-number conversion that refuses NaN and infinity rather than
+/// saturating them into a plausible-looking number.
+fn whole(name: &str, x: f64) -> Result<Value, EvalError> {
+    if !x.is_finite() {
+        return Err(EvalError(format!("{name}: {x} has no whole-number value")));
+    }
+    Ok(Value::Int(x as i64))
 }
 
 fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
@@ -459,10 +520,10 @@ fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
             Value::Int(n) => Value::Int(n.abs()),
             _ => Value::Float(num(0)?.abs()),
         },
-        "floor" => Value::Int(num(0)?.floor() as i64),
-        "ceil" => Value::Int(num(0)?.ceil() as i64),
+        "floor" => whole(name, num(0)?.floor())?,
+        "ceil" => whole(name, num(0)?.ceil())?,
         // Nearest integer, halves away from zero.
-        "round" => Value::Int(num(0)?.round() as i64),
+        "round" => whole(name, num(0)?.round())?,
         "sqrt" => Value::Float(num(0)?.sqrt()),
         "pow" => Value::Float(num(0)?.powf(num(1)?)),
         "fixed" => {
@@ -470,7 +531,13 @@ fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
             if digits < 0.0 || digits.fract() != 0.0 || digits > 20.0 {
                 return Err(EvalError(format!("fixed: {digits} is not a digit count")));
             }
-            Value::Text(fixed(num(0)?, digits as usize))
+            let value = num(0)?;
+            if !value.is_finite() {
+                return Err(EvalError(format!(
+                    "fixed: {value} cannot be written as a number"
+                )));
+            }
+            Value::Text(fixed(value, digits as usize))
         }
         _ => return Err(EvalError(format!("unknown function `{name}`"))),
     })
@@ -573,5 +640,53 @@ mod tests {
         assert!(fails("clamp(round(5), round(10), round(0))"));
         assert!(fails("clamp(0.5, 0, sqrt(0 - 1))"));
         assert_eq!(eval("clamp(0.5, 1, 1)", &[]), Value::Float(1.0));
+    }
+
+    #[test]
+    fn oversized_or_deeply_nested_input_is_refused_not_overflowed() {
+        // A package can put any text in a slot; none of these may crash the
+        // process. Each one is a clean error.
+        let long = format!("1{}", " + 1".repeat(2000));
+        assert!(Expr::parse(&long).is_err());
+        assert!(Expr::parse(&"(".repeat(10_000)).is_err());
+        assert!(Expr::parse(&format!("{}1{}", "(".repeat(65), ")".repeat(65))).is_err());
+        assert!(Expr::parse(&format!("{}1", "-".repeat(10_000))).is_err());
+        // Nesting inside the limit still works.
+        assert_eq!(
+            eval(&format!("{}1{}", "(".repeat(30), ")".repeat(30)), &[]),
+            Value::Float(1.0)
+        );
+        let sum = (0..200).map(|_| "1").collect::<Vec<_>>().join(" + ");
+        assert_eq!(eval(&sum, &[]), Value::Float(200.0));
+    }
+
+    #[test]
+    fn integer_overflow_becomes_a_real_number_not_a_wrapped_one() {
+        let big = i64::MAX / 2;
+        let product = eval(&format!("round({big}) * round(4)"), &[]);
+        match product {
+            Value::Float(x) => assert!(x > 1e18, "expected a large real, got {x}"),
+            other => panic!("overflow must not stay an integer: {other:?}"),
+        }
+        assert_eq!(eval("round(1000) * round(1000)", &[]), Value::Int(1_000_000));
+        assert_eq!(eval("-round(5)", &[]), Value::Int(-5));
+    }
+
+    #[test]
+    fn nan_and_infinity_never_reach_the_filtergraph() {
+        let fails = |source: &str| {
+            Expr::parse(source)
+                .expect("parses")
+                .eval(&BTreeMap::new())
+                .is_err()
+        };
+        assert!(fails("fixed(0 / 0, 2)"));
+        assert!(fails("fixed(1 / 0, 2)"));
+        assert!(fails("round(1 / 0)"));
+        assert!(fails("floor(sqrt(0 - 1))"));
+        assert!(fails("ceil(0 / 0)"));
+        // A NaN condition takes the false branch.
+        assert_eq!(eval("if(sqrt(0 - 1), 1, 2)", &[]), Value::Float(2.0));
+        assert_eq!(eval("fixed(2.5, 1)", &[]).to_string(), "2.5");
     }
 }

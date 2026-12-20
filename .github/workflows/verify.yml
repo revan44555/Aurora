@@ -38,6 +38,8 @@ jobs:
       - id: detect
         name: Detect changed crates and build inputs
         shell: bash
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
@@ -49,9 +51,28 @@ jobs:
             exit 0
           fi
 
+          # The push's whole range, not just the newest commit: an earlier commit in the same push may
+          # have changed the lockfile or toolchain. A range that cannot be read runs the full checks.
+          base="$PUSH_BEFORE"
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            base=HEAD^
+          fi
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null && [ "$base" != HEAD^ ]; then
+            git fetch --no-tags --depth=200 origin "$base" 2>/dev/null || true
+          fi
+          unknown_range=false
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            unknown_range=true
+          fi
+
           packages=()
           full=false
           android=false
+          if [ "$unknown_range" = true ]; then
+            echo "::warning::push range is not available; validating everything"
+            full=true
+            android=true
+          fi
           while IFS= read -r path; do
             case "$path" in
               src/Cargo.toml|src/Cargo.lock|src/rust-toolchain.toml)
@@ -74,7 +95,7 @@ jobs:
                 fi
               fi
             fi
-          done < <(git diff --name-only HEAD^ HEAD)
+          done < <(if [ "$unknown_range" = true ]; then true; else git diff --name-only "$base" HEAD; fi)
 
           if [ "$full" = true ]; then
             android=true

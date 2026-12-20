@@ -115,6 +115,63 @@ describe('HTTP side', () => {
     assert.ok(statuses.includes(429));
     assert.equal(statuses[0], 200);
   });
+
+  test('an object or array id is refused and never echoed back', async () => {
+    const res = await fetch(`${base}/mcp/${key()}`, {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: { evil: [1, 2] }, method: 'ping' }),
+    });
+    const body = await res.json();
+    assert.equal(body.error.code, -32600);
+    assert.equal(body.id, null);
+  });
+
+  test('a deeply nested id cannot crash the relay, and the relay keeps answering', async () => {
+    const deep = '['.repeat(20_000) + ']'.repeat(20_000);
+    const k = key();
+    const bad = await fetch(`${base}/mcp/${k}`, {
+      method: 'POST',
+      body: `{"jsonrpc":"2.0","id":${deep},"method":"ping"}`,
+    });
+    assert.ok(bad.status === 200 || bad.status === 400 || bad.status === 500);
+    const after = await rpc(k, 'ping', undefined, 7);
+    assert.equal(after.status, 200);
+    assert.equal(after.body.id, 7);
+  });
+
+  test('every message in a batch counts against the rate limit', async () => {
+    const k = key();
+    const device = key();
+    const ws = await phone(k, device);
+    const batch = Array.from({ length: 20 }, (_, i) => ({ jsonrpc: '2.0', id: i, method: 'ping' }));
+    const statuses = [];
+    for (let i = 0; i < 4; i += 1) {
+      const res = await fetch(`${base}/mcp/${k}`, { method: 'POST', body: JSON.stringify(batch) });
+      statuses.push(res.status);
+    }
+    ws.close();
+    assert.equal(statuses[0], 200);
+    assert.ok(statuses.includes(429), `expected a 429 among ${statuses}`);
+  });
+
+  test('unknown connector keys are rate limited too', async () => {
+    const k = key();
+    const statuses = [];
+    for (let i = 0; i < 70; i += 1) statuses.push((await rpc(k, 'ping', undefined, i)).status);
+    assert.ok(statuses.includes(429));
+  });
+
+  test('a phone that leaves takes its tool list with it', async () => {
+    const k = key();
+    const device = key();
+    const ws = await phone(k, device, {
+      tools: [{ name: 'custom_tool', description: 'x', inputSchema: { type: 'object' } }],
+    });
+    assert.equal((await rpc(k, 'tools/list')).body.result.tools[0].name, 'custom_tool');
+    ws.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal((await rpc(k, 'tools/list')).body.result.tools[0].name, 'list_projects');
+  });
 });
 
 describe('phone side', () => {

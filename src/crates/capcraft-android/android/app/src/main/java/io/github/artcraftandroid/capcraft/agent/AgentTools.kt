@@ -568,8 +568,11 @@ object AgentTools {
         val found = findProject(app, a.text("project"))
         HeadlessEditor.exclusive(app, found.path) {
             val folder = File(found.path)
+            // Refuse a name that is not there before anything is copied or pruned: a bad name
+            // must not push the oldest backups out of the folder.
+            if (!Backups.has(folder, backup)) throw ToolFailure("There is no backup called \"$backup\". Call list_backups.")
             Backups.snapshot(folder)
-            if (!Backups.restore(folder, backup)) throw ToolFailure("There is no backup called \"$backup\". Call list_backups.")
+            if (!Backups.restore(folder, backup)) throw ToolFailure("The backup \"$backup\" could not be restored.")
         }
         return ToolResult.json(
             buildJsonObject {

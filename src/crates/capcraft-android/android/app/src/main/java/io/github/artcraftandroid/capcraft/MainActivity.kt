@@ -47,7 +47,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
         )
         super.onCreate(savedInstanceState)
-        shared.value = sharedUris(intent)
+        // Only a fresh launch reads the share. A recreated activity already has its imports; reading the
+        // launch intent again would import the same files twice.
+        if (savedInstanceState == null) shared.value = sharedUris(intent)
         val app = application as CapCraftApplication
         setContent {
             CapCraftTheme {
@@ -66,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         shared.value = sharedUris(intent)
     }
 

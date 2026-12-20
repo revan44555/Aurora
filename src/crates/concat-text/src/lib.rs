@@ -2034,10 +2034,14 @@ fn paint(
         let indent = indent_of(line);
         let baseline = baseline_of(row);
         for (look, path) in &line.paths {
-            let path = path
+            // A glyph pushed off the finite plane is skipped, not a panic: the
+            // rest of the title still draws.
+            let Some(path) = path
                 .clone()
                 .transform(Transform::from_translate(left + indent, baseline))
-                .expect("a translated glyph path stays finite");
+            else {
+                continue;
+            };
             placed[*look].push_path(&path);
         }
         // Rules share the glyphs' fill, outline and shadow.

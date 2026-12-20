@@ -1562,6 +1562,28 @@
         assert_eq!(nan.max_height, 0.0);
     }
 
+    /// A hand-edited line height of `1e300` put the second line's baseline
+    /// at infinity, and the glyph transform panicked on it.
+    #[test]
+    fn a_text_spacing_far_past_any_drawable_value_is_pulled_back() {
+        let style = TextStyle {
+            line_height: 1e300,
+            tracking: f64::MAX,
+            ..TextStyle::default()
+        }
+        .tidy();
+        assert!(style.line_height <= 20.0 && style.line_height.is_finite());
+        assert!(style.tracking <= 1.0 && style.tracking.is_finite());
+        let low = TextStyle {
+            line_height: -1e300,
+            tracking: -1e300,
+            ..TextStyle::default()
+        }
+        .tidy();
+        assert_eq!(low.line_height, 0.5);
+        assert_eq!(low.tracking, -1.0);
+    }
+
     /// A hand-edited clip time has a ceiling as well as a floor: `1e300`
     /// loaded as written, its frame number saturated, and the export
     /// panicked computing its time (audit 2026-10-09, finding 9).
@@ -2641,6 +2663,53 @@
         assert_eq!(editor.project().active().clips[0].scale, start);
         assert!(editor.redo());
         assert_eq!(editor.project().active().clips[0].scale, 1.3);
+    }
+
+    /// Undo steps back through the edit, not through the tabs: the order and
+    /// the open tab are what the person left them as.
+    #[test]
+    fn undoing_an_edit_keeps_the_tab_order_and_the_open_tab() {
+        let (mut editor, _, clip_id) = fixture();
+        editor.apply(Command::AddTimeline).expect("adds");
+        let (first, second) = (
+            editor.project().timelines[0].id.clone(),
+            editor.project().timelines[1].id.clone(),
+        );
+        editor
+            .apply(Command::SelectTimeline {
+                timeline_id: first.clone(),
+            })
+            .expect("selects");
+        let start = editor.project().active().clips[0].scale;
+        editor
+            .apply(Command::SetClipTransform {
+                clip_id: clip_id.clone(),
+                scale: Some(2.0),
+                offset_x: None,
+                offset_y: None,
+                rotation: None,
+                stretch_x: None,
+                stretch_y: None,
+            })
+            .expect("scales");
+        editor
+            .apply(Command::MoveTimeline {
+                timeline_id: second.clone(),
+                index: 0,
+            })
+            .expect("moves");
+        editor
+            .apply(Command::SelectTimeline {
+                timeline_id: first.clone(),
+            })
+            .expect("selects");
+        assert!(editor.undo());
+        assert_eq!(editor.project().active().clips[0].scale, start);
+        assert_eq!(editor.project().timelines[0].id, second);
+        assert_eq!(editor.project().active_timeline_id, first);
+        assert!(editor.redo());
+        assert_eq!(editor.project().timelines[0].id, second);
+        assert_eq!(editor.project().active_timeline_id, first);
     }
 
     #[test]

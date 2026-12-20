@@ -1547,8 +1547,10 @@ impl TextStyle {
         self.font_weight = finite(self.font_weight, base.font_weight).clamp(100.0, 900.0);
         self.opacity = finite(self.opacity, base.opacity).clamp(0.0, 1.0);
         self.stroke_width = finite(self.stroke_width, base.stroke_width).max(0.0);
-        self.line_height = finite(self.line_height, base.line_height).max(0.5);
-        self.tracking = finite(self.tracking, base.tracking);
+        // Lines are a few em apart; a huge spacing puts the baseline past any
+        // finite transform and the text stops being drawable at all.
+        self.line_height = finite(self.line_height, base.line_height).clamp(0.5, 20.0);
+        self.tracking = finite(self.tracking, base.tracking).clamp(-1.0, 1.0);
         self.max_width = finite(self.max_width, base.max_width).max(0.0);
         self.max_height = finite(self.max_height, base.max_height).max(0.0);
         self.background_radius = finite(self.background_radius, base.background_radius).max(0.0);

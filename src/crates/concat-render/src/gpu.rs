@@ -1179,6 +1179,17 @@ impl WgpuCompositor {
         concat_core::frame::MAX_SIDE.min(self.device.limits().max_texture_dimension_2d)
     }
 
+    /// Whether one frame's readback buffer fits this device's buffer limit.
+    /// The staging copy is row-padded to 256 bytes, and an HDR frame is
+    /// sixteen bits a channel, so a frame can pass the side check and still
+    /// be too large to read back.
+    pub fn readback_fits(&self, width: u32, height: u32) -> bool {
+        let bytes_per_pixel: u64 = if self.delivering_hdr() { 8 } else { 4 };
+        let row = (u64::from(width) * bytes_per_pixel).div_ceil(256) * 256;
+        row.checked_mul(u64::from(height))
+            .is_some_and(|bytes| bytes <= self.device.limits().max_buffer_size)
+    }
+
     /// Builds a compositor on a device the caller owns - the window's, so a
     /// texture this draws is one the window can show.
     pub fn with_device(device: wgpu::Device, queue: wgpu::Queue) -> Self {

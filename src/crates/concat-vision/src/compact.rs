@@ -98,6 +98,11 @@ impl CompactNet {
                     if bias.len() != out_channels {
                         return Err(format!("enhance: layer {}'s bias is the wrong length", layers.len()));
                     }
+                    // An empty or short weight tensor is a broken model, not a
+                    // layer of zeros: refuse it here, where the shape is known.
+                    if weight.len() != out_channels * in_channels * 9 {
+                        return Err(format!("enhance: layer {}'s weights are the wrong length", layers.len()));
+                    }
                     // The PReLU after it, when the next node is one.
                     let prelu = match nodes.get(at + 1) {
                         Some(next) if next.op == "PRelu" => {
@@ -136,7 +141,13 @@ impl CompactNet {
                 other => return Err(format!("enhance: the model has a {other} this cannot run")),
             }
         }
-        let scale = scale.ok_or("enhance: the model has no pixel shuffle")? as usize;
+        let raw = scale.ok_or("enhance: the model has no pixel shuffle")?;
+        // A shuffle factor is a small whole number; zero divides by it later,
+        // and a negative one wraps into an enormous picture size.
+        if !(1..=8).contains(&raw) {
+            return Err(format!("enhance: the pixel shuffle factor {raw} is not supported"));
+        }
+        let scale = raw as usize;
         // The chain must join up: three channels in, 64s through, and the
         // last layer's channels exactly the shuffle's.
         let chained = layers.first().is_some_and(|first| first.in_channels == 3)

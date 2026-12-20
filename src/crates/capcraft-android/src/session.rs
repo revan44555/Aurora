@@ -540,15 +540,24 @@ impl MobileSession {
 
     /// Writes the project to its folder.
     pub fn save(&self) -> Result<(), MobileError> {
-        let (path, document) = self.lock().session.prepare_save(None);
-        concat_host::projects::save(&path, &document)?;
-        Ok(())
+        self.write_document(None)
     }
 
     /// Renames the project (saved with the next save).
     pub fn rename(&self, name: String) -> Result<(), MobileError> {
-        let (path, document) = self.lock().session.prepare_save(Some(&name));
-        concat_host::projects::save(&path, &document)?;
+        self.write_document(Some(&name))
+    }
+
+    /// Captures the document and takes its write ticket under one lock, so
+    /// the write order matches the capture order. A slower, older snapshot
+    /// then cannot land after a newer one and drop its edits.
+    fn write_document(&self, name: Option<&str>) -> Result<(), MobileError> {
+        let (path, document, ticket) = {
+            let mut state = self.lock();
+            let (path, document) = state.session.prepare_save(name);
+            (path, document, concat_host::projects::ticket())
+        };
+        concat_host::projects::save_ordered(&path, &document, ticket).map(|_| ())?;
         Ok(())
     }
 

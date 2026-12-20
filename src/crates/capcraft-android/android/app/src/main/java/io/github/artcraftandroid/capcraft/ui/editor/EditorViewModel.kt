@@ -196,7 +196,10 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             opened.onFailure { fail(it); return@launch }
             val s = opened.getOrThrow()
             session = s
-            timeline = withContext(Threads.commands) { s.view() }
+            // A failed view must end in the error screen, not crash the app.
+            val view = runCatchingCancellable { withContext(Threads.commands) { s.view() } }
+            view.onFailure { fail(it); return@launch }
+            timeline = view.getOrThrow()
             io.github.artcraftandroid.capcraft.ui.common.LastSession.opened(getApplication(), path)
             // a photo project opened again exports a picture, as it did when it was made
             if (java.io.File(path, PHOTO_MARK).exists()) {

@@ -38,9 +38,23 @@ case "$target" in
     [ -d "$ndk" ] || { echo "no Android NDK: set ANDROID_NDK_HOME" >&2; exit 1; }
     host_tag=$(ls "$ndk/toolchains/llvm/prebuilt" | head -1)
     echo "Fetching sherpa-onnx $version for Android"
+    # The archive is checked against a pinned SHA-256 before it is unpacked, and a version with no
+    # pin stops here: a new version needs its digest recorded, not a silent download.
+    case "$version" in
+      1.13.7) expected=7208b26f5109777d1c3c22a45f04665419d6f3ea81f6811a2dfd5ff2d7622e6e ;;
+      *)
+        expected=${SHERPA_ANDROID_SHA256:-}
+        [ -n "$expected" ] || { echo "no SHA-256 pinned for sherpa-onnx $version: record it here" >&2; exit 1; }
+        ;;
+    esac
     mkdir -p "$out"
     curl -fsSL --retry 5 --retry-all-errors -o "$out/sherpa-onnx-android.tar.bz2" \
       "$release/v$version/sherpa-onnx-v$version-android.tar.bz2"
+    if ! printf '%s  %s\n' "$expected" "$out/sherpa-onnx-android.tar.bz2" | sha256sum -c --status -; then
+      rm -f "$out/sherpa-onnx-android.tar.bz2"
+      echo "sherpa-onnx $version: the Android archive does not match its pinned SHA-256" >&2
+      exit 1
+    fi
     tar -xjf "$out/sherpa-onnx-android.tar.bz2" -C "$out"
     rm "$out/sherpa-onnx-android.tar.bz2"
     # By default keep only the selected ABI to save disk space. Set

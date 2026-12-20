@@ -56,6 +56,9 @@ object CloudLink {
     private const val KEY_DEVICE = "cloud_device_key"
     private const val KEY_CONNECTOR = "cloud_connector_key"
     private const val MAX_FRAME_CHARS = 256 * 1024
+    /** Calls answered at once. A relay that floods the phone gets refused calls, not an unbounded queue. */
+    private const val MAX_CONCURRENT_CALLS = 4
+    private val callSlots = java.util.concurrent.Semaphore(MAX_CONCURRENT_CALLS)
     private const val MAX_REPLY_CHARS = 240_000
     private const val KEEP_ALIVE_MS = 5 * 60 * 1000L
     private const val FIRST_RETRY_MS = 2_000L
@@ -123,6 +126,7 @@ object CloudLink {
     }
 
     /** 32 random bytes as 64 hex characters, made once and kept in the app's private storage. */
+    @Synchronized
     private fun secret(context: Context, name: String): String {
         val prefs = prefs(context)
         prefs.getString(name, null)?.let { return it }
@@ -178,7 +182,16 @@ object CloudLink {
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
-                        if (text.length <= MAX_FRAME_CHARS) scope.launch { answer(app, webSocket, text) }
+                        if (text.length > MAX_FRAME_CHARS) return
+                        // Over the limit the call is dropped: the relay times it out and tells Claude.
+                        if (!callSlots.tryAcquire()) return
+                        scope.launch {
+                            try {
+                                answer(app, webSocket, text)
+                            } finally {
+                                callSlots.release()
+                            }
+                        }
                     }
 
                     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

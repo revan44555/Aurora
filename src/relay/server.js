@@ -19,6 +19,7 @@ const KEY = /^[0-9a-f]{64}$/;
 const MAX_BODY_BYTES = 64 * 1024; // one MCP request from Claude
 const MAX_FRAME_BYTES = 256 * 1024; // one message from the phone
 const MAX_DEVICES = 1000;
+const MAX_BATCH = 20; // messages answered from one JSON-RPC batch
 const MAX_TOOLS = 32;
 const MAX_SCHEMA_CHARS = 8_000; // one tool's input schema, as JSON
 const MAX_IMAGE_CHARS = 200_000; // one picture's base64 text
@@ -61,7 +62,13 @@ function sanitizeTools(tools) {
       tool.inputSchema && typeof tool.inputSchema === 'object' && !Array.isArray(tool.inputSchema)
         ? tool.inputSchema
         : { type: 'object' };
-    if (JSON.stringify(schema).length > MAX_SCHEMA_CHARS) return null;
+    let schemaText;
+    try {
+      schemaText = JSON.stringify(schema);
+    } catch {
+      return null; // too deeply nested to serialize: refuse the whole list
+    }
+    if (schemaText.length > MAX_SCHEMA_CHARS) return null;
     const entry = {
       name: tool.name,
       description: typeof tool.description === 'string' ? tool.description.slice(0, 2000) : '',
@@ -144,22 +151,50 @@ export function createRelay({ callTimeoutMs = 30_000, log = () => {} } = {}) {
     });
   }
 
-  function rateLimited(connectorKey) {
-    const entry = entryFor(connectorKey);
-    if (!entry) return false;
+  // Unknown connector keys get their own bounded counters, so guessing keys cannot skip the limit.
+  const strangerHits = new Map();
+
+  /** Counts `cost` requests against the window and reports whether the limit is exceeded. */
+  function rateLimited(connectorKey, cost = 1) {
     const now = Date.now();
-    entry.hits = entry.hits.filter((t) => now - t < RATE_WINDOW_MS);
-    entry.hits.push(now);
-    return entry.hits.length > RATE_LIMIT;
+    let hits;
+    const entry = entryFor(connectorKey);
+    if (entry) {
+      hits = entry.hits;
+    } else {
+      if (!strangerHits.has(connectorKey) && strangerHits.size >= MAX_DEVICES) {
+        strangerHits.delete(strangerHits.keys().next().value);
+      }
+      hits = strangerHits.get(connectorKey) ?? [];
+      strangerHits.delete(connectorKey);
+      strangerHits.set(connectorKey, hits);
+    }
+    const fresh = hits.filter((t) => now - t < RATE_WINDOW_MS);
+    for (let i = 0; i < cost; i += 1) fresh.push(now);
+    if (entry) entry.hits = fresh;
+    else {
+      strangerHits.set(connectorKey, fresh);
+    }
+    return fresh.length > RATE_LIMIT;
   }
 
   async function handleRpc(connectorKey, message) {
     const hasId = message && Object.hasOwn(message, 'id');
-    const reply = (result) => ({ jsonrpc: '2.0', id: message.id, result });
-    const fail = (code, text) => ({ jsonrpc: '2.0', id: message?.id ?? null, error: { code, message: text } });
+    // Only the JSON-RPC id types are echoed back; an object or array id is refused, never reflected.
+    const safeId = message && (typeof message.id === 'string' || typeof message.id === 'number' || message.id === null)
+      ? message.id
+      : null;
+    const reply = (result) => ({ jsonrpc: '2.0', id: safeId, result });
+    const fail = (code, text) => ({ jsonrpc: '2.0', id: safeId, error: { code, message: text } });
 
-    if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+    if (!message || typeof message !== 'object' || Array.isArray(message)) {
       return fail(-32600, 'Invalid request');
+    }
+    if (message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+      return fail(-32600, 'Invalid request');
+    }
+    if (hasId && safeId === null && message.id !== null) {
+      return fail(-32600, 'Invalid request id');
     }
     if (!hasId) return null; // a notification: nothing to answer
 
@@ -218,32 +253,43 @@ export function createRelay({ callTimeoutMs = 30_000, log = () => {} } = {}) {
 
     if (rateLimited(connectorKey)) return send(res, 429, 'Too many requests', { 'Retry-After': '10' });
 
-    let body;
     try {
-      body = await readBody(req);
-    } catch (error) {
-      return send(res, error.status ?? 400, 'Bad request', { 'Content-Type': 'text/plain' });
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(body);
-    } catch {
-      return send(
-        res,
-        400,
-        JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }),
-        { 'Content-Type': 'application/json' },
-      );
-    }
+      let body;
+      try {
+        body = await readBody(req);
+      } catch (error) {
+        return send(res, error.status ?? 400, 'Bad request', { 'Content-Type': 'text/plain' });
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        return send(
+          res,
+          400,
+          JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }),
+          { 'Content-Type': 'application/json' },
+        );
+      }
 
-    const batch = Array.isArray(parsed);
-    const answers = [];
-    for (const message of batch ? parsed.slice(0, 20) : [parsed]) {
-      const answer = await handleRpc(connectorKey, message);
-      if (answer) answers.push(answer);
+      const batch = Array.isArray(parsed);
+      const messages = batch ? parsed.slice(0, MAX_BATCH) : [parsed];
+      // Every message in a batch counts against the window, not just the HTTP request.
+      if (batch && messages.length > 1 && rateLimited(connectorKey, messages.length - 1)) {
+        return send(res, 429, 'Too many requests', { 'Retry-After': '10' });
+      }
+      const answers = [];
+      for (const message of messages) {
+        const answer = await handleRpc(connectorKey, message);
+        if (answer) answers.push(answer);
+      }
+      if (answers.length === 0) return send(res, 202, '');
+      return send(res, 200, JSON.stringify(batch ? answers : answers[0]), { 'Content-Type': 'application/json' });
+    } catch (error) {
+      log(`request failed ${tag(connectorKey)}: ${error?.name ?? 'error'}`);
+      if (!res.headersSent) return send(res, 500, 'Internal error', { 'Content-Type': 'text/plain' });
+      res.destroy();
     }
-    if (answers.length === 0) return send(res, 202, '');
-    return send(res, 200, JSON.stringify(batch ? answers : answers[0]), { 'Content-Type': 'application/json' });
   });
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
@@ -304,6 +350,7 @@ export function createRelay({ callTimeoutMs = 30_000, log = () => {} } = {}) {
       ws.on('close', () => {
         if (entry.ws === ws) {
           entry.ws = null;
+          entry.tools = null; // a phone that is gone should not leave its tool list in memory
           failPending(entry, NOT_CONNECTED);
           log(`phone left ${tag(connectorKey)}`);
         }
@@ -349,4 +396,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const stop = () => relay.close().then(() => process.exit(0));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
+  // One bad request must never take down the relay for every connected phone.
+  process.on('uncaughtException', (error) => console.error('uncaught', error?.name ?? 'error'));
+  process.on('unhandledRejection', (error) => console.error('unhandled', error?.name ?? 'error'));
 }

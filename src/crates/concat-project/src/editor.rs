@@ -395,8 +395,10 @@ impl Editor {
     pub fn undo(&mut self) -> bool {
         match self.undo.pop_back() {
             Some(previous) => {
+                let mut restored = previous.before;
+                keep_view_state(&self.project, &mut restored);
                 self.redo
-                    .push(std::mem::replace(&mut self.project, previous.before));
+                    .push(std::mem::replace(&mut self.project, restored));
                 true
             }
             None => false,
@@ -407,7 +409,9 @@ impl Editor {
     pub fn redo(&mut self) -> bool {
         match self.redo.pop() {
             Some(next) => {
-                let before = std::mem::replace(&mut self.project, next);
+                let mut restored = next;
+                keep_view_state(&self.project, &mut restored);
+                let before = std::mem::replace(&mut self.project, restored);
                 self.undo.push_back(Snapshot {
                     before,
                     gesture: None,
@@ -557,6 +561,35 @@ fn old_mask_knobs(shape: crate::model::MaskShape, wide: f64, tall: f64) -> [Opti
             None,
             None,
         ],
+    }
+}
+
+/// Carries the tab order and the open tab from `current` into `restored`,
+/// the state an undo or redo brings back. Those are view state, which the
+/// module docs say is never part of history: stepping back through an edit
+/// must not move the tabs. A tab the restored state does not have is left
+/// out, and a tab only it has is kept at the end.
+fn keep_view_state(current: &Project, restored: &mut Project) {
+    let mut ordered: Vec<std::sync::Arc<crate::model::Timeline>> = Vec::new();
+    for tab in &current.timelines {
+        if let Some(found) = restored.timelines.iter().find(|t| t.id == tab.id) {
+            ordered.push(found.clone());
+        }
+    }
+    for tab in &restored.timelines {
+        if !ordered.iter().any(|t| t.id == tab.id) {
+            ordered.push(tab.clone());
+        }
+    }
+    if !ordered.is_empty() {
+        restored.timelines = ordered;
+    }
+    if restored
+        .timelines
+        .iter()
+        .any(|t| t.id == current.active_timeline_id)
+    {
+        restored.active_timeline_id = current.active_timeline_id.clone();
     }
 }
 

@@ -2108,6 +2108,12 @@ fn render_picture(
     // cannot write ten bits, rather than the export failing.
     let hdr = request.hdr && signal != Signal::Sdr && !request.codec.keeps_alpha();
     compositor.deliver_hdr(hdr);
+    if !compositor.readback_fits(request.width, request.height) {
+        return Err(format!(
+            "{}×{} needs more readback memory than {} allows in one buffer",
+            request.width, request.height, adapter.name
+        ));
+    }
 
     // How many devices have died under this export so far; see `recovered`.
     let mut losses = 0;

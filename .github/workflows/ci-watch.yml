@@ -10,9 +10,10 @@ on:
   workflow_run:
     workflows: [Verify, Release]
     types: [completed]
-  # Poll outside the top of the hour to reduce GitHub schedule contention.
+  # Poll once an hour, outside the top of the hour, to reduce GitHub schedule contention.
+  # Every 15 minutes was about 2,880 runs a month for a watcher that only reads results.
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '7 * * * *'
 
 permissions:
   actions: read

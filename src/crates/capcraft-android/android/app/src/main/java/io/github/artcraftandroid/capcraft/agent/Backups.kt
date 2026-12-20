@@ -16,6 +16,8 @@ internal object Backups {
     private const val DOCUMENT = "concat.json"
     private const val KEEP = 10
     private val NAME = Regex("^\\d{8}-\\d{6}(-\\d+)?$")
+    /** The timestamp part of a backup name: yyyyMMdd-HHmmss. */
+    private const val BASE_LENGTH = 15
 
     /** Copies the document into the backups folder; the new backup's name, or null if there is no document. */
     fun snapshot(project: File, nowMs: Long = System.currentTimeMillis()): String? {
@@ -32,12 +34,17 @@ internal object Backups {
         return name
     }
 
-    /** Backup names, newest first. */
+    /** Backup names, newest first. A counter sorts as a number, so "-10" comes after "-9". */
     fun list(project: File): List<String> =
         File(project, FOLDER).listFiles().orEmpty()
             .filter { it.isFile && it.name.endsWith(".json") && NAME.matches(it.name.removeSuffix(".json")) }
             .map { it.name.removeSuffix(".json") }
-            .sortedDescending()
+            .sortedWith(compareByDescending<String> { it.take(BASE_LENGTH) }
+                .thenByDescending { it.drop(BASE_LENGTH).removePrefix("-").toIntOrNull() ?: 0 })
+
+    /** Whether a backup with exactly this name exists. Checked before anything is changed. */
+    fun has(project: File, name: String): Boolean =
+        NAME.matches(name) && File(File(project, FOLDER), "$name.json").isFile
 
     /** Puts a backup back as the project's document, in one step. False if there is no such backup. */
     fun restore(project: File, name: String): Boolean {
