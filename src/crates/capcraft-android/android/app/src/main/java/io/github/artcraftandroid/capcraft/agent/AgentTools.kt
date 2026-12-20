@@ -37,6 +37,8 @@ import kotlinx.serialization.json.put
 object AgentTools {
     private const val MAX_FADE_SECONDS = 86_400.0
     private const val TAG = "AuroraTools"
+    private val HEX_COLOUR = Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")
+
     /** The blend modes the engine reads; "normal" is the empty name on the wire. */
     private val BLEND_MODES = listOf(
         "normal", "multiply", "screen", "add", "lighten", "darken", "overlay", "hardLight", "softLight",
@@ -314,6 +316,24 @@ object AgentTools {
             required = listOf("project", "clip"),
             edits = true,
             run = { app, a -> setClipLook(app, a) },
+        ),
+        AgentTool(
+            name = "set_text_style",
+            description = "Changes a text clip's look: its size, colour, bold, italic, underline or alignment. " +
+                "Give at least one. The rest of its style is kept. Needs editing to be allowed.",
+            properties = props(
+                "project" to PROJECT,
+                "clip" to CLIP,
+                "font_size" to prop("number", "Text size, 4 to 500."),
+                "color" to prop("string", "Colour as #rrggbb, for example #ffffff."),
+                "bold" to prop("boolean", "True for bold, false for regular weight."),
+                "italic" to prop("boolean", "True to slant the text, false to straighten it."),
+                "underline" to prop("boolean", "True to underline the text, false to remove the underline."),
+                "align" to prop("string", "left, center or right."),
+            ),
+            required = listOf("project", "clip"),
+            edits = true,
+            run = { app, a -> setTextStyle(app, a) },
         ),
         AgentTool(
             name = "undo",
@@ -629,6 +649,42 @@ object AgentTools {
         }
     }
 
+    private suspend fun setTextStyle(app: Context, a: Args): ToolResult {
+        val clip = a.text("clip")
+        val size = a.optNumber("font_size")
+        val color = a.optText("color")
+        val bold = a.optBool("bold")
+        val italic = a.optBool("italic")
+        val underline = a.optBool("underline")
+        val align = a.optText("align")
+        if (size == null && color == null && bold == null && italic == null && underline == null && align == null) {
+            throw ToolFailure("Give at least one of font_size, color, bold, italic, underline, align.")
+        }
+        if (size != null && (size.isNaN() || size < 4.0 || size > 500.0)) throw ToolFailure("\"font_size\" must be between 4 and 500.")
+        if (color != null && !HEX_COLOUR.matches(color)) throw ToolFailure("\"color\" must look like #rrggbb.")
+        if (align != null && align !in listOf("left", "center", "right")) throw ToolFailure("\"align\" must be left, center or right.")
+        return edit(app, a) {
+            val target = view().rows.asSequence().flatMap { it.clips.asSequence() }.firstOrNull { it.id == clip }
+                ?: throw ToolFailure("There is no clip \"$clip\" in this project.")
+            // The whole style goes back in one piece: a patch with only some fields would reset the rest.
+            val style = runCatching { org.json.JSONObject(target.json).optJSONObject("text") }.getOrNull()
+                ?: throw ToolFailure("\"$clip\" is not a text clip.")
+            if (size != null) style.put("fontSize", size)
+            if (color != null) style.put("color", color)
+            if (bold != null) style.put("fontWeight", if (bold) 700.0 else 400.0)
+            if (italic != null) style.put("italic", italic)
+            if (underline != null) style.put("underline", underline)
+            if (align != null) style.put("align", align)
+            val command = org.json.JSONArray().put(
+                org.json.JSONObject()
+                    .put("op", "updateClip")
+                    .put("clipId", clip)
+                    .put("patch", org.json.JSONObject().put("text", style)),
+            )
+            applyBatch(command.toString())
+        }
+    }
+
     private suspend fun restoreBackup(app: Context, a: Args): ToolResult {
         val backup = a.text("backup")
         val found = findProject(app, a.text("project"))
@@ -740,5 +796,32 @@ object AgentTools {
             put("transition", clip.transitionId)
             put("transitionSeconds", toSeconds(clip.transitionUs))
         }
+        lookJson(clip)?.let { put("look", it) }
     }
+
+    /** How the clip looks on the picture, read from the clip's own document: opacity, mirroring, blend and, for text, its style. */
+    private fun lookJson(clip: ClipView): JsonObject? = runCatching {
+        val node = org.json.JSONObject(clip.json)
+        buildJsonObject {
+            val opacity = node.optDouble("opacity", 1.0)
+            if (opacity != 1.0) put("opacity", opacity)
+            if (node.optBoolean("flipH")) put("flipH", true)
+            if (node.optBoolean("flipV")) put("flipV", true)
+            val blend = node.optString("blend", "")
+            if (blend.isNotEmpty()) put("blend", blend)
+            node.optJSONObject("text")?.let { t ->
+                put(
+                    "textStyle",
+                    buildJsonObject {
+                        put("fontSize", t.optDouble("fontSize"))
+                        put("fontWeight", t.optDouble("fontWeight"))
+                        put("color", t.optString("color"))
+                        put("align", t.optString("align"))
+                        put("italic", t.optBoolean("italic"))
+                        put("underline", t.optBoolean("underline"))
+                    },
+                )
+            }
+        }.takeIf { it.isNotEmpty() }
+    }.getOrNull()
 }
