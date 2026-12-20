@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - id: sherpa-version
         name: Resolve sherpa-onnx version
@@ -33,13 +33,13 @@ jobs:
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
       - id: ffmpeg
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
 
       - id: sherpa
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: src/vendor/sherpa-onnx/jniLibs/arm64-v8a
           key: sherpa-onnx-android-arm64-${{ steps.sherpa-version.outputs.version }}-${{ env.NDK_VERSION }}

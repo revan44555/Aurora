@@ -76,9 +76,23 @@ case "$target" in
   aarch64-apple-ios)
     out=${2:-$workspace/vendor/sherpa-onnx/ios}
     echo "Fetching sherpa-onnx $version for iOS"
+    # The archive is checked against a pinned SHA-256 before it is unpacked, the same rule as Android:
+    # a version with no pin stops here until its digest is recorded.
+    case "$version" in
+      1.13.7) expected=72db1b34ff75c6b4f3f40a73d46c4241e1c2b23599638975c66ad6dec10bb298 ;;
+      *)
+        expected=${SHERPA_IOS_SHA256:-}
+        [ -n "$expected" ] || { echo "no SHA-256 pinned for sherpa-onnx $version iOS: record it here" >&2; exit 1; }
+        ;;
+    esac
     mkdir -p "$out"
     curl -fsSL --retry 5 --retry-all-errors -o "$out/sherpa-onnx-ios.zip" \
       "$release/xcframework/sherpa-onnx-v$version-ios-shared-onnxruntime-static.xcframework.zip"
+    if ! printf '%s  %s\n' "$expected" "$out/sherpa-onnx-ios.zip" | sha256sum -c --status -; then
+      rm -f "$out/sherpa-onnx-ios.zip"
+      echo "sherpa-onnx $version: the iOS archive does not match its pinned SHA-256" >&2
+      exit 1
+    fi
     (cd "$out" && unzip -qo sherpa-onnx-ios.zip && rm sherpa-onnx-ios.zip)
     framework=$(find "$out" -maxdepth 2 -name '*.xcframework' | head -1)
     [ -n "$framework" ] || { echo "no xcframework in the archive" >&2; exit 1; }
