@@ -26,10 +26,17 @@ from pathlib import Path
 APP_RES = Path(__file__).resolve().parent.parent / "crates/capcraft-android/android/app/src/main/res"
 DEFAULT = "values"
 
-ARG = re.compile(r"%\d+\$[sd]")
+# Android format specifiers: an optional position (%2$), flags, width, precision
+# and a conversion (%s, %d, %.2f, %05d, %x). A literal percent (%%) is not one.
+ARG = re.compile(r"%%|%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z]")
 # A locale qualifier is a language (tr) with an optional region (pt-rBR); other
 # values-* directories (values-night, ...) are not translations and are skipped.
 LOCALE = re.compile(r"[a-z]{2,3}(?:-r[A-Z]{2})?")
+
+
+def args(text: str) -> set[str]:
+    """The format specifiers in a string, without literal percent signs."""
+    return {match for match in ARG.findall(text) if match != "%%"}
 
 
 def fail(message: str) -> None:
@@ -48,7 +55,7 @@ def read_catalog(path: Path) -> tuple[dict[str, set[str]], dict[str, dict[str, s
             fail(f"{path}: a <string> without a name")
         if name in strings or name in plurals:
             fail(f"{path}: {name} is defined more than once")
-        strings[name] = set(ARG.findall(element.text or ""))
+        strings[name] = args(element.text or "")
     for element in root.findall("plurals"):
         name = element.get("name")
         if name is None:
@@ -60,7 +67,7 @@ def read_catalog(path: Path) -> tuple[dict[str, set[str]], dict[str, dict[str, s
             quantity = item.get("quantity")
             if quantity is None:
                 fail(f"{path}: plurals {name} has an item without a quantity")
-            items[quantity] = set(ARG.findall(item.text or ""))
+            items[quantity] = args(item.text or "")
         if not items:
             fail(f"{path}: plurals {name} has no items")
         plurals[name] = items
