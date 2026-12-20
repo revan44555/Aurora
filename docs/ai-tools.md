@@ -31,6 +31,7 @@ Two optional doors lead to the same set of tools: the [USB server](ai-assistant-
 | `split_clip`, `trim_clip`, `cut_range`, `delete_clips` | Cut a clip in two, take time off its start or end, ripple-delete a stretch, remove clips |
 | `reorder_clip`, `duplicate_clip` | Change the order on the main track, copy a clip |
 | `set_clip_speed`, `set_clip_audio` | Speed 0.1 to 8; volume 0 to 4, mute, fade in and out |
+| `set_clip_look` | Opacity 0 to 1, mirror left to right or top to bottom, blend mode (14 names, "normal" by default) |
 | `undo`, `redo` | Step through the changes made in the current session |
 | `restore_backup` | Put a backup back (the current state is backed up first) |
 

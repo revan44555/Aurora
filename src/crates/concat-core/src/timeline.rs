@@ -602,6 +602,22 @@ mod tests {
     use super::*;
     use crate::retime::SpeedCurve;
 
+    /// The blend names the phone's assistant tools accept
+    /// (`AgentTools.BLEND_MODES`). Each must be a mode the engine reads
+    /// by that exact name, or a name the phone lets through would be
+    /// silently read as "normal".
+    #[test]
+    fn every_blend_name_the_assistant_offers_is_one_the_engine_reads() {
+        let offered = [
+            "normal", "multiply", "screen", "add", "lighten", "darken", "overlay", "hardLight",
+            "softLight", "colorBurn", "colorDodge", "linearBurn", "difference", "exclusion",
+        ];
+        for name in offered {
+            assert_eq!(Blend::parse(name).name(), name, "{name} is not read by name");
+        }
+        assert_eq!(offered.len(), Blend::ALL.len());
+    }
+
     fn seconds(value: i64) -> Rational {
         Rational::from_int(value)
     }

@@ -37,6 +37,12 @@ import kotlinx.serialization.json.put
 object AgentTools {
     private const val MAX_FADE_SECONDS = 86_400.0
     private const val TAG = "AuroraTools"
+    /** The blend modes the engine reads; "normal" is the empty name on the wire. */
+    private val BLEND_MODES = listOf(
+        "normal", "multiply", "screen", "add", "lighten", "darken", "overlay", "hardLight", "softLight",
+        "colorBurn", "colorDodge", "linearBurn", "difference", "exclusion",
+    )
+
     private const val FRAME_BYTES_SOFT = 110_000
     private const val FRAME_BYTES_HARD = 140_000
 
@@ -289,6 +295,25 @@ object AgentTools {
             required = listOf("project", "clip"),
             edits = true,
             run = { app, a -> setClipAudio(app, a) },
+        ),
+        AgentTool(
+            name = "set_clip_look",
+            description = "Sets how a clip looks on the picture: its opacity, mirroring left to right or top to bottom, " +
+                "and its blend mode. Give at least one. Needs editing to be allowed.",
+            properties = props(
+                "project" to PROJECT,
+                "clip" to CLIP,
+                "opacity" to prop("number", "How solid the clip is, 0 (invisible) to 1 (solid). 1 is the original."),
+                "flip_h" to prop("boolean", "True to mirror the clip left to right, false to undo it."),
+                "flip_v" to prop("boolean", "True to mirror the clip top to bottom, false to undo it."),
+                "blend" to prop(
+                    "string",
+                    "How the clip mixes with what is beneath it: " + BLEND_MODES.joinToString(", ") + ". \"normal\" is the default.",
+                ),
+            ),
+            required = listOf("project", "clip"),
+            edits = true,
+            run = { app, a -> setClipLook(app, a) },
         ),
         AgentTool(
             name = "undo",
@@ -552,6 +577,42 @@ object AgentTools {
             if (muted != null) put("muted", muted)
             if (fadeIn != null) put("fadeIn", fadeIn)
             if (fadeOut != null) put("fadeOut", fadeOut)
+        }
+        return edit(app, a) {
+            applyBatch(
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("op", "updateClip")
+                            put("clipId", clip)
+                            put("patch", patch)
+                        },
+                    )
+                }.toString(),
+            )
+        }
+    }
+
+    private suspend fun setClipLook(app: Context, a: Args): ToolResult {
+        val clip = a.text("clip")
+        val opacity = a.optNumber("opacity")
+        val flipH = a.optBool("flip_h")
+        val flipV = a.optBool("flip_v")
+        val blend = a.optText("blend")
+        if (opacity == null && flipH == null && flipV == null && blend == null) {
+            throw ToolFailure("Give at least one of opacity, flip_h, flip_v, blend.")
+        }
+        if (opacity != null && (opacity.isNaN() || opacity < 0.0 || opacity > 1.0)) {
+            throw ToolFailure("\"opacity\" must be between 0 and 1.")
+        }
+        if (blend != null && blend !in BLEND_MODES) {
+            throw ToolFailure("\"blend\" must be one of: " + BLEND_MODES.joinToString(", ") + ".")
+        }
+        val patch = buildJsonObject {
+            if (opacity != null) put("opacity", opacity)
+            if (flipH != null) put("flipH", flipH)
+            if (flipV != null) put("flipV", flipV)
+            if (blend != null) put("blend", if (blend == "normal") "" else blend)
         }
         return edit(app, a) {
             applyBatch(
