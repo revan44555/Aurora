@@ -53,9 +53,19 @@
     <string name="logs_section_other">Cihaz ve diğer</string>
     <string name="logs_section_lines">%1$d satır</string>
     <string name="logs_section_empty">Bu bölümde henüz kayıt yok.</string>
-    <string name="logs_intro">Aurora’nın her bölümünün kendi logu var; son çalıştırmadan. Yalnızca ihtiyacınız olan bölümü kaydedin ya da paylaşın.</string>
+    <string name="logs_intro">Aurora’nın her bölümünün kendi günlüğü var. Yalnızca ihtiyacınız olan bölümü kaydedin ya da paylaşın.</string>
     <string name="logs_save_short">Kaydet</string>
     <string name="logs_refresh">Yenile</string>
+    <string name="logs_runs_intro">Aurora’nın her çalıştırması kendi günlüklerini tutar. Bir çalıştırmayı açıp bölümlerine bakın.</string>
+    <string name="logs_run_crash">Çökme raporu</string>
+    <string name="logs_run_crash_label">Çökme raporu · %1$s</string>
+    <string name="logs_select">Seç</string>
+    <string name="logs_select_cancel">İptal</string>
+    <string name="logs_select_all">Hepsini seç</string>
+    <string name="logs_delete_count">Sil (%1$d)</string>
+    <string name="logs_delete_confirm">Sil</string>
+    <string name="logs_delete_title">Seçili %1$d kayıt silinsin mi? Bu işlem geri alınamaz.</string>
+    <string name="logs_error_delete">Seçilen kayıtların bazıları silinemedi.</string>
     <string name="log_details_title">Günlük ayrıntıları</string>
 
     <!-- Hakkında -->
@@ -157,18 +167,11 @@
     <string name="time_day_ago">%1$dg önce</string>
 
     <!-- Kabuğun taşıdığı başlıkların ötesinde günlükler -->
-    <string name="logs_count">%1$d günlük dosyası · yalnızca bu cihazda saklanır</string>
-    <string name="logs_clear_all">Tümünü temizle</string>
     <string name="logs_none">Henüz günlük yok</string>
     <string name="logs_none_desc">Motor başladığında tanılama günlükleri burada görünür.</string>
-    <string name="logs_save_copy">Gizlenmiş kopyayı kaydet</string>
     <string name="logs_share_copy">Gizlenmiş kopyayı paylaş</string>
-    <string name="logs_original_private">Özgün dosya gizli kalır</string>
     <string name="logs_privacy_note">Özel yollar, URI\'ler, e-posta adresleri ve kimlik bilgisi benzeri değerler bu görünümde gizlenir. Özgün dosyalar yerelde kalır ve yüklenmez.</string>
-    <string name="logs_delete_all_confirm">Tüm Aurora günlük dosyaları silinsin mi? Bu geri alınamaz. Projeler ve medya etkilenmez.</string>
-    <string name="logs_delete_action">Günlükleri sil</string>
-    <string name="logs_deleted">%1$d günlük dosyası silindi</string>
-    <string name="logs_deleted_none">Hiçbir günlük dosyası silinmedi</string>
+    <string name="logs_deleted">%1$d kayıt silindi</string>
     <string name="logs_loading">Günlük yükleniyor\u2026</string>
     <string name="logs_error_read">Bu günlük okunamadı.</string>
     <string name="logs_error_prepare">Günlük paylaşım için hazırlanamadı.</string>

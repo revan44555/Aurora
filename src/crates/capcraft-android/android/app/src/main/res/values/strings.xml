@@ -56,9 +56,19 @@
     <string name="logs_section_other">Device and other</string>
     <string name="logs_section_lines">%1$d lines</string>
     <string name="logs_section_empty">Nothing logged here yet.</string>
-    <string name="logs_intro">Each part of Aurora has its own log, from the latest run. Save or share only the part you need.</string>
+    <string name="logs_intro">Each part of Aurora has its own log. Save or share only the part you need.</string>
     <string name="logs_save_short">Save</string>
     <string name="logs_refresh">Refresh</string>
+    <string name="logs_runs_intro">Every run of Aurora keeps its own logs. Open a run to see its parts.</string>
+    <string name="logs_run_crash">Crash report</string>
+    <string name="logs_run_crash_label">Crash report · %1$s</string>
+    <string name="logs_select">Select</string>
+    <string name="logs_select_cancel">Cancel</string>
+    <string name="logs_select_all">Select all</string>
+    <string name="logs_delete_count">Delete (%1$d)</string>
+    <string name="logs_delete_confirm">Delete</string>
+    <string name="logs_delete_title">Delete %1$d selected records? This cannot be undone.</string>
+    <string name="logs_error_delete">Some selected records could not be deleted.</string>
     <string name="log_details_title">Log details</string>
 
     <!-- About -->
@@ -160,18 +170,11 @@
     <string name="time_day_ago">%1$dd ago</string>
 
     <!-- Logs, beyond the titles the shell already carries -->
-    <string name="logs_count">%1$d log files · stored only on this device</string>
-    <string name="logs_clear_all">Clear all</string>
     <string name="logs_none">No logs yet</string>
     <string name="logs_none_desc">Diagnostic logs will appear here when the engine starts.</string>
-    <string name="logs_save_copy">Save redacted copy</string>
     <string name="logs_share_copy">Share redacted copy</string>
-    <string name="logs_original_private">Original stays private</string>
     <string name="logs_privacy_note">Private paths, URIs, email addresses and credential-like values are hidden in this view. The original files remain local and are not uploaded.</string>
-    <string name="logs_delete_all_confirm">Delete all Aurora log files? This cannot be undone. Projects and media will not be affected.</string>
-    <string name="logs_delete_action">Delete logs</string>
-    <string name="logs_deleted">%1$d log files deleted</string>
-    <string name="logs_deleted_none">No log files were deleted</string>
+    <string name="logs_deleted">%1$d records deleted</string>
     <string name="logs_loading">Loading log\u2026</string>
     <string name="logs_error_read">This log could not be read.</string>
     <string name="logs_error_prepare">The log could not be prepared for sharing.</string>

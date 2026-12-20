@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -114,6 +115,7 @@ import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.MaterialIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
+import io.github.artcraftandroid.capcraft.ui.common.ConfirmDialog
 import io.github.artcraftandroid.capcraft.ui.common.LastSession
 import io.github.artcraftandroid.capcraft.ui.common.Toast
 import java.nio.ByteBuffer
@@ -1365,11 +1367,24 @@ private fun SettingsScreen(
     }
 }
 
-/** The newest run's log, split into parts the user can save or share one at a time. Values are redacted. */
-private fun latestRunLog(folder: java.io.File): java.io.File? =
+/** Every run's log and crash report in the logs folder, newest first. */
+private fun runLogs(folder: java.io.File): List<java.io.File> =
     folder.listFiles().orEmpty()
-        .filter { it.isFile && it.name.startsWith("concat-") && !it.name.startsWith("concat-crash-") && it.name.endsWith(".log") }
-        .maxByOrNull { it.name }
+        .filter { it.isFile && it.name.startsWith("concat-") && it.name.endsWith(".log") }
+        .sortedByDescending { it.name }
+
+private fun isCrash(file: java.io.File): Boolean = file.name.startsWith("concat-crash-")
+
+/** The part of a file name that identifies the run, such as 20261220-172553. */
+private fun runId(file: java.io.File): String =
+    file.name.removePrefix("concat-crash-").removePrefix("concat-").removeSuffix(".log")
+
+/** A run's start time as people read it, or the file name when it does not follow the usual pattern. */
+private fun runLabel(file: java.io.File): String {
+    val match = Regex("""(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})""").matchEntire(runId(file)) ?: return file.name.removeSuffix(".log")
+    val (year, month, day, hour, minute, second) = match.destructured
+    return "$day.$month.$year $hour:$minute:$second"
+}
 
 /** The last 2 MB of a log, so a long run never loads whole into memory. */
 private fun readTail(file: java.io.File): String {
@@ -1383,7 +1398,8 @@ private fun readTail(file: java.io.File): String {
     }
 }
 
-private fun sectionFileName(section: LogSection): String = "aurora-" + section.name.lowercase().replace('_', '-') + "-log.txt"
+private fun sectionFileName(file: java.io.File, section: LogSection): String =
+    "aurora-" + section.name.lowercase().replace('_', '-') + "-" + runId(file) + ".txt"
 
 @Composable
 private fun sectionTitle(section: LogSection): String = stringResource(
@@ -1406,19 +1422,29 @@ private fun LogsScreen(onBack: () -> Unit) {
     val logSaved = stringResource(R.string.logs_saved)
     val cannotSave = stringResource(R.string.logs_error_save)
     val folder = remember { java.io.File(context.filesDir, "engine/logs") }
+    var runs by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
+    var run by remember { mutableStateOf<java.io.File?>(null) }
+    // the redacted text of the open run: per section for a run, or one body for a crash report
     var text by remember { mutableStateOf<Map<LogSection, String>>(emptyMap()) }
     var counts by remember { mutableStateOf<Map<LogSection, Int>>(emptyMap()) }
+    var crashBody by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<LogSection?>(null) }
-    var pending by remember { mutableStateOf<LogSection?>(null) }
+    var pendingName by remember { mutableStateOf<String?>(null) }
+    var pendingBody by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // selection mode on the runs list: the runs ticked for deletion, by file name
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val cannotDelete = stringResource(R.string.logs_error_delete)
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        val section = pending
-        pending = null
-        if (uri != null && section != null) {
-            val body = text[section].orEmpty()
+        val body = pendingBody
+        pendingBody = null
+        pendingName = null
+        if (uri != null && body != null) {
             busy = true
             scope.launch {
                 val saved = runCatching {
@@ -1433,33 +1459,45 @@ private fun LogsScreen(onBack: () -> Unit) {
         }
     }
 
-    fun load() {
+    fun loadRuns() {
+        scope.launch {
+            runs = withContext(Threads.thumbnails) { runLogs(folder) }
+        }
+    }
+
+    fun openRun(file: java.io.File) {
+        run = file
+        open = null
         loaded = false
         scope.launch {
-            val built = withContext(Threads.thumbnails) {
-                val file = latestRunLog(folder) ?: return@withContext null
-                runCatching { LogSections.split(readTail(file)) }.getOrNull()
-            }
-            if (built == null) {
-                text = emptyMap()
-                counts = emptyMap()
+            if (isCrash(file)) {
+                crashBody = withContext(Threads.thumbnails) {
+                    runCatching { redactLog(readTail(file)) }.getOrElse { cannotRead }
+                }
             } else {
-                text = LogSection.values().associateWith { redactLog(LogSections.render(built.getValue(it))) }
-                counts = built.mapValues { it.value.size }
+                val built = withContext(Threads.thumbnails) {
+                    runCatching { LogSections.split(readTail(file)) }.getOrNull()
+                }
+                if (built == null) {
+                    text = emptyMap()
+                    counts = emptyMap()
+                } else {
+                    text = LogSection.values().associateWith { redactLog(LogSections.render(built.getValue(it))) }
+                    counts = built.mapValues { it.value.size }
+                }
             }
             loaded = true
         }
     }
 
-    fun share(section: LogSection) {
-        val body = text[section].orEmpty()
+    fun share(name: String, body: String) {
         busy = true
         scope.launch {
             val file = runCatching {
                 withContext(Threads.commands) {
                     val dir = java.io.File(context.cacheDir, "logs-share")
                     check(dir.isDirectory || dir.mkdirs()) { "Could not prepare log sharing." }
-                    java.io.File(dir, sectionFileName(section)).also { it.writeText(body, Charsets.UTF_8) }
+                    java.io.File(dir, name).also { it.writeText(body, Charsets.UTF_8) }
                 }
             }.getOrElse {
                 notice = cannotPrepare
@@ -1483,88 +1521,178 @@ private fun LogsScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) { load() }
-    val current = open
-    Page(if (current == null) stringResource(R.string.logs_title) else sectionTitle(current), onBack = {
-        if (current != null) open = null else onBack()
-    }) {
+    fun save(name: String, body: String) {
+        pendingName = name
+        pendingBody = body
+        saveLauncher.launch(name)
+    }
+
+    /** Deletes the ticked runs from the phone; a crash report goes the same way as a run's log. */
+    fun deleteSelected() {
+        val targets = runs.filter { it.name in picked }
+        confirmDelete = false
+        busy = true
+        scope.launch {
+            val failed = withContext(Threads.commands) { targets.count { !it.delete() } }
+            picked = emptySet()
+            selecting = false
+            notice = if (failed == 0) context.getString(R.string.logs_deleted, targets.size) else cannotDelete
+            busy = false
+            loadRuns()
+        }
+    }
+
+    LaunchedEffect(Unit) { loadRuns() }
+    val current = run
+    val section = open
+    val title = when {
+        current == null -> stringResource(R.string.logs_title)
+        isCrash(current) -> stringResource(R.string.logs_run_crash)
+        section == null -> runLabel(current)
+        else -> sectionTitle(section)
+    }
+    val selectLabel = stringResource(if (selecting) R.string.logs_select_cancel else R.string.logs_select)
+    val selectToggle: (@Composable () -> Unit)? = if (current == null && runs.isNotEmpty()) {
+        val toggle: @Composable () -> Unit = {
+            Text(
+                selectLabel,
+                style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+                modifier = Modifier.clickable {
+                    selecting = !selecting
+                    picked = emptySet()
+                }.padding(8.dp),
+            )
+        }
+        toggle
+    } else {
+        null
+    }
+    Page(title, onBack = {
+        when {
+            section != null -> open = null
+            current != null -> run = null
+            selecting -> {
+                selecting = false
+                picked = emptySet()
+            }
+            else -> onBack()
+        }
+    }, trailing = selectToggle) {
         Column(Modifier.fillMaxSize()) {
-            if (current == null) {
-                Text(
-                    stringResource(R.string.logs_intro),
-                    style = ink(13f, color = Home.Muted),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                )
-                LogSection.values().forEach { section ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).clickable { open = section }) {
-                            Text(sectionTitle(section), style = ink(15f, FontWeight.Medium))
+            when {
+                current == null -> {
+                    Text(
+                        stringResource(R.string.logs_runs_intro),
+                        style = ink(13f, color = Home.Muted),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    )
+                    if (runs.isEmpty()) {
+                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(stringResource(R.string.logs_none), style = ink(16f, FontWeight.SemiBold))
+                            Text(stringResource(R.string.logs_none_desc), style = ink(13f, color = Home.Muted))
+                        }
+                    } else {
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(runs, key = { it.name }) { file ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clickable {
+                                            if (selecting) {
+                                                picked = if (file.name in picked) picked - file.name else picked + file.name
+                                            } else {
+                                                openRun(file)
+                                            }
+                                        }
+                                        .padding(horizontal = 20.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (selecting) {
+                                        Checkbox(checked = file.name in picked, onCheckedChange = null)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            if (isCrash(file)) stringResource(R.string.logs_run_crash_label, runLabel(file))
+                                            else runLabel(file),
+                                            style = ink(15f, FontWeight.Medium),
+                                        )
+                                        Text(size(file.length()), style = ink(12f, color = Home.Muted))
+                                    }
+                                }
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
+                            }
+                        }
+                    }
+                    if (selecting) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                when {
-                                    !loaded -> stringResource(R.string.logs_loading)
-                                    else -> stringResource(R.string.logs_section_lines, counts[section] ?: 0)
-                                },
-                                style = ink(12f, color = Home.Muted),
+                                stringResource(R.string.logs_select_all),
+                                style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+                                modifier = Modifier.clickable {
+                                    picked = if (picked.size == runs.size) emptySet() else runs.map { it.name }.toSet()
+                                }.padding(8.dp),
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                stringResource(R.string.logs_delete_count, picked.size),
+                                style = ink(13f, FontWeight.SemiBold, if (picked.isEmpty()) Home.Muted else Palette.Danger),
+                                modifier = Modifier.clickable(enabled = picked.isNotEmpty()) { confirmDelete = true }.padding(8.dp),
                             )
                         }
+                    } else {
                         Text(
-                            stringResource(R.string.logs_save_short),
+                            stringResource(R.string.logs_refresh),
                             style = ink(13f, FontWeight.SemiBold, Palette.Accent),
-                            modifier = Modifier.clickable(enabled = loaded) {
-                                pending = section
-                                saveLauncher.launch(sectionFileName(section))
-                            }.padding(8.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp).clickable { loadRuns() },
                         )
                     }
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
                 }
-                Text(
-                    stringResource(R.string.logs_refresh),
-                    style = ink(13f, FontWeight.SemiBold, Palette.Accent),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp).clickable { load() },
-                )
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.logs_save_short),
-                        style = ink(13f, FontWeight.SemiBold, Palette.Accent),
-                        modifier = Modifier.clickable {
-                            pending = current
-                            saveLauncher.launch(sectionFileName(current))
-                        }.padding(8.dp),
+                isCrash(current) -> {
+                    LogActions(
+                        onSave = { save(current.name.removeSuffix(".log") + ".txt", crashBody) },
+                        onShare = { share(current.name.removeSuffix(".log") + ".txt", crashBody) },
                     )
-                    Text(
-                        stringResource(R.string.logs_share_copy),
-                        style = ink(13f, FontWeight.SemiBold, Palette.Accent),
-                        modifier = Modifier.clickable { share(current) }.padding(8.dp),
-                    )
+                    LogBody(loaded, crashBody, stringResource(R.string.logs_section_empty))
                 }
-                Text(
-                    stringResource(R.string.logs_privacy_note),
-                    style = ink(12f, color = Home.Muted),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-                val body = text[current].orEmpty()
-                if (body.isBlank()) {
+                section == null -> {
                     Text(
-                        stringResource(R.string.logs_section_empty),
-                        style = ink(14f, color = Home.Muted),
-                        modifier = Modifier.padding(16.dp),
+                        stringResource(R.string.logs_intro),
+                        style = ink(13f, color = Home.Muted),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     )
-                } else {
-                    SelectionContainer {
-                        Text(
-                            body,
-                            style = ink(11f, color = Home.Ink).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                        )
+                    LogSection.values().forEach { part ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f).clickable { open = part }) {
+                                Text(sectionTitle(part), style = ink(15f, FontWeight.Medium))
+                                Text(
+                                    if (!loaded) stringResource(R.string.logs_loading)
+                                    else stringResource(R.string.logs_section_lines, counts[part] ?: 0),
+                                    style = ink(12f, color = Home.Muted),
+                                )
+                            }
+                            Text(
+                                stringResource(R.string.logs_save_short),
+                                style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+                                modifier = Modifier.clickable(enabled = loaded) {
+                                    save(sectionFileName(current, part), text[part].orEmpty())
+                                }.padding(8.dp),
+                            )
+                        }
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
                     }
+                }
+                else -> {
+                    LogActions(
+                        onSave = { save(sectionFileName(current, section), text[section].orEmpty()) },
+                        onShare = { share(sectionFileName(current, section), text[section].orEmpty()) },
+                    )
+                    LogBody(loaded, text[section].orEmpty(), stringResource(R.string.logs_section_empty))
                 }
             }
         }
@@ -1574,7 +1702,55 @@ private fun LogsScreen(onBack: () -> Unit) {
             CircularProgressIndicator()
         }
     }
+    if (confirmDelete) {
+        ConfirmDialog(
+            text = stringResource(R.string.logs_delete_title, picked.size),
+            confirm = stringResource(R.string.logs_delete_confirm),
+            destructive = true,
+            onDismiss = { confirmDelete = false },
+            onConfirm = { deleteSelected() },
+        )
+    }
     notice?.let { Toast(it) { notice = null } }
+}
+
+@Composable
+private fun LogActions(onSave: () -> Unit, onShare: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.logs_save_short),
+            style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+            modifier = Modifier.clickable(onClick = onSave).padding(8.dp),
+        )
+        Text(
+            stringResource(R.string.logs_share_copy),
+            style = ink(13f, FontWeight.SemiBold, Palette.Accent),
+            modifier = Modifier.clickable(onClick = onShare).padding(8.dp),
+        )
+    }
+    Text(
+        stringResource(R.string.logs_privacy_note),
+        style = ink(12f, color = Home.Muted),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun LogBody(loaded: Boolean, body: String, empty: String) {
+    when {
+        !loaded -> Text(stringResource(R.string.logs_loading), style = ink(14f, color = Home.Muted), modifier = Modifier.padding(16.dp))
+        body.isBlank() -> Text(empty, style = ink(14f, color = Home.Muted), modifier = Modifier.padding(16.dp))
+        else -> SelectionContainer {
+            Text(
+                body,
+                style = ink(11f, color = Home.Ink).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            )
+        }
+    }
 }
 
 private fun appVersion(context: android.content.Context): String =
