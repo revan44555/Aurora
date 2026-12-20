@@ -273,7 +273,22 @@ fun HomeScreen(
     var purging by remember { mutableStateOf<ProjectSummary?>(null) }
 
     // the Projects tab, however it is reached, takes the mark of the project just edited off
-    LaunchedEffect(tab) { if (tab == 1) JustEdited.path = null }
+    // Projects can change outside this screen (a duplicate or a rename made by a connected assistant),
+    // so the list is read again when the Projects tab is shown and when the app comes back to the front.
+    LaunchedEffect(tab) {
+        if (tab == 1) {
+            JustEdited.path = null
+            refresh++
+        }
+    }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh++
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
 
     // a project opened here is the one the Projects tab shows on coming back
     fun edit(path: String, incoming: List<Uri>, then: String?) {
