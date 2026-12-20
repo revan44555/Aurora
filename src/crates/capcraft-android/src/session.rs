@@ -545,16 +545,19 @@ impl MobileSession {
 
     /// Renames the project (saved with the next save).
     pub fn rename(&self, name: String) -> Result<(), MobileError> {
-        self.write_document(Some(&name))
+        self.write_document(Some(name))
     }
 
     /// Captures the document and takes its write ticket under one lock, so
     /// the write order matches the capture order. A slower, older snapshot
     /// then cannot land after a newer one and drop its edits.
-    fn write_document(&self, name: Option<&str>) -> Result<(), MobileError> {
+    ///
+    /// The name is owned: UniFFI exports take owned values, and a borrowed
+    /// `&str` parameter on an exported method does not compile.
+    fn write_document(&self, name: Option<String>) -> Result<(), MobileError> {
         let (path, document, ticket) = {
             let mut state = self.lock();
-            let (path, document) = state.session.prepare_save(name);
+            let (path, document) = state.session.prepare_save(name.as_deref());
             (path, document, concat_host::projects::ticket())
         };
         concat_host::projects::save_ordered(&path, &document, ticket).map(|_| ())?;

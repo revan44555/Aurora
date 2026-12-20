@@ -413,7 +413,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn ahb_descriptor_requires_nonzero_dimensions() {
         let mut value = AhbBufferDescriptor {
@@ -474,7 +473,6 @@ mod tests {
         assert_eq!(validate_ahb_descriptor(descriptor), Ok(descriptor));
         assert_eq!(descriptor.stride, 2048);
     }
-
 
     #[test]
     fn ahb_import_uses_first_compatible_memory_type() {
