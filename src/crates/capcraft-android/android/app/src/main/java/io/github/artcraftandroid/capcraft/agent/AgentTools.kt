@@ -318,6 +318,23 @@ object AgentTools {
             run = { app, a -> setClipLook(app, a) },
         ),
         AgentTool(
+            name = "set_clip_transform",
+            description = "Sets where and how big a clip sits on the picture: its scale (1 is the original size, " +
+                "above 1 zooms in so a clip can fill the frame), its offset from the centre, and its rotation in degrees. " +
+                "Give at least one. Needs editing to be allowed.",
+            properties = props(
+                "project" to PROJECT,
+                "clip" to CLIP,
+                "scale" to prop("number", "Size, 0.05 to 8. 1 is the original; 1.5 is one and a half times larger."),
+                "offset_x" to prop("number", "Move across, -2 to 2. 0 is the centre; positive moves right."),
+                "offset_y" to prop("number", "Move down, -2 to 2. 0 is the centre; positive moves down."),
+                "rotation" to prop("number", "Turn in degrees, -360 to 360. 0 is upright."),
+            ),
+            required = listOf("project", "clip"),
+            edits = true,
+            run = { app, a -> setClipTransform(app, a) },
+        ),
+        AgentTool(
             name = "set_text_style",
             description = "Changes a text clip's look: its size, colour, bold, italic, underline or alignment. " +
                 "Give at least one. The rest of its style is kept. Needs editing to be allowed.",
@@ -633,6 +650,48 @@ object AgentTools {
             if (flipH != null) put("flipH", flipH)
             if (flipV != null) put("flipV", flipV)
             if (blend != null) put("blend", if (blend == "normal") "" else blend)
+        }
+        return edit(app, a) {
+            applyBatch(
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("op", "updateClip")
+                            put("clipId", clip)
+                            put("patch", patch)
+                        },
+                    )
+                }.toString(),
+            )
+        }
+    }
+
+    private suspend fun setClipTransform(app: Context, a: Args): ToolResult {
+        val clip = a.text("clip")
+        val scale = a.optNumber("scale")
+        val offsetX = a.optNumber("offset_x")
+        val offsetY = a.optNumber("offset_y")
+        val rotation = a.optNumber("rotation")
+        if (scale == null && offsetX == null && offsetY == null && rotation == null) {
+            throw ToolFailure("Give at least one of scale, offset_x, offset_y, rotation.")
+        }
+        if (scale != null && (scale.isNaN() || scale < 0.05 || scale > 8.0)) {
+            throw ToolFailure("\"scale\" must be between 0.05 and 8. 1 is the original size.")
+        }
+        if (offsetX != null && (offsetX.isNaN() || offsetX < -2.0 || offsetX > 2.0)) {
+            throw ToolFailure("\"offset_x\" must be between -2 and 2. 0 is the centre.")
+        }
+        if (offsetY != null && (offsetY.isNaN() || offsetY < -2.0 || offsetY > 2.0)) {
+            throw ToolFailure("\"offset_y\" must be between -2 and 2. 0 is the centre.")
+        }
+        if (rotation != null && (rotation.isNaN() || rotation < -360.0 || rotation > 360.0)) {
+            throw ToolFailure("\"rotation\" must be between -360 and 360 degrees.")
+        }
+        val patch = buildJsonObject {
+            if (scale != null) put("scale", scale)
+            if (offsetX != null) put("offsetX", offsetX)
+            if (offsetY != null) put("offsetY", offsetY)
+            if (rotation != null) put("rotation", rotation)
         }
         return edit(app, a) {
             applyBatch(
