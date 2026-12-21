@@ -326,8 +326,8 @@ object AgentTools {
                 "project" to PROJECT,
                 "clip" to CLIP,
                 "scale" to prop("number", "Size, 0.05 to 8. 1 is the original; 1.5 is one and a half times larger."),
-                "offset_x" to prop("number", "Move across, -2 to 2. 0 is the centre; positive moves right."),
-                "offset_y" to prop("number", "Move down, -2 to 2. 0 is the centre; positive moves down."),
+                "offset_x" to prop("number", "Move across, -3 to 3 in frame widths. 0 is the centre; positive moves right."),
+                "offset_y" to prop("number", "Move down, -3 to 3 in frame heights. 0 is the centre; positive moves down."),
                 "rotation" to prop("number", "Turn in degrees, -360 to 360. 0 is upright."),
             ),
             required = listOf("project", "clip"),
@@ -678,11 +678,11 @@ object AgentTools {
         if (scale != null && (scale.isNaN() || scale < 0.05 || scale > 8.0)) {
             throw ToolFailure("\"scale\" must be between 0.05 and 8. 1 is the original size.")
         }
-        if (offsetX != null && (offsetX.isNaN() || offsetX < -2.0 || offsetX > 2.0)) {
-            throw ToolFailure("\"offset_x\" must be between -2 and 2. 0 is the centre.")
+        if (offsetX != null && (offsetX.isNaN() || offsetX < -3.0 || offsetX > 3.0)) {
+            throw ToolFailure("\"offset_x\" must be between -3 and 3, in frame widths. 0 is the centre.")
         }
-        if (offsetY != null && (offsetY.isNaN() || offsetY < -2.0 || offsetY > 2.0)) {
-            throw ToolFailure("\"offset_y\" must be between -2 and 2. 0 is the centre.")
+        if (offsetY != null && (offsetY.isNaN() || offsetY < -3.0 || offsetY > 3.0)) {
+            throw ToolFailure("\"offset_y\" must be between -3 and 3, in frame heights. 0 is the centre.")
         }
         if (rotation != null && (rotation.isNaN() || rotation < -360.0 || rotation > 360.0)) {
             throw ToolFailure("\"rotation\" must be between -360 and 360 degrees.")
