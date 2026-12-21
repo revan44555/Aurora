@@ -32,8 +32,8 @@ Two optional doors lead to the same set of tools: the [USB server](ai-assistant-
 | `reorder_clip`, `duplicate_clip` | Change the order on the main track, copy a clip |
 | `set_clip_speed`, `set_clip_audio` | Speed 0.1 to 8; volume 0 to 4, mute, fade in and out |
 | `set_clip_look` | Opacity 0 to 1, mirror left to right or top to bottom, blend mode (14 names, "normal" by default) |
-| `set_clip_transform` | Scale 0.05 to 8 (1 is original; above 1 zooms in to fill the frame), offset across and down -3 to 3 in frame widths and heights (0 is centre), rotation -360 to 360 degrees |
-| `set_clip_crop` | Trim each edge by a fraction 0 to 0.9; left plus right and top plus bottom at most 0.9; all four at 0 removes the crop |
+| `set_clip_transform` | Scale 0.05 to 8 (1 is original; above 1 zooms in to fill the frame), offset across and down -3 to 3 in frame widths and heights (0 is centre), rotation -360 to 360 degrees (kept between -180 and 180); a property with keyframes is refused, since its keys would override the change |
+| `set_clip_crop` | Trim each edge by a fraction 0 to 0.9; left plus right and top plus bottom at most 0.9; edges left out count as 0 so the call replaces the whole crop; all four at 0 removes it |
 | `set_text_style` | A text clip's size as a percent of the frame height, 1 to 100 (default 9), colour (#rrggbb), bold, italic, underline and alignment; the rest of its style is kept |
 | `undo`, `redo` | Step through the changes made in the current session |
 | `restore_backup` | Put a backup back (the current state is backed up first) |

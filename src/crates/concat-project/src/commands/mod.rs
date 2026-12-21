@@ -1205,6 +1205,10 @@ impl Command {
                     || bad(patch.fade_in)
                     || bad(patch.fade_out)
                     || bad(patch.opacity)
+                    || bad(patch.scale)
+                    || bad(patch.offset_x)
+                    || bad(patch.offset_y)
+                    || bad(patch.rotation)
                     || patch
                         .crop
                         .iter()

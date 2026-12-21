@@ -284,6 +284,20 @@
         }
     }
 
+    /// JSON cannot carry NaN, so only a Rust caller can send a non-finite
+    /// transform; it must be caught before it is stored.
+    #[test]
+    fn a_non_finite_transform_is_caught_before_it_is_stored() {
+        for patch in [
+            ClipPatch { scale: Some(f64::NAN), ..Default::default() },
+            ClipPatch { offset_x: Some(f64::INFINITY), ..Default::default() },
+            ClipPatch { rotation: Some(f64::NAN), ..Default::default() },
+        ] {
+            let command = Command::UpdateClip { clip_id: "c1".into(), patch };
+            assert!(command.has_non_finite());
+        }
+    }
+
     /// The transform keys of an update reach the clip: values inside the
     /// ranges are kept, rotation wraps, and values past a range are held to it.
     #[test]

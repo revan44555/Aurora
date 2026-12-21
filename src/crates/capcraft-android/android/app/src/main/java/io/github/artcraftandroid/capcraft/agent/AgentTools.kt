@@ -323,7 +323,7 @@ object AgentTools {
             name = "set_clip_crop",
             description = "Trims the edges of a clip's picture: how much to take off the left, top, right and bottom, " +
                 "as fractions from 0 to 0.9. Left and right together, and top and bottom together, may take off at most 0.9. " +
-                "All four at 0 takes the crop off. Needs editing to be allowed.",
+                "An edge left out counts as 0, so this replaces the whole crop; all four at 0 takes the crop off. Needs editing to be allowed.",
             properties = props(
                 "project" to PROJECT,
                 "clip" to CLIP,
@@ -347,7 +347,7 @@ object AgentTools {
                 "scale" to prop("number", "Size, 0.05 to 8. 1 is the original; 1.5 is one and a half times larger."),
                 "offset_x" to prop("number", "Move across, -3 to 3 in frame widths. 0 is the centre; positive moves right."),
                 "offset_y" to prop("number", "Move down, -3 to 3 in frame heights. 0 is the centre; positive moves down."),
-                "rotation" to prop("number", "Turn in degrees, -360 to 360. 0 is upright."),
+                "rotation" to prop("number", "Turn in degrees, -360 to 360. The clip keeps it between -180 and 180, so 370 becomes 10. 0 is upright."),
             ),
             required = listOf("project", "clip"),
             edits = true,
@@ -685,6 +685,12 @@ object AgentTools {
         }
     }
 
+    /** The properties that have keyframes on a clip, by wire name: a key overrides the constant on screen. */
+    private fun keyedNames(json: String): Set<String> = runCatching {
+        val keys = org.json.JSONObject(json).optJSONArray("keys") ?: return@runCatching emptySet<String>()
+        (0 until keys.length()).mapNotNull { keys.optJSONObject(it)?.optString("property")?.takeIf { name -> name.isNotEmpty() } }.toSet()
+    }.getOrDefault(emptySet())
+
     private suspend fun setClipCrop(app: Context, a: Args): ToolResult {
         val clip = a.text("clip")
         val left = a.optNumber("left") ?: 0.0
@@ -716,6 +722,9 @@ object AgentTools {
         }
         val patch = buildJsonObject { put("crop", crop) }
         return edit(app, a) {
+            // A missing clip would otherwise answer ok with nothing changed.
+            view().rows.asSequence().flatMap { it.clips.asSequence() }.firstOrNull { it.id == clip }
+                ?: throw ToolFailure("There is no clip \"$clip\" in this project.")
             applyBatch(
                 buildJsonArray {
                     add(
@@ -758,6 +767,15 @@ object AgentTools {
             if (rotation != null) put("rotation", rotation)
         }
         return edit(app, a) {
+            val target = view().rows.asSequence().flatMap { it.clips.asSequence() }.firstOrNull { it.id == clip }
+                ?: throw ToolFailure("There is no clip \"$clip\" in this project.")
+            // A keyframe on the same property overrides the constant, so the change would not show.
+            val keyed = keyedNames(target.json)
+            for ((property, value) in listOf("scale" to scale, "offsetX" to offsetX, "offsetY" to offsetY, "rotation" to rotation)) {
+                if (value != null && property in keyed) {
+                    throw ToolFailure("This clip has keyframes on $property, and they override the constant. Open the clip in Aurora to change its keys.")
+                }
+            }
             applyBatch(
                 buildJsonArray {
                     add(
@@ -939,7 +957,7 @@ object AgentTools {
                 put(
                     "textStyle",
                     buildJsonObject {
-                        put("fontSize", t.optDouble("fontSize"))
+                        put("fontSize", t.optDouble("fontSize").takeIf { it.isFinite() }?.times(100.0))
                         put("fontWeight", t.optDouble("fontWeight"))
                         put("color", t.optString("color"))
                         put("align", t.optString("align"))
