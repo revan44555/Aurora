@@ -284,6 +284,38 @@
         }
     }
 
+    /// The transform keys of an update reach the clip: values inside the
+    /// ranges are kept, rotation wraps, and values past a range are held to it.
+    #[test]
+    fn a_transform_patch_reaches_the_clip_and_is_held_to_its_range() {
+        let (mut editor, _, clip_id) = fixture();
+        let update = |patch: serde_json::Value| -> Command {
+            serde_json::from_value(json!({
+                "op": "updateClip",
+                "clipId": clip_id,
+                "patch": patch
+            }))
+            .expect("parses")
+        };
+        let outcome = editor
+            .apply(update(json!({ "scale": 1.5, "offsetX": 0.2, "offsetY": -0.1, "rotation": 370.0 })))
+            .expect("updates");
+        assert!(outcome.applied, "a transform change is a change");
+        let clip = &editor.project().active().clips[0];
+        assert_eq!(clip.scale, 1.5);
+        assert_eq!(clip.offset_x, 0.2);
+        assert_eq!(clip.offset_y, -0.1);
+        assert_eq!(clip.rotation, 10.0, "370 degrees is 10");
+
+        editor
+            .apply(update(json!({ "scale": 100.0, "offsetX": 9.0, "offsetY": -9.0 })))
+            .expect("updates");
+        let clip = &editor.project().active().clips[0];
+        assert_eq!(clip.scale, 8.0);
+        assert_eq!(clip.offset_x, 3.0);
+        assert_eq!(clip.offset_y, -3.0);
+    }
+
     /// A timeline turns HLG with its first HDR clip, in the same undo step
     /// as the clip; one set back to SDR with HDR clips on it stays SDR; and
     /// a file recorded in HDR that is only in the bin changes nothing.

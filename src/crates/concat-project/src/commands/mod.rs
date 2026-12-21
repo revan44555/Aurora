@@ -117,6 +117,14 @@ pub struct ClipPatch {
     /// The blend mode's name; empty is normal.
     #[serde(default)]
     pub blend: Option<String>,
+    /// Picture size, held to the engine's scale range (0.05 to 8).
+    pub scale: Option<f64>,
+    /// Sideways offset in frame widths, held to +-3; wire key `offsetX`.
+    pub offset_x: Option<f64>,
+    /// Vertical offset in frame heights, held to +-3; wire key `offsetY`.
+    pub offset_y: Option<f64>,
+    /// Turn in degrees, wrapped into (-180, 180] as the clip keeps it.
+    pub rotation: Option<f64>,
     /// The crop, same three-way wire semantics as `transition_in`: absent
     /// leaves it alone, null takes it off, a value replaces it.
     #[serde(

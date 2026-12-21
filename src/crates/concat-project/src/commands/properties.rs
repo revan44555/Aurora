@@ -7,6 +7,7 @@
 //! everything these arms share lives in the parent module.
 
 use super::*;
+use crate::model::ranges;
 
 /// Applies one of this module's commands. Any other is a routing error.
 pub(super) fn apply(
@@ -57,6 +58,18 @@ pub(super) fn apply(
                     blend
                 };
                 applied |= assign(&mut clip.blend, blend);
+            }
+            if let Some(scale) = patch.scale {
+                applied |= assign(&mut clip.scale, scale.clamp(ranges::MIN_SCALE, ranges::MAX_SCALE));
+            }
+            if let Some(offset) = patch.offset_x {
+                applied |= assign(&mut clip.offset_x, offset.clamp(-ranges::MAX_OFFSET, ranges::MAX_OFFSET));
+            }
+            if let Some(offset) = patch.offset_y {
+                applied |= assign(&mut clip.offset_y, offset.clamp(-ranges::MAX_OFFSET, ranges::MAX_OFFSET));
+            }
+            if let Some(rotation) = patch.rotation {
+                applied |= assign(&mut clip.rotation, ranges::wrap_rotation(rotation));
             }
             if let Some(crop) = patch.crop {
                 let crop = crop.map(Crop::tidy).filter(|crop| !crop.is_none());
