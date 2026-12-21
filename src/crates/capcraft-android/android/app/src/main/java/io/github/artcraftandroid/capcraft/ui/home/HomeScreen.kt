@@ -1309,10 +1309,6 @@ private fun SettingsScreen(
                 scope.launch { if (McpAccess.set(context, want)) mcpOn = want }
             }
             if (mcpOn) SettingRow(stringResource(R.string.settings_mcp_token), null) { copyMcpToken(context) }
-            SettingSwitchRow(stringResource(R.string.settings_ai_edit), stringResource(R.string.settings_ai_edit_desc), aiEdit) { want ->
-                AgentPermissions.setCanEdit(context, want)
-                aiEdit = want
-            }
             SettingSwitchRow(stringResource(R.string.settings_cloud_link), stringResource(R.string.settings_cloud_link_desc), cloudOn) { want ->
                 // no relay address yet: ask for it first, then switch on
                 if (want && relayAddress.isEmpty()) {
@@ -1321,6 +1317,12 @@ private fun SettingsScreen(
                 } else if (CloudLink.set(context, want)) {
                     cloudOn = want
                 }
+            }
+            // Editing sits under the cloud link because the assistant may reach Aurora through it;
+            // it stays visible without the cloud link, since the USB server uses the same switch.
+            SettingSwitchRow(stringResource(R.string.settings_ai_edit), stringResource(R.string.settings_ai_edit_desc), aiEdit, indented = true) { want ->
+                AgentPermissions.setCanEdit(context, want)
+                aiEdit = want
             }
             SettingRow(
                 stringResource(R.string.settings_cloud_relay),
@@ -2022,9 +2024,12 @@ private fun RelayAddressDialog(initial: String, onDismiss: () -> Unit, onSave: (
 }
 
 @Composable
-private fun SettingSwitchRow(label: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingSwitchRow(label: String, description: String, checked: Boolean, indented: Boolean = false, onChange: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth().clickable { onChange(!checked) }) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = if (indented) 40.dp else 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(label, style = ink(16f))
                 Text(description, style = ink(13f, color = Home.Muted))

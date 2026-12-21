@@ -46,7 +46,8 @@ server but the relay address you typed in, and sends no analytics.
 - **The connector address is a secret.** Anyone holding it can read your projects, frames and logs
   while the phone is connected (and change projects if **Let AI edit projects** is on).
   **Reset pairing** makes a new address and kills the old one.
-- **Editing is a separate switch, off by default:** Me → Settings → **Let AI edit projects**. Edits
+- **Editing is a separate switch, off by default:** Me → Settings → **Let AI edit projects**, shown right under
+  **Cloud link** (optional, needs internet). It stays visible without the cloud link so USB users can still use it. Edits
   are backed up first, and no tool deletes a project or media. Details in [the tools](ai-tools.md).
 - **Redeploy the relay after updating Aurora.** Older relays do not pass pictures on.
 
