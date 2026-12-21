@@ -24,6 +24,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -318,6 +320,23 @@ object AgentTools {
             run = { app, a -> setClipLook(app, a) },
         ),
         AgentTool(
+            name = "set_clip_crop",
+            description = "Trims the edges of a clip's picture: how much to take off the left, top, right and bottom, " +
+                "as fractions from 0 to 0.9. Left and right together, and top and bottom together, may take off at most 0.9. " +
+                "All four at 0 takes the crop off. Needs editing to be allowed.",
+            properties = props(
+                "project" to PROJECT,
+                "clip" to CLIP,
+                "left" to prop("number", "Off the left edge, 0 to 0.9. 0 keeps it."),
+                "top" to prop("number", "Off the top edge, 0 to 0.9. 0 keeps it."),
+                "right" to prop("number", "Off the right edge, 0 to 0.9. 0 keeps it."),
+                "bottom" to prop("number", "Off the bottom edge, 0 to 0.9. 0 keeps it."),
+            ),
+            required = listOf("project", "clip"),
+            edits = true,
+            run = { app, a -> setClipCrop(app, a) },
+        ),
+        AgentTool(
             name = "set_clip_transform",
             description = "Sets where and how big a clip sits on the picture: its scale (1 is the original size, " +
                 "above 1 zooms in so a clip can fill the frame), its offset from the centre, and its rotation in degrees. " +
@@ -341,7 +360,7 @@ object AgentTools {
             properties = props(
                 "project" to PROJECT,
                 "clip" to CLIP,
-                "font_size" to prop("number", "Text size, 4 to 500."),
+                "font_size" to prop("number", "Text height as a percent of the frame height, 1 to 100. Aurora's default is 9."),
                 "color" to prop("string", "Colour as #rrggbb, for example #ffffff."),
                 "bold" to prop("boolean", "True for bold, false for regular weight."),
                 "italic" to prop("boolean", "True to slant the text, false to straighten it."),
@@ -666,6 +685,51 @@ object AgentTools {
         }
     }
 
+    private suspend fun setClipCrop(app: Context, a: Args): ToolResult {
+        val clip = a.text("clip")
+        val left = a.optNumber("left") ?: 0.0
+        val top = a.optNumber("top") ?: 0.0
+        val right = a.optNumber("right") ?: 0.0
+        val bottom = a.optNumber("bottom") ?: 0.0
+        for ((name, value) in listOf("left" to left, "top" to top, "right" to right, "bottom" to bottom)) {
+            if (value.isNaN() || value < 0.0 || value > 0.9) {
+                throw ToolFailure("\"$name\" must be between 0 and 0.9, as a fraction of the picture. 0 keeps that edge.")
+            }
+        }
+        // Refused rather than trimmed: the engine would quietly pull the numbers back otherwise.
+        // The tiny margin keeps 0.45 + 0.45 from failing on floating-point rounding.
+        val limit = 0.9 + 1e-9
+        if (left + right > limit || top + bottom > limit) {
+            throw ToolFailure("Left and right together, and top and bottom together, can take off at most 0.9 of the picture.")
+        }
+        // All four at 0 takes the crop off.
+        val cut = left > 0.0 || top > 0.0 || right > 0.0 || bottom > 0.0
+        val crop: JsonElement = if (cut) {
+            buildJsonObject {
+                put("left", left)
+                put("top", top)
+                put("right", right)
+                put("bottom", bottom)
+            }
+        } else {
+            JsonNull
+        }
+        val patch = buildJsonObject { put("crop", crop) }
+        return edit(app, a) {
+            applyBatch(
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("op", "updateClip")
+                            put("clipId", clip)
+                            put("patch", patch)
+                        },
+                    )
+                }.toString(),
+            )
+        }
+    }
+
     private suspend fun setClipTransform(app: Context, a: Args): ToolResult {
         val clip = a.text("clip")
         val scale = a.optNumber("scale")
@@ -719,7 +783,9 @@ object AgentTools {
         if (size == null && color == null && bold == null && italic == null && underline == null && align == null) {
             throw ToolFailure("Give at least one of font_size, color, bold, italic, underline, align.")
         }
-        if (size != null && (size.isNaN() || size < 4.0 || size > 500.0)) throw ToolFailure("\"font_size\" must be between 4 and 500.")
+        if (size != null && (size.isNaN() || size < 1.0 || size > 100.0)) {
+            throw ToolFailure("\"font_size\" must be between 1 and 100, as a percent of the frame height. Aurora's default is 9.")
+        }
         if (color != null && !HEX_COLOUR.matches(color)) throw ToolFailure("\"color\" must look like #rrggbb.")
         if (align != null && align !in listOf("left", "center", "right")) throw ToolFailure("\"align\" must be left, center or right.")
         return edit(app, a) {
@@ -728,7 +794,8 @@ object AgentTools {
             // The whole style goes back in one piece: a patch with only some fields would reset the rest.
             val style = runCatching { org.json.JSONObject(target.json).optJSONObject("text") }.getOrNull()
                 ?: throw ToolFailure("\"$clip\" is not a text clip.")
-            if (size != null) style.put("fontSize", size)
+            // The engine keeps the cap height as a fraction of the frame height: 9 percent is 0.09.
+            if (size != null) style.put("fontSize", size / 100.0)
             if (color != null) style.put("color", color)
             if (bold != null) style.put("fontWeight", if (bold) 700.0 else 400.0)
             if (italic != null) style.put("italic", italic)
